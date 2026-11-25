@@ -46,6 +46,7 @@ import {
     referenceWords,
     referenceRid,
     strategyRequirements,
+    strategyRequires,
     strategyLeftovers,
     strategyReason,
     followedStrategies,
@@ -1074,7 +1075,8 @@ export function ObjectDesigner({kind, namespace = "", sections, onChange, keywor
     for (const group of keywordGroups) {
         if (!group.required) continue;
         for (const followed of followedStrategies(group, section, lookup, chosen[group.id])) {
-            for (const option of followed.requires ?? []) required.add(option);
+            // Not once a keyword standing for them is set, as the network of a static address.
+            for (const option of strategyRequires(followed, (o) => (lookup(o) ?? "").trim() !== "")) required.add(option);
         }
     }
     for (const need of strategyNeeds) if (need.section === section.name && need.option) required.add(need.option);

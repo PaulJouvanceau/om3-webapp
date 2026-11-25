@@ -55,6 +55,20 @@ export interface KeywordStrategy {
   when?: unknown[];
   /** The options a section following it must set too, of another group maybe (`dev` of a static address). */
   requires?: string[];
+  /**
+   * The options saying what the required ones would (`network` of a static address says
+   * its `dev`): a section setting one of them misses no required keyword.
+   */
+  requiresUnless?: string[];
+}
+
+/**
+ * The options a strategy requires of a section, as the daemon judges them: none once
+ * the section sets a keyword standing for them. `isSet` says an option has a value.
+ */
+export function strategyRequires(strategy: KeywordStrategy, isSet: (option: string) => boolean): string[] {
+  if ((strategy.requiresUnless ?? []).some(isSet)) return [];
+  return strategy.requires ?? [];
 }
 
 /** A group of keywords, as the daemon sorts them: of a driver, or "" for every resource. */
@@ -217,7 +231,8 @@ export interface StrategyRequirement {
 /**
  * What the required strategy groups of a section still need, as the daemon refuses
  * a write without it: a strategy to choose; the strategy followed (told, or picked
- * by `chosen`), one of the keywords it uses when none is set, and each it requires.
+ * by `chosen`), one of the keywords it uses when none is set, and each it requires,
+ * unless a keyword standing for them is set (`requiresUnless`).
  * A keyword counts set with a value of the section, in any scope, or of DEFAULT.
  */
 export function strategyRequirements(groups: KeywordGroup[], section: DesignSection, lookup: DesignLookup, chosen: Record<string, string> = {}): StrategyRequirement[] {
@@ -237,7 +252,7 @@ export function strategyRequirements(groups: KeywordGroup[], section: DesignSect
         needed.add(uses[0]);
         needs.push({ group, strategy, option: uses[0] });
       }
-      for (const option of strategy.requires ?? []) {
+      for (const option of strategyRequires(strategy, isSet)) {
         if (isSet(option) || needed.has(option)) continue;
         needed.add(option);
         needs.push({ group, strategy, option });

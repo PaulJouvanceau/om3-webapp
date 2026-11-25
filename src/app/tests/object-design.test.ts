@@ -35,7 +35,7 @@ import {
   type DesignKeyword,
   type DesignSection,
   type KeywordStrategy,
-  clusterSectionChoices, keywordItems, keywordGroupsOf, groupKeywords, designLookup, impliedStrategy, strategyBySelector, strategyOptions, withheldOptions, referencePicks, referenceWords, referenceRid, strategyRequirements, strategyReason, followedStrategies, strategiesClash, unmetDepends, strategySelectorWrites, prominentStrategyGroup, keywordSummary, parseCondition} from "../object-design";
+  clusterSectionChoices, keywordItems, keywordGroupsOf, groupKeywords, designLookup, impliedStrategy, strategyBySelector, strategyOptions, withheldOptions, referencePicks, referenceWords, referenceRid, strategyRequirements, strategyRequires, strategyReason, followedStrategies, strategiesClash, unmetDepends, strategySelectorWrites, prominentStrategyGroup, keywordSummary, parseCondition} from "../object-design";
 
 const KEYWORDS: DesignKeyword[] = [
   { section: "DEFAULT", option: "nodes", text: "The nodes." },
@@ -577,6 +577,25 @@ describe("the strategies a section must follow", () => {
 
     test("a group not required asks nothing", () => {
         expect(strategyRequirements([{...ADDRESSING, required: false}], ip([]), designLookup(ip([]), [ip([])]))).toEqual([]);
+    });
+
+    test("a keyword standing for the required ones: the dev of a static address naming its network is not asked", () => {
+        // The addressing group of an ip.netns, as the daemon serves it.
+        const NETNS = {id: "addressing", name: "Addressing", required: true, strategies: [
+            {id: "static", name: "Static address", uses: ["name"], excludes: ["addr"], requires: ["dev"], requiresUnless: ["network"], when: []},
+            {id: "ipam", name: "Address drawn from a network", uses: ["network", "addr"], excludes: ["name"], requires: [], requiresUnless: [], when: []},
+        ]};
+        const netnsNeeds = (section, chosen = {}) =>
+            strategyRequirements([NETNS], section, designLookup(section, [section]), chosen).map((n) => [n.strategy?.id ?? null, n.option ?? null]);
+        expect(netnsNeeds(ip([{key: "name", value: "10.99.0.5"}]))).toEqual([["static", "dev"]]);
+        expect(netnsNeeds(ip([{key: "name", value: "10.99.0.5"}, {key: "network", value: "l2local"}]))).toEqual([]);
+        expect(netnsNeeds(ip([{key: "name", value: "10.99.0.5"}, {key: "network@n1", value: "l2local"}]))).toEqual([]);
+        expect(netnsNeeds(ip([{key: "name", value: "10.99.0.5"}, {key: "network", value: " "}]))).toEqual([["static", "dev"]]);
+        expect(netnsNeeds(ip([{key: "network", value: "l2local"}]), {addressing: "static"})).not.toContainEqual(["static", "dev"]);
+        const isSet = (set) => (o) => set.includes(o);
+        expect(strategyRequires(NETNS.strategies[0], isSet([]))).toEqual(["dev"]);
+        expect(strategyRequires(NETNS.strategies[0], isSet(["network"]))).toEqual([]);
+        expect(strategyRequires(ADDRESSING.strategies[0], isSet(["network"]))).toEqual(["dev"]);
     });
 });
 
