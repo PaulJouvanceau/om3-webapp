@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import i18n from "../../i18n";
 import { UsageBar, usageState } from "../components/UsageBar";
 import { StatusCount } from "../components/StatusCount";
+import { CARDS, CARDS_ALWAYS } from "../components/table-cards";
 
 describe("UsageBar", () => {
   test("states a usage by the om3 thresholds, or given ones", () => {
@@ -11,6 +12,18 @@ describe("UsageBar", () => {
     expect(usageState(50.1)).toBe("warn");
     expect(usageState(80.1)).toBe("down");
     expect(usageState(30, { warn: 20, down: 90 })).toBe("warn");
+  });
+
+  test("its value slot marked, a table's cards making it as wide as the value: lined up with the other values of the card", () => {
+    const { rerender } = render(<UsageBar value={64.1} label="Usage" />);
+    expect(screen.getByText("64.1%")).toHaveAttribute("data-usage-value");
+    expect(screen.getByText("64.1%")).toHaveClass("w-[7ch]", "text-right");
+    // Without a value, its stand-in too.
+    rerender(<UsageBar value={undefined} missing="N/A" label="Usage" />);
+    expect(screen.getByText("N/A")).toHaveAttribute("data-usage-value");
+    // Each card mode undoes the slot of a column: in a card, the value starts where the others do.
+    expect(CARDS).toContain("max-md:[&_[data-usage-value]]:w-auto max-md:[&_[data-usage-value]]:text-left");
+    expect(CARDS_ALWAYS).toContain("[&_[data-usage-value]]:w-auto [&_[data-usage-value]]:text-left");
   });
 
   test("the value as the language of the page writes a percent", async () => {

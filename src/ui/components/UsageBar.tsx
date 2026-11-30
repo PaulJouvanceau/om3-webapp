@@ -29,7 +29,9 @@ export function usageState(percent: number, { warn = 50, down = 80 } = {}): Usag
  * fixed width too: the whole is as wide on every row, so that down a column the
  * values line up on their right edge and the bars on both of theirs, whatever the
  * value. Without a value (`value` undefined), `missing` takes the slot and the bar
- * an empty track, the row keeping the line of the others.
+ * an empty track, the row keeping the line of the others. In a table's cards, a value
+ * alone on its line, the slot as wide as the value (`data-usage-value`, table-cards):
+ * there, it starts where the other values do.
  */
 export function UsageBar({
   value,
@@ -60,7 +62,7 @@ export function UsageBar({
   if (value === undefined || !Number.isFinite(value)) {
     return (
       <span className={cn("inline-flex items-center gap-2 whitespace-nowrap", className)}>
-        <span className={cn(slot, "text-ink-muted")}>{missing}</span>
+        <span data-usage-value="" className={cn(slot, "text-ink-muted")}>{missing}</span>
         <span aria-hidden="true" className={track} />
       </span>
     );
@@ -69,7 +71,7 @@ export function UsageBar({
   const tone = state ?? usageState(shown);
   return (
     <span className={cn("inline-flex items-center gap-2 whitespace-nowrap", className)}>
-      {showValue && <span className={slot}>{text ?? formatPercent(value, i18n.language, digits)}</span>}
+      {showValue && <span data-usage-value="" className={slot}>{text ?? formatPercent(value, i18n.language, digits)}</span>}
       <span
         role="progressbar"
         aria-label={label}
