@@ -130,7 +130,9 @@ const Network = () => {
                     </Button>
                 </div>
             )}
-            <Table sticky>
+            {/* A card a network on a phone, as the pools: its four columns wider than the
+                window, its usage cut off at the edge, scrolled to with nothing saying so. */}
+            <Table sticky cards>
                 <caption className="sr-only">{t("networks.caption")}</caption>
                 <thead>
                     <HeaderRow>
