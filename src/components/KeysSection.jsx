@@ -99,9 +99,8 @@ const readKeyFile = async (file) => {
  * edit before sending, a binary one shown by its name and sent as is. Empty, the key
  * is empty. The name of a new key is that of the file, when not typed first.
  *
- * `hidden` is why the content of the key to update is not in the form: "secret", a
- * secret is never read back; "binary", it does not read as text; "unread", it could
- * not be read. The update then waits for new content: an empty form never empties
+ * `hidden` is why the content of the key to update is not in the form: "binary", it
+ * does not read as text; "unread", it could not be read. The update then waits for new content: an empty form never empties
  * a key it does not show. `maxSize`, the largest key the API takes, in bytes: a
  * larger one is said, and not sent.
  *
@@ -179,9 +178,7 @@ const KeyFormDialog = ({
         setFullscreen(false);
     };
 
-    const placeholder = hidden === "secret"
-        ? t("keys.form.hiddenSecret")
-        : hidden === "binary" ? t("keys.form.hiddenBinary")
+    const placeholder = hidden === "binary" ? t("keys.form.hiddenBinary")
             : hidden === "unread" ? t("keys.form.hiddenUnread") : t("keys.form.contentPlaceholder");
 
     // What of the text read is kept beyond its characters, or lost by an edit, said.
@@ -402,7 +399,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
     const [updateInitialName, setUpdateInitialName] = useState("");
     const [updateInitialContent, setUpdateInitialContent] = useState("");
     const [updateInitialFormat, setUpdateInitialFormat] = useState(PLAIN_FORMAT);
-    // Why the content of the key to update is not in its form: "secret", "binary" or "unread".
+    // Why the content of the key to update is not in its form: "binary" or "unread".
     const [updateHidden, setUpdateHidden] = useState(null);
     // The last update form opened: the content read for one before it, arriving late, is dropped.
     const updateRequest = useRef(0);
@@ -715,6 +712,12 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         else if (dialogShown.current) onKeyClosed?.();
     }, [keyOnly, anyDialog, onKeyClosed]);
 
+    /**
+     * The form of a key to update, its content read anew to modify, a secret's too: the
+     * latest one, the update made on it (its time). A secret is masked in its view, for
+     * being seen over a shoulder, its value read there all the same; edited, its value is
+     * wanted: never put in the form, it was retyped whole to change a character.
+     */
     const openUpdateDialog = async (keyName) => {
         const request = ++updateRequest.current;
         updateRead.current = null;
@@ -724,13 +727,6 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         setUpdateInitialContent("");
         setUpdateInitialFormat(PLAIN_FORMAT);
         setUpdateHidden(null);
-
-        if (isSecret) {
-            // Never fetch secret content to the client: the form says it waits for new content.
-            setUpdateHidden("secret");
-            setUpdateContentLoading(false);
-            return;
-        }
 
         setUpdateContentLoading(true);
         const result = await fetchKeyContent(keyName);
