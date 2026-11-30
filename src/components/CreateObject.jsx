@@ -329,9 +329,10 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     const designAtStart = useRef(design);
     // What the configuration was filled from: the same again, its edits kept.
     const filledFrom = useRef(draft?.filledFrom ?? "");
-    // The name to type first, a new creation.
+    // The name to type first, a new creation. The page not scrolled to it: on a phone
+    // the field is below the fold, and scrolled to, the title went under the top bar.
     useEffect(() => {
-        if (step === "what") nameRef.current?.focus();
+        if (step === "what") nameRef.current?.focus({preventScroll: true});
         // At the start only.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
