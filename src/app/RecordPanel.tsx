@@ -50,20 +50,25 @@ export function PanelTitle({
   }, [open, currentKey]);
 
   const icon = recordId === undefined ? "service" : stepIcon({ kind, id: recordId });
-  // A path too long for the bar, its head cut before its name: "usecases/s…/child", not
-  // "usecases/svc…"; the name itself cut only once nothing of the head is left. Its two
-  // parts read as one name: "usecases/svc/child", not "usecases/svc/ child".
-  const cut = title.lastIndexOf("/") + 1;
-  const head = title.slice(0, cut);
-  const name = title.slice(cut);
+  // A path too long for the bar, its namespace cut first: "use…/svc/child". The kind
+  // kept whole, a few letters saying what the record is; cut in it, "root/…foo002" said
+  // neither the kind nor the namespace. The name cut only once nothing of the namespace
+  // is left. Its parts read as one name: "usecases/svc/child", not "usecases/ svc/ child".
+  const parts = title.split("/");
+  const name = parts[parts.length - 1];
+  const namespace = parts.length > 2 ? parts.slice(0, -2).join("/") : "";
+  const kindPart = parts.length > 2 ? `/${parts[parts.length - 2]}/` : parts.length === 2 ? `${parts[0]}/` : "";
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <ObjectIcon kind={icon} />
       <h2 className="flex min-w-0 text-title font-semibold" title={title} aria-label={title}>
-        {head !== "" && <span className="min-w-0 shrink-[1000] truncate">{head}</span>}
+        {/* Cut to nothing but its "…", the namespace still said to be there: not "/svc/child". */}
+        {namespace !== "" && <span className="min-w-[1.5em] shrink-[1000] truncate">{namespace}</span>}
+        {kindPart !== "" && <span className="shrink-0 whitespace-pre">{kindPart}</span>}
         <span className="min-w-0 truncate">{name}</span>
       </h2>
-      {slotRef !== undefined && <div ref={slotRef} className="flex shrink-0 items-center gap-1" />}
+      {/* Empty, no room taken: its gap left to the title. */}
+      {slotRef !== undefined && <div ref={slotRef} className="flex shrink-0 items-center gap-1 empty:hidden" />}
     </div>
   );
 }
