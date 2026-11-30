@@ -759,8 +759,10 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                     />
                 )}
             </form>
-            {/* The way on, or out: at the foot of the page, where the form ends. */}
-            <div data-create-footer="" className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface py-3">
+            {/* The way on, or out: at the foot of the page, where the form ends. Its ground a
+                little wider than it, on each side (the shadows): a field of the width of the
+                form under it, its focus ring past its edges, is hidden by it, not left framing it. */}
+            <div data-create-footer="" className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface py-3 shadow-[-4px_0_0_var(--color-surface),4px_0_0_var(--color-surface)]">
                 {/* Pressed, it keeps the focus where it is: a field left would say its error, the
                     page growing, the button moved from under the pointer before it is released.
                     Something done, it asks before it is lost. */}
