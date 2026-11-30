@@ -87,7 +87,7 @@ const LogsViewer = ({
     const levelsLabelId = useId();
     // Read as a terminal: followed at the end; scrolled up, kept in place, the new lines counted.
     const shownKey = useMemo(() => ({}), [logs, searchTerm, levelFilter]);
-    const {following, follow, newCount, countNew, resetNew, handleScroll, toEnd, scrollAge} = useFollowScroll({
+    const {following, follow, newCount, countNew, resetNew, handleScroll, handleTouchStart, toEnd, scrollAge} = useFollowScroll({
         containerRef: logsContainerRef,
         items: shownKey,
         lineSelector: ".log-line",
@@ -694,6 +694,7 @@ const LogsViewer = ({
                 <div
                     ref={logsContainerRef}
                     onScroll={handleScroll}
+                    onTouchStart={handleTouchStart}
                     role="log"
                     aria-live="off"
                     aria-label={t("logs.lines")}

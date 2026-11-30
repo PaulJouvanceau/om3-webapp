@@ -19,6 +19,11 @@ const AGE_HEIGHT = 22;
  * The lines come in sight: each line new since the first ones shown is marked
  * `data-fresh`, a tint fading out (index.css), wherever it lands: one a stream merged
  * by time places above lines shown before it, as one of a node come late, too.
+ *
+ * Following, a scroll up the page did not make stops following at once, however small:
+ * a finger moves the view a few pixels at a time, and on a busy stream each new line put
+ * it back at the end before it was ever BOTTOM_SLACK away, the view held there, the
+ * stream never read back on a phone. A wheel, a hundred pixels a notch, got away.
  */
 export function useFollowScroll({containerRef, items, lineSelector, locale}) {
     const [following, setFollowing] = useState(true);
@@ -29,6 +34,8 @@ export function useFollowScroll({containerRef, items, lineSelector, locale}) {
     const seenRef = useRef(null);
     const [scrollAge, setScrollAge] = useState(null);
     const ageTimerRef = useRef(null);
+    // Where the view was last, by the page or the reader: below it, the reader scrolled up.
+    const lastTopRef = useRef(null);
 
     const follow = useCallback((on) => {
         followingRef.current = on;
@@ -58,11 +65,13 @@ export function useFollowScroll({containerRef, items, lineSelector, locale}) {
         }
         if (followingRef.current) {
             container.scrollTop = container.scrollHeight;
+            lastTopRef.current = container.scrollTop;
             return;
         }
         const anchor = anchorRef.current;
         const element = anchor && document.getElementById(anchor.id);
         if (element) container.scrollTop = element.offsetTop - anchor.offset;
+        lastTopRef.current = container.scrollTop;
     }, [containerRef, items, lineSelector]);
 
     // At the end, following; scrolled up, not, the line at the top of the view noted.
@@ -70,8 +79,19 @@ export function useFollowScroll({containerRef, items, lineSelector, locale}) {
         const container = containerRef.current;
         if (!container) return;
         const {scrollTop, scrollHeight, clientHeight} = container;
-        const atEnd = scrollHeight - scrollTop - clientHeight < BOTTOM_SLACK;
-        if (atEnd !== followingRef.current) follow(atEnd);
+        const fromEnd = scrollHeight - scrollTop - clientHeight;
+        const atEnd = fromEnd < BOTTOM_SLACK;
+        // Up from where the view was, and not held at the very end: the reader's. The view
+        // pulled back to the end as it grows taller (its panel resized, the phone turned)
+        // stays at the end, still following.
+        const up = lastTopRef.current !== null && scrollTop < lastTopRef.current - 1 && fromEnd > 1;
+        lastTopRef.current = scrollTop;
+        if (followingRef.current) {
+            if (!atEnd || up) follow(false);
+        } else if (atEnd && !up) {
+            // Back down near the end: followed again. Still going up within the slack, not.
+            follow(true);
+        }
         const lines = [...container.querySelectorAll(lineSelector)];
         const top = lines.find((line) => line.offsetTop + line.offsetHeight > scrollTop);
         anchorRef.current = top ? {id: top.id, offset: top.offsetTop - scrollTop} : null;
@@ -97,12 +117,29 @@ export function useFollowScroll({containerRef, items, lineSelector, locale}) {
         if (ageTimerRef.current) clearTimeout(ageTimerRef.current);
     }, []);
 
+    /**
+     * A finger put on the lines, the focus on something outside them (a filter, the
+     * search, a menu's button given the focus back): the focus brought to the lines,
+     * as a line tapped does, the view not moved. Safari on an iPhone keeps the focused
+     * element in sight as the content changes: that one scrolled off, each new line
+     * brought the view back to it, a swipe going nowhere until a line was tapped.
+     */
+    const handleTouchStart = useCallback(() => {
+        const container = containerRef.current;
+        const focused = document.activeElement;
+        if (!container || container.contains(focused)) return;
+        container.focus({preventScroll: true});
+    }, [containerRef]);
+
     /** Back to the end, the new lines followed again. */
     const toEnd = useCallback(() => {
         follow(true);
         const container = containerRef.current;
-        if (container) container.scrollTop = container.scrollHeight;
+        if (container) {
+            container.scrollTop = container.scrollHeight;
+            lastTopRef.current = container.scrollTop;
+        }
     }, [containerRef, follow]);
 
-    return {following, follow, newCount, countNew, resetNew, handleScroll, toEnd, scrollAge};
+    return {following, follow, newCount, countNew, resetNew, handleScroll, handleTouchStart, toEnd, scrollAge};
 }

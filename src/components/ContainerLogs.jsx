@@ -57,7 +57,7 @@ export function ContainerLogs({path, rid, nodes, upNodes = []}) {
     }, [lines, search]);
     // Read as a terminal: followed at the end; scrolled up, kept in place, the new lines counted.
     const shownKey = useMemo(() => ({}), [shown]);
-    const {following, follow, newCount, countNew, resetNew, handleScroll, toEnd, scrollAge} = useFollowScroll({
+    const {following, follow, newCount, countNew, resetNew, handleScroll, handleTouchStart, toEnd, scrollAge} = useFollowScroll({
         containerRef,
         items: shownKey,
         lineSelector: ".container-log-line",
@@ -243,6 +243,7 @@ export function ContainerLogs({path, rid, nodes, upNodes = []}) {
                 <div
                     ref={containerRef}
                     onScroll={handleScroll}
+                    onTouchStart={handleTouchStart}
                     role="log"
                     aria-live="off"
                     aria-label={t("containerLogs.lines")}

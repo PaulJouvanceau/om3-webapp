@@ -202,7 +202,7 @@ export function DaemonAudit({node}) {
         const needle = search.trim().toLowerCase();
         return needle === "" ? records : records.filter((r) => `${r.level} ${r.message}`.toLowerCase().includes(needle));
     }, [records, search]);
-    const {following, follow, newCount, countNew, handleScroll, toEnd, scrollAge} = useFollowScroll({
+    const {following, follow, newCount, countNew, handleScroll, handleTouchStart, toEnd, scrollAge} = useFollowScroll({
         containerRef,
         items: shown,
         lineSelector: ".audit-line",
@@ -371,6 +371,7 @@ export function DaemonAudit({node}) {
                 <div
                     ref={containerRef}
                     onScroll={handleScroll}
+                    onTouchStart={handleTouchStart}
                     role="log"
                     aria-live="off"
                     aria-label={t("nodeDaemon.audit.lines")}
