@@ -405,6 +405,17 @@ function Card({id, icon, title, to, count, children}) {
     );
 }
 
+/**
+ * Those of a list a card does not show, said under the ones it shows: SHOWN of 10 listed,
+ * and nothing more said, they were taken for all. Text, not a link: the card is the link
+ * to the page listing them all, clicked through it.
+ */
+function More({count}) {
+    const {t} = useTranslation();
+    if (count <= 0) return null;
+    return <p className="text-data text-ink-muted">{t("clusterView.more", {count})}</p>;
+}
+
 /** The fullest of a list of pools or networks, a bar each, the full ones counted. */
 function Fullest({items, kind}) {
     const {t} = useTranslation();
@@ -423,6 +434,8 @@ function Fullest({items, kind}) {
                     </li>
                 ))}
             </ul>
+            {/* Those not shown, the ones of no size too: the card counts them all. */}
+            <More count={items.length - fullest.length}/>
         </div>
     );
 }
@@ -715,6 +728,7 @@ export default function ClusterView() {
                             </li>
                         ))}
                     </ul>
+                    <More count={Object.keys(byNamespace).length - busiest.length}/>
                 </Card>
 
                 <Card id="networks" icon="network" title={t("nav.routes.networks")} to="/network" count={usageReads?.networks.read ? (networks ?? []).length : undefined}>
@@ -748,6 +762,7 @@ export default function ClusterView() {
                                     </li>
                                 ))}
                             </ul>
+                            <More count={storeItems.length - SHOWN}/>
                         </>
                     </ListRead>
                 </Card>

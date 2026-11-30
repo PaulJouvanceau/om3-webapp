@@ -3453,6 +3453,8 @@
     "title": "Cluster",
     "cards": "Summary of the cluster",
     "open": "Open {{page}}",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
     "filtered": "Open the page filtered on {{state}}",
     "config": {
       "title": "Cluster",

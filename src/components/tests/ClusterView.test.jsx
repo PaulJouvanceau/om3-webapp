@@ -337,6 +337,26 @@ describe('ClusterView', () => {
         const fullest = within(card('pools')).getByRole('list', {name: 'The fullest'});
         expect(within(fullest).getAllByRole('listitem').map((li) => li.textContent.slice(0, 7))).toEqual(['tank100', 'default']);
         expect(within(card('networks')).getByRole('list', {name: 'The fullest'})).toHaveTextContent(/^backend/);
+        // All of them shown: nothing more said.
+        for (const id of ['namespaces', 'pools', 'networks']) expect(card(id)).not.toHaveTextContent(/and \d+ more/);
+    });
+
+    test('a card showing only some of its list says how many more there are, not taken for all of them', async () => {
+        const objects = Object.fromEntries(Array.from({length: 7}, (_, i) => [`ns${i}/svc/web`, {avail: 'up'}]));
+        const pools = Array.from({length: 8}, (_, i) => ({name: `p${i}`, size: 100, used: i}));
+        // One of no size: not among the fullest, among those more.
+        const networks = [...Array.from({length: 5}, (_, i) => ({name: `n${i}`, size: 10, used: i})), {name: 'unsized'}];
+        useMenuState.setState({objects, pools, networks});
+        global.fetch.mockImplementation(async (url) => (String(url).startsWith('/api/store')
+            ? new Response(JSON.stringify({items: Array.from({length: 6}, (_, i) => ({ref: `tar${i}`, type: 'tar', stats: {runs: 1}}))}), {status: 200, headers: {'Content-Type': 'application/json'}})
+            : new Response('{}', {status: 404})));
+        render(<ClusterView/>, {wrapper: MemoryRouter});
+        // 7 namespaces, the 5 busiest listed, the 2 others said.
+        expect(within(card('namespaces')).getAllByRole('listitem')).toHaveLength(5);
+        expect(card('namespaces')).toHaveTextContent('and 2 more');
+        expect(card('pools')).toHaveTextContent('and 3 more');
+        expect(card('networks')).toHaveTextContent('and 1 more');
+        await waitFor(() => expect(card('stores')).toHaveTextContent('and 1 more'));
     });
 
     test('a namespace configuration, "ns/", of the namespace it names, no object of it, the cluster one of root, as the objects list counts them; one holding only it counted', () => {
