@@ -28,7 +28,9 @@ vi.mock('../../app/record-history', async (importOriginal) => ({
     useRecordHistory: () => mockHistory,
 }));
 vi.mock('../NavBar', () => ({default: ({anchor}) => <div data-testid="navbar">NavBar{anchor}</div>}));
-vi.mock('../../hooks/useSidebarAlerts', () => ({useSidebarState: () => ({}), useSidebarAlertsOf: () => ({})}));
+// The menu's reads: whether they are let run (enabled) is what the tests look at.
+const {mockSidebarState} = vi.hoisted(() => ({mockSidebarState: vi.fn(() => ({}))}));
+vi.mock('../../hooks/useSidebarAlerts', () => ({useSidebarState: mockSidebarState, useSidebarAlertsOf: () => ({})}));
 // The configuration of the cluster, the menu reading its agent: none.
 vi.mock('../../hooks/useClusterConfig.js', () => ({default: () => ({clusterId: '', clusterName: '', agentUrl: '', loaded: false})}));
 vi.mock('../ClusterView', () => ({default: () => <div data-testid="cluster">ClusterView</div>}));
@@ -335,6 +337,193 @@ describe('App Component', () => {
         expect(screen.queryByTestId('auth-choice')).not.toBeInTheDocument();
         expect(mockLocalStorage.removeItem).not.toHaveBeenCalledWith('authToken');
         expect(mockLocalStorage.removeItem).not.toHaveBeenCalledWith('authChoice');
+    });
+
+    /*
+     * Back from /api/docs, or a tab reopened: the access token expired meanwhile. Renewed
+     * with the refresh token before the views, the menu and the record panel mount:
+     * none of their reads sent with the expired token, refused (401) until renewed.
+     */
+    describe('an expired token at startup, a refresh token held', () => {
+        const menuEnabled = () => mockSidebarState.mock.calls.at(-1)[0].enabled;
+        let renewed;
+
+        beforeEach(() => {
+            mockSidebarState.mockClear();
+            refreshToken.mockReset();
+            setupBasicAuth(-3600);
+            hasRefreshToken.mockReturnValue(true);
+            refreshToken.mockImplementation(() => new Promise((resolve) => {
+                renewed = (token) => {
+                    if (token) {
+                        mockLocalStorage.getItem.mockImplementation((k) =>
+                            k === 'authToken' ? token : k === 'authChoice' ? 'basic' : null);
+                        decodeToken.mockReturnValue({exp: Math.floor(Date.now() / 1000) + 3600});
+                    }
+                    resolve(token);
+                };
+            }));
+        });
+
+        afterEach(() => {
+            refreshToken.mockReset();
+        });
+
+        test('renewed first, nothing reading the API meanwhile: no view, no menu reads, no record panel', async () => {
+            renderApp(['/objects']);
+            await waitFor(() => expect(refreshToken).toHaveBeenCalledWith(mockAuthDispatch));
+            expect(refreshToken).toHaveBeenCalledTimes(1);
+            expect(screen.getByText('Loading...')).toBeInTheDocument();
+            expect(screen.queryByTestId('objects')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('peek-panel')).not.toBeInTheDocument();
+            expect(menuEnabled()).toBe(false);
+        });
+
+        test('renewed, the view, the menu reads and the record panel follow, with the new token', async () => {
+            renderApp(['/objects']);
+            await waitFor(() => expect(refreshToken).toHaveBeenCalled());
+            await act(async () => renewed(makeTokenWithExp(3600)));
+            expect(await screen.findByTestId('objects')).toBeInTheDocument();
+            expect(screen.getByTestId('peek-panel')).toBeInTheDocument();
+            expect(menuEnabled()).toBe(true);
+            expect(mockNavigate).not.toHaveBeenCalledWith('/auth-choice', {replace: true});
+        });
+
+        test('the renewal failed, the page no more held: the protected route decides, the menu still not reading', async () => {
+            hasRefreshToken.mockReturnValue(true);
+            renderApp(['/objects']);
+            await waitFor(() => expect(refreshToken).toHaveBeenCalled());
+            // The refresh token refused: the expired token left, no longer renewable.
+            hasRefreshToken.mockReturnValue(false);
+            await act(async () => renewed(null));
+            expect(await screen.findByTestId('auth-choice')).toBeInTheDocument();
+            expect(screen.queryByTestId('objects')).not.toBeInTheDocument();
+            expect(mockSidebarState.mock.calls.every(([options]) => options.enabled === false)).toBe(true);
+        });
+
+        test('the sign-in screens not held', async () => {
+            renderApp(['/auth-choice']);
+            expect(await screen.findByTestId('auth-choice')).toBeInTheDocument();
+            expect(refreshToken).not.toHaveBeenCalled();
+        });
+
+    });
+
+    /*
+     * The same for an OpenID session: held until its UserManager, once built, has read
+     * the user it stores and renewed it; whatever comes of it, and 15 seconds at most.
+     */
+    describe('an expired OpenID token at startup', () => {
+        const menuEnabled = () => mockSidebarState.mock.calls.at(-1)[0].enabled;
+        const expiredUser = {expired: true, access_token: 'old', expires_at: 1, profile: {preferred_username: 'alice'}};
+        let renewed;
+
+        beforeEach(() => {
+            mockSidebarState.mockClear();
+            refreshToken.mockReset();
+            setupOidcAuth(makeTokenWithExp(-3600));
+            decodeToken.mockReturnValue({exp: Math.floor(Date.now() / 1000) - 3600});
+            mockUserManager.getUser.mockResolvedValue(expiredUser);
+            mockUserManager.signinSilent.mockImplementation(() => new Promise((resolve, reject) => {
+                renewed = {resolve, reject};
+            }));
+        });
+
+        afterEach(() => {
+            mockUserManager.signinSilent.mockReset().mockResolvedValue(null);
+            vi.useRealTimers();
+        });
+
+        test('held while its user is renewed: no view, no menu reads, no record panel', async () => {
+            renderApp(['/objects']);
+            await waitFor(() => expect(mockUserManager.signinSilent).toHaveBeenCalled());
+            expect(screen.getByText('Loading...')).toBeInTheDocument();
+            expect(screen.queryByTestId('objects')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('peek-panel')).not.toBeInTheDocument();
+            expect(menuEnabled()).toBe(false);
+            expect(refreshToken).not.toHaveBeenCalled();
+        });
+
+        test('renewed, the view, the menu reads and the record panel follow, with the new token', async () => {
+            renderApp(['/objects']);
+            await waitFor(() => expect(mockUserManager.signinSilent).toHaveBeenCalled());
+            const token = makeTokenWithExp(3600);
+            await act(async () => {
+                // The token the UserManager renewed, stored (onUserRefreshed).
+                mockLocalStorage.getItem.mockImplementation((k) =>
+                    k === 'authToken' ? token : k === 'authChoice' ? 'openid' : null);
+                decodeToken.mockReturnValue({exp: Math.floor(Date.now() / 1000) + 3600});
+                renewed.resolve({...expiredUser, expired: false, access_token: token, expires_at: 2});
+            });
+            expect(await screen.findByTestId('objects')).toBeInTheDocument();
+            expect(screen.getByTestId('peek-panel')).toBeInTheDocument();
+            expect(menuEnabled()).toBe(true);
+            expect(mockLocalStorage.setItem).toHaveBeenCalledWith('authToken', token);
+        });
+
+        test('the renewal not answered, the page no more held: its renewals go on, the menu not reading the expired token', async () => {
+            renderApp(['/objects']);
+            await waitFor(() => expect(mockUserManager.signinSilent).toHaveBeenCalled());
+            await act(async () => renewed.reject(new Error('Network Error')));
+            expect(await screen.findByTestId('objects')).toBeInTheDocument();
+            expect(menuEnabled()).toBe(false);
+        });
+
+        test('the renewal refused, the session ended: the sign-in', async () => {
+            renderApp(['/objects']);
+            await waitFor(() => expect(mockUserManager.signinSilent).toHaveBeenCalled());
+            await act(async () => renewed.reject({error: 'invalid_grant'}));
+            expect(mockNavigate).toHaveBeenCalledWith('/auth-choice', {replace: true});
+            expect(mockLocalStorage.removeItem).toHaveBeenCalledWith('authToken');
+        });
+
+        test('no user stored to renew: not held', async () => {
+            mockUserManager.getUser.mockResolvedValue(null);
+            renderApp(['/objects']);
+            expect(await screen.findByTestId('objects')).toBeInTheDocument();
+            expect(mockUserManager.signinSilent).not.toHaveBeenCalled();
+        });
+
+        test('the user not read: not held', async () => {
+            mockUserManager.getUser.mockRejectedValue(new Error('storage'));
+            renderApp(['/objects']);
+            expect(await screen.findByTestId('objects')).toBeInTheDocument();
+        });
+
+        test('the provider never answering: held 15 seconds, not for good', async () => {
+            vi.useFakeTimers();
+            renderApp(['/objects']);
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(14000);
+            });
+            expect(mockUserManager.signinSilent).toHaveBeenCalled();
+            expect(screen.queryByTestId('objects')).not.toBeInTheDocument();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(1000);
+            });
+            vi.useRealTimers();
+            expect(await screen.findByTestId('objects')).toBeInTheDocument();
+            expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('not renewed in time'));
+        });
+
+        test('a valid token: not held, nothing renewed', async () => {
+            setupOidcAuth(makeTokenWithExp(3600));
+            decodeToken.mockReturnValue({exp: Math.floor(Date.now() / 1000) + 3600});
+            mockUserManager.getUser.mockReturnValue(new Promise(() => {}));
+            renderApp(['/objects']);
+            expect(await screen.findByTestId('objects')).toBeInTheDocument();
+            expect(mockUserManager.signinSilent).not.toHaveBeenCalled();
+        });
+    });
+
+    test('a valid token at startup: the menu reads at once, nothing renewed', async () => {
+        mockSidebarState.mockClear();
+        refreshToken.mockClear();
+        setupBasicAuth();
+        renderApp(['/objects']);
+        expect(await screen.findByTestId('objects')).toBeInTheDocument();
+        expect(mockSidebarState.mock.calls.at(-1)[0].enabled).toBe(true);
+        expect(refreshToken).not.toHaveBeenCalled();
     });
 
     describe('a session in a tab of its own', () => {
