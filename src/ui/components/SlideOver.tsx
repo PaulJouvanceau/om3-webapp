@@ -397,6 +397,8 @@ export function SlideOver({
               <NewTabIcon />
             </a>
           )}
+          {/* Not on a phone: the panel the width of the window already, spread it changes
+              nothing, a button for nothing taking the room of the title. */}
           {onExpandedChange !== undefined && expandLabels !== undefined && (
             <button
               type="button"
@@ -407,7 +409,7 @@ export function SlideOver({
               onClick={() => {
                 onExpandedChange(!expanded);
               }}
-              className="flex h-7 w-7 items-center justify-center rounded-(--radius-control) border border-line text-ink-muted hover:text-ink"
+              className="flex h-7 w-7 items-center justify-center rounded-(--radius-control) border border-line text-ink-muted hover:text-ink max-md:hidden"
             >
               {expanded ? <CollapseIcon /> : <ExpandIcon />}
             </button>
