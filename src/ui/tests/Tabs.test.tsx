@@ -275,6 +275,8 @@ describe("CategoryTabs past the edge", () => {
     expect(fadeMask({ start: false, end: false })).toBeUndefined();
     expect(fadeMask({ start: false, end: true })?.maskImage).toBe("linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%)");
     expect(fadeMask({ start: true, end: true })?.maskImage).toBe("linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%)");
+    // A box scrolled down: the popovers of the filters.
+    expect(fadeMask({ start: true, end: false }, "to bottom")?.maskImage).toBe("linear-gradient(to bottom, transparent 0, #000 28px, #000 100%)");
   });
 
   test("chips past the end: faded there; scrolled to it, faded at the start", () => {

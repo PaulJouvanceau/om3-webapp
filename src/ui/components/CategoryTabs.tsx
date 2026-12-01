@@ -29,22 +29,26 @@ const TONES = {
 };
 
 /** How far the chips fade out on a side where more of them lie past the edge, in pixels. */
-const FADE = 28;
+export const FADE = 28;
 
 /**
  * The strip faded out on each side `more` says chips lie past: on a phone, a strip
- * cut at its edge said to go on, not taken for all of it.
+ * cut at its edge said to go on, not taken for all of it. Sideways, or, `to bottom`,
+ * a box scrolled down (the popovers of the filters).
  */
-export function fadeMask(more: {
-  start: boolean;
-  end: boolean;
-}): CSSProperties | undefined {
+export function fadeMask(
+  more: {
+    start: boolean;
+    end: boolean;
+  },
+  direction: "to right" | "to bottom" = "to right",
+): CSSProperties | undefined {
   if (!more.start && !more.end) return undefined;
   const from = more.start ? `transparent 0, #000 ${String(FADE)}px` : "#000 0";
   const to = more.end
     ? `#000 calc(100% - ${String(FADE)}px), transparent 100%`
     : "#000 100%";
-  const mask = `linear-gradient(to right, ${from}, ${to})`;
+  const mask = `linear-gradient(${direction}, ${from}, ${to})`;
   return { maskImage: mask, WebkitMaskImage: mask };
 }
 
