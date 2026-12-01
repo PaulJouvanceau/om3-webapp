@@ -46,6 +46,7 @@ const RUN_HTTP_CODE_MESSAGES = {
     confirmation_not_pending: 'This action no longer waits for a decision.',
     confirmation_expired: 'The confirmation request expired. The action was not run.',
     invalid_edited_arguments: 'The agent refused the edited arguments. Check the form; the action still waits.',
+    too_many_user_requests: 'Your other conversations already run as many turns as the agent allows: wait for one to end, then try again.',
 };
 // An agent from before AG-UI answers 404 for the runs, without the code of a
 // conversation not found.
@@ -370,6 +371,9 @@ const readMessagePage = async (response, signal, limit, before) => {
             // And the model its turn last ran on.
             if (message.model_id !== undefined && (!isModelId(message.model_id) || message.role !== 'assistant'))
                 throw protocolError();
+            // Only the message of the user that starts a turn names the skill it asked.
+            if (message.skill !== undefined && (!isSkillName(message.skill) || message.role !== 'user'))
+                throw protocolError();
             ids.add(message.id);
             return {
                 id: message.id,
@@ -380,6 +384,7 @@ const readMessagePage = async (response, signal, limit, before) => {
                 ...(feedback ? {feedback} : {}),
                 ...(history ? {history} : {}),
                 ...(message.model_id ? {model_id: message.model_id} : {}),
+                ...(message.skill ? {skill: message.skill} : {}),
             };
         });
         // The steps go with the last assistant message of their turn.
@@ -639,7 +644,9 @@ const parseSnapshot = (event) => {
         if (!message || typeof message !== 'object' || !isEventId(message.id)) throw protocolError();
         const content = contentText(message.content);
         if (message.role === 'user') {
-            messages.push({id: message.id, role: 'user', content});
+            // The skill a prompt asked, an extension of the agent.
+            if (message.skill !== undefined && !isSkillName(message.skill)) throw protocolError();
+            messages.push({id: message.id, role: 'user', content, ...(message.skill ? {skill: message.skill} : {})});
         } else if (message.role === 'assistant') {
             const calls = message.toolCalls ?? [];
             if (!Array.isArray(calls)) throw protocolError();
@@ -987,10 +994,12 @@ const readErrorCode = async (response) => {
     }
 };
 
-// The refusals of a run: the answers to a confirmation by their code, and the
-// 404 of an agent that serves no runs, from the conversation not found.
+// The refusals of a run: the answers to a confirmation, a model no longer
+// offered and the turns of the user at their limit by their code, and the 404
+// of an agent that serves no runs, from the conversation not found.
 const runRefusal = (status, code) => {
-    if (code === 'invalid_edited_arguments' || code === 'model_unknown') return [code, RUN_HTTP_CODE_MESSAGES[code]];
+    if (code === 'invalid_edited_arguments' || code === 'model_unknown' || code === 'too_many_user_requests')
+        return [code, RUN_HTTP_CODE_MESSAGES[code]];
     if (Object.hasOwn(RUN_HTTP_CODE_MESSAGES, code)) return ['http_error', RUN_HTTP_CODE_MESSAGES[code]];
     if (status === 404 && code !== 'conversation_not_found') return ['agent_outdated', AGENT_OUTDATED_MESSAGE];
     return undefined;
