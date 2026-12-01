@@ -35,8 +35,9 @@ describe("listFiltersEntry", () => {
       }),
     ).toBe(
       "objects of all kinds; avail is not any of down, warn; overall is warn; provisioned is false; frozen is frozen; " +
-        "placement_state is non-optimal; topology is flex; orchestrate is no; placement_policy is not any of none, spread; " +
-        "config validation is warning or error; namespace is prod or test; kind is svc or vol; up instances is at least 1; " +
+        // The validation a state of the object, told with the others, before the configuration.
+        "placement_state is non-optimal; config validation is warning or error; topology is flex; orchestrate is no; " +
+        "placement_policy is not any of none, spread; namespace is prod or test; kind is svc or vol; up instances is at least 1; " +
         "path contains web",
     );
     expect(
