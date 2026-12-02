@@ -181,6 +181,7 @@ describe('NavBar', () => {
             ['/whoami', ['Cluster', 'Account']],
             ['/ai', ['Cluster', 'AI assistant']],
             ['/token', ['Cluster', 'Token']],
+            ['/create', ['Cluster', 'New object']],
             ['/auth/login', ['Cluster', 'Login']],
         ];
         test.each(cases)('path %s shows breadcrumbs %s', (pathname, expectedParts) => {
