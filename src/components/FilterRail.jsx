@@ -214,6 +214,8 @@ function useMoreAround(ref) {
 const ROOM_MIN = 160;
 /** Kept between the bottom of a popover and that of the screen, its shadow seen. */
 const ROOM_MARGIN = 12;
+/** Kept between the side of a popover and that of the screen: the gutter of the page. */
+const EDGE_MARGIN = 16;
 
 /**
  * An arrow over the edge of a popover more of it lies past: said at a glance, a tap
@@ -255,12 +257,28 @@ export function FilterPopover(facet) {
      * and go; the page scrolled, the popover moved with it.
      */
     const [room, setRoom] = useState(null);
+    /*
+     * Opened under its button, its left edge there: a button toward the right of a phone,
+     * the popover went past the screen. Moved left as much as it takes to end at the
+     * gutter of the page, no wider than the screen less its gutters: `side`, its left and
+     * its width at most, in pixels, against its button. The page as laid out
+     * (clientWidth), the popover laid out in it, not as zoomed.
+     */
+    const frame = useRef(null);
+    const [side, setSide] = useState(null);
     const fit = useCallback(() => {
         const box = scroller.current;
-        if (!box || !ref.current?.open) return;
+        const details = ref.current;
+        if (!box || !details?.open) return;
         const seen = window.visualViewport?.height ?? window.innerHeight;
         const next = Math.max(ROOM_MIN, Math.floor(seen - box.getBoundingClientRect().top - ROOM_MARGIN));
         setRoom((was) => (was === next ? was : next));
+        const screenWidth = document.documentElement.clientWidth || window.innerWidth;
+        const widest = screenWidth - 2 * EDGE_MARGIN;
+        const from = details.getBoundingClientRect().left;
+        const width = Math.min(frame.current?.offsetWidth ?? 0, widest);
+        const left = Math.max(EDGE_MARGIN - from, Math.min(0, screenWidth - EDGE_MARGIN - from - width));
+        setSide((was) => (was?.left === left && was?.width === widest ? was : {left, width: widest}));
     }, []);
     useEffect(() => {
         const viewport = window.visualViewport;
@@ -272,6 +290,14 @@ export function FilterPopover(facet) {
             window.removeEventListener("scroll", fit);
             viewport?.removeEventListener("resize", fit);
         };
+    }, [fit]);
+    // Its values changed, its width with them: kept on the screen.
+    useEffect(() => {
+        const box = frame.current;
+        if (!box || typeof ResizeObserver !== "function") return undefined;
+        const observer = new ResizeObserver(fit);
+        observer.observe(box);
+        return () => observer.disconnect();
     }, [fit]);
     const onToggle = () => {
         fit();
@@ -326,8 +352,10 @@ export function FilterPopover(facet) {
             </summary>
             {/* The frame of the popover stays, its values scroll in it, faded out at an edge more lie past. */}
             <div
+                ref={frame}
                 role="group"
                 aria-label={label}
+                style={side === null ? undefined : {left: `${String(side.left)}px`, maxWidth: `${String(side.width)}px`}}
                 className="absolute top-full left-0 z-30 mt-1 flex min-w-44 flex-col overflow-hidden rounded-(--radius-panel) border border-line bg-surface-raised shadow-lg"
             >
                 {more.start && <MoreArrow side="start" onClick={() => page("start")}/>}

@@ -119,6 +119,36 @@ describe('FilterPopover, taller than its room', () => {
         expect(box.style.maxHeight).toBe('min(18rem, 160px)');
     });
 
+    test('kept on a 390px phone: moved left to end at the gutter of the page, no wider than the screen less its gutters', () => {
+        // jsdom lays nothing out: the screen, where its button is and how wide it is given.
+        vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
+        const {details} = open();
+        const frame = details.querySelector('[role="group"]');
+        const at = (left, width) => {
+            vi.spyOn(details, 'getBoundingClientRect').mockReturnValue({left, top: 0});
+            Object.defineProperty(frame, 'offsetWidth', {configurable: true, value: width});
+        };
+        // Closed, nothing measured: under its button, as laid out.
+        expect(frame.style.left).toBe('');
+        // The third button of the row, at 227: its 176px would end at 403, past 390.
+        at(227, 176);
+        act(() => {
+            details.open = true;
+            fireEvent(details, new Event('toggle'));
+        });
+        // Ends at 374, 16 from the edge: 29px to the left of its button.
+        expect(frame.style.left).toBe('-29px');
+        expect(frame.style.maxWidth).toBe('358px');
+        // Room enough on its right: under its button.
+        at(16, 181);
+        act(() => window.dispatchEvent(new Event('resize')));
+        expect(frame.style.left).toBe('0px');
+        // Wider than the screen: its width that of the screen less its gutters, from the gutter on the left.
+        at(120, 500);
+        act(() => window.dispatchEvent(new Event('resize')));
+        expect(frame.style.left).toBe('-104px');
+    });
+
     test('its arrow scrolls by most of its height, a value of before still seen; out of the reading, not a stop of the keyboard', () => {
         const {details, box} = open();
         sized(box, {scrollHeight: 700, clientHeight: 400});
