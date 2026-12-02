@@ -1,6 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {URL_NODE} from "../config/apiPath.js";
-import {authHeaders} from "../services/api.jsx";
 import {pacedFetch} from "../services/paced-fetch.js";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
 
@@ -186,7 +185,7 @@ export function useConfigValidations(names, {instances, configs, enabled = true}
             try {
                 const response = await pacedFetch(
                     `${URL_NODE}/${encodeURIComponent(node)}/instance/path/${namespace}/${kind}/${short}/config/validate`,
-                    {headers: authHeaders(), cache: "no-cache"},
+                    {cache: "no-cache"},
                     {background: true},
                 );
                 // Still refused for asking too often, once asked again: not validated, nor failed.

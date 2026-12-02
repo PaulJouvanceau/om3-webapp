@@ -23,6 +23,7 @@ import CertificateDetails from "./CertificateDetails";
 import {SecCertificate} from "./SecCertificate";
 import {Trans, useTranslation} from "react-i18next";
 import {LAST_MODIFIED_HEADER, STATUS_MODIFIED, readProblem, withWriteParams} from "../app/config-write";
+import {authFetch} from "../services/auth-fetch.js";
 
 const getAuthToken = () => {
     const token = localStorage.getItem("authToken");
@@ -432,10 +433,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         try {
             const baseUrl = buildObjectUrl(decodedObjectName);
             const url = `${baseUrl}/data/keys`;
-            const response = await fetch(url, {
-                headers: {Authorization: `Bearer ${token}`},
-                cache: "no-cache",
-            });
+            const response = await authFetch(url, {cache: "no-cache"});
             if (!response.ok) {
                 const errorMessage = await formatResponseError(response, t("keys.errors.fetchKeys", {status: response.status}));
                 setKeysError(errorMessage);
@@ -462,9 +460,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         try {
             const baseUrl = buildObjectUrl(decodedObjectName);
             const url = `${baseUrl}/data/key?name=${encodeURIComponent(keyName)}`;
-            const response = await fetch(url, {
-                headers: {Authorization: `Bearer ${token}`},
-            });
+            const response = await authFetch(url);
             if (!response.ok) {
                 const errorMessage = await formatResponseError(response, t("keys.errors.fetchContent", {status: response.status}));
                 openSnackbar(errorMessage, "error");
@@ -510,9 +506,8 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
             for (const name of keysToDelete) {
                 const write = keyWrite("keyDelete", name);
                 try {
-                    const response = await fetch(`${baseUrl}/data/key?name=${encodeURIComponent(name)}`, {
+                    const response = await authFetch(`${baseUrl}/data/key?name=${encodeURIComponent(name)}`, {
                         method: "DELETE",
-                        headers: {Authorization: `Bearer ${token}`},
                     });
                     if (await trackWrite(response, write, keyRefusal)) deleted.push(name);
                 } catch (err) {
@@ -552,12 +547,9 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         const write = keyWrite("keyCreate", name);
         try {
             const baseUrl = buildObjectUrl(decodedObjectName);
-            const response = await fetch(`${baseUrl}/data/key?name=${encodeURIComponent(name)}`, {
+            const response = await authFetch(`${baseUrl}/data/key?name=${encodeURIComponent(name)}`, {
                 method: "POST",
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/octet-stream",
-                },
+                headers: {"Content-Type": "application/octet-stream"},
                 body: contentBlob,
             });
             if (await writeKey(response, write)) {
@@ -599,12 +591,9 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                 }
                 if (current.modified) params.append("if_unmodified_since", current.modified);
             }
-            const response = await fetch(`${baseUrl}/data/key?${params}`, {
+            const response = await authFetch(`${baseUrl}/data/key?${params}`, {
                 method: "PUT",
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/octet-stream",
-                },
+                headers: {"Content-Type": "application/octet-stream"},
                 body: contentBlob,
             });
             const written = await writeKey(response, write);
@@ -641,9 +630,9 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         setActionLoading(true);
         setRename((r) => ({...r, error: null}));
         try {
-            const response = await fetch(withWriteParams(`${buildObjectUrl(decodedObjectName)}/data`), {
+            const response = await authFetch(withWriteParams(`${buildObjectUrl(decodedObjectName)}/data`), {
                 method: "PATCH",
-                headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"},
+                headers: {"Content-Type": "application/json"},
                 body: JSON.stringify([{action: "rename", name: from, to}]),
             });
             const problem = response.ok || response.status === 408 ? null : await readProblem(response);

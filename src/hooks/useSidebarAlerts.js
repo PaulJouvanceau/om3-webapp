@@ -1,6 +1,5 @@
 import {useEffect, useMemo, useState} from "react";
 import {create} from "zustand";
-import axios from "axios";
 import {EventSourcePolyfill} from "event-source-polyfill";
 import {useTranslation} from "react-i18next";
 import i18n from "../i18n";
@@ -11,6 +10,7 @@ import {meshLinks} from "../app/heartbeat-mesh";
 import useEventStore from "./useEventStore.js";
 import {onSessionEnd} from "../app/session-end";
 import {onPageLeave} from "../utils/pageLifecycle.js";
+import {authFetch} from "../services/auth-fetch.js";
 import {followRunningOrchestrations, observeMonitors, observeOrchestration} from "../app/action-tracker";
 
 /** Pools and networks have no events: their usage is polled at this period. */
@@ -284,6 +284,13 @@ function useSidebarEventState(enabled) {
     return state;
 }
 
+/** A list of the daemon, its body; refused, a failure saying its status. */
+const readList = async (url) => {
+    const response = await authFetch(url);
+    if (!response.ok) throw new Error(`Request failed with status code ${response.status}`);
+    return response.json();
+};
+
 /** A list not read yet: none read, no failure. */
 const UNREAD = {read: false, error: null};
 const USAGE_UNREAD = {pools: UNREAD, networks: UNREAD};
@@ -310,16 +317,11 @@ function useUsageLists(enabled) {
         if (!enabled) return undefined;
         let cancelled = false;
         const refresh = async () => {
-            const token = localStorage.getItem("authToken");
-            if (!token) return;
-            const headers = {Authorization: `Bearer ${token}`};
-            const [pool, network] = await Promise.allSettled([
-                axios.get(URL_POOL, {headers}),
-                axios.get(URL_NETWORK, {headers}),
-            ]);
+            if (!localStorage.getItem("authToken")) return;
+            const [pool, network] = await Promise.allSettled([readList(URL_POOL), readList(URL_NETWORK)]);
             if (cancelled) return;
-            if (pool.status === "fulfilled") setPools(pool.value?.data?.items || []);
-            if (network.status === "fulfilled") setNetworks(network.value?.data?.items || []);
+            if (pool.status === "fulfilled") setPools(pool.value?.items || []);
+            if (network.status === "fulfilled") setNetworks(network.value?.items || []);
             // The same as before, the same object: the menu's state unchanged.
             const status = (answer, before) => {
                 const next = answer.status === "fulfilled"

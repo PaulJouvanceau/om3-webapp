@@ -34,14 +34,15 @@ class FakeWebSocket {
     }
 }
 
-const target = {node: "n1", namespace: "ns1", kind: "svc", name: "web", rid: "container#1", token: "tok"};
+const target = {node: "n1", namespace: "ns1", kind: "svc", name: "web", rid: "container#1"};
 
 describe("requestConsoleTicket", () => {
     afterEach(() => {
         vi.restoreAllMocks();
     });
 
-    test("posts to the console handler of the instance, and returns the ticket", async () => {
+    test("posts to the console handler of the instance, with the token of the session, and returns the ticket", async () => {
+        localStorage.setItem("authToken", "tok");
         const ticket = {ticket: "T", port: 1216, expired_at: "2026-01-01T00:00:00Z"};
         global.fetch = vi.fn().mockResolvedValue({ok: true, json: async () => ticket});
         await expect(requestConsoleTicket(target)).resolves.toEqual(ticket);

@@ -146,7 +146,7 @@ const ConsoleTerminal = ({target, onStatus}) => {
         if (!token) {
             fail(i18n.t("console.errors.tokenNotFound"));
         } else {
-            requestConsoleTicket({node, namespace, kind, name, rid, token})
+            requestConsoleTicket({node, namespace, kind, name, rid})
                 .then((ticket) => {
                     if (cancelled) {
                         return;

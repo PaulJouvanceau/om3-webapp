@@ -2,7 +2,8 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import useEventStore from "../hooks/useEventStore.js";
 import {anyOf, useInstanceConfigChanges, useInstanceStatusChanges} from "../hooks/useLiveChanges";
-import {authHeaders, getResponseErrorMessage} from "../services/api.jsx";
+import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {DEVICE_ROLES, devicesUrl, resourceDevices, resourceFileUrl, resourceFiles} from "../app/resource-devices";
 import {InstanceLink} from "./RecordLinks";
 import {Table, HeaderRow, HeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
@@ -51,7 +52,7 @@ export function ResourceDevices({path, rid, nodes}) {
         const list = key === "" ? [] : key.split(",");
         if (!quiet) setReads((previous) => Object.fromEntries(list.map((node) => [node, {...previous[node], loading: true}])));
         for (const node of list) {
-            fetch(devicesUrl(path, node), {headers: authHeaders(), cache: "no-cache"})
+            authFetch(devicesUrl(path, node), {cache: "no-cache"})
                 .then(async (response) => {
                     if (!response.ok) throw await refusal(response);
                     return response.json();
@@ -135,7 +136,7 @@ function FileContent({path, rid, node, name, stamp}) {
     const [state, setState] = useState({loading: true});
     useEffect(() => {
         let cancelled = false;
-        fetch(resourceFileUrl(path, node, rid, name), {headers: authHeaders(), cache: "no-cache"})
+        authFetch(resourceFileUrl(path, node, rid, name), {cache: "no-cache"})
             .then(async (response) => {
                 if (!response.ok) throw await refusal(response);
                 const text = await response.text();

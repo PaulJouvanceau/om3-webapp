@@ -1,6 +1,7 @@
 import {URL_CLUSTER_STATUS_NODES} from "../config/apiPath.js";
 import useEventStore from "./useEventStore.js";
 import logger from "../utils/logger.js";
+import {authFetch} from "../services/auth-fetch.js";
 
 /*
  * The cluster status read once a session, for what changes rarely: the order of the
@@ -16,8 +17,7 @@ export const resetClusterStatus = () => {
 };
 
 const read = async () => {
-    const token = localStorage.getItem("authToken");
-    const response = await fetch(URL_CLUSTER_STATUS_NODES, {headers: {Authorization: `Bearer ${token}`}});
+    const response = await authFetch(URL_CLUSTER_STATUS_NODES);
     if (!response.ok) return null;
     const status = await response.json();
     pruneDroppedNodes(status);

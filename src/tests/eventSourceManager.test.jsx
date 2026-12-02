@@ -3,10 +3,16 @@ import {EventSourcePolyfill} from 'event-source-polyfill';
 import useEventStore from '../hooks/useEventStore.js';
 import useEventLogStore from '../hooks/useEventLogStore.js';
 import {URL_NODE_EVENT, URL_OBJECT} from '../config/apiPath.js';
+import {renewSession} from '../services/auth-fetch.js';
 import {vi, beforeAll, afterAll, beforeEach, afterEach, describe, test, expect} from 'vitest';
 
 vi.mock('event-source-polyfill', () => ({
     EventSourcePolyfill: vi.fn(),
+}));
+// The requests sent as fetch sends them; the renewal of the session, said asked.
+vi.mock('../services/auth-fetch.js', () => ({
+    renewSession: vi.fn(() => Promise.resolve()),
+    authFetch: (url, init) => fetch(url, init),
 }));
 vi.mock('../hooks/useEventStore.js', () => ({
     __esModule: true,
@@ -58,8 +64,6 @@ const createES = (token = 'fake-token') => eventSourceManager.createEventSource(
 const fire = (handler, data) => handler({data: JSON.stringify(data)});
 // The window's own dispatch: the tests replace window.dispatchEvent to read what the manager sends.
 const windowDispatch = window.dispatchEvent.bind(window);
-/** The types of the events the manager dispatched on the window. */
-const dispatched = () => vi.mocked(window.dispatchEvent).mock.calls.map(([event]) => event.type);
 
 describe('eventSourceManager', () => {
     let mockStore, mockLogStore, mockEventSource, mockLoggerEventSource;
@@ -300,12 +304,12 @@ describe('eventSourceManager', () => {
             expect(EventSourcePolyfill).toHaveBeenCalledTimes(1);
         });
 
-        test('a 401 asks the app to renew the session, and tries again meanwhile', () => {
+        test('a 401 renews the session, and tries again meanwhile', () => {
             localStorageMock.getItem.mockReturnValue('old-token');
             createES('old-token');
             mockEventSource.onerror({status: 401});
             expect(console.warn).toHaveBeenCalledWith('🔐 Authentication error detected');
-            expect(dispatched()).toEqual(['om3:auth-renew']);
+            expect(renewSession).toHaveBeenCalledTimes(1);
             vi.mocked(EventSourcePolyfill).mockClear();
             vi.advanceTimersByTime(2200);
             expect(EventSourcePolyfill).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
@@ -324,7 +328,7 @@ describe('eventSourceManager', () => {
             localStorageMock.getItem.mockReturnValue('old-token');
             createES('old-token');
             mockEventSource.onerror({status: 401});
-            expect(dispatched()).toEqual(['om3:auth-renew']);
+            expect(renewSession).toHaveBeenCalledTimes(1);
             vi.mocked(EventSourcePolyfill).mockClear();
             eventSourceManager.updateEventSourceToken('renewed-token');
             expect(EventSourcePolyfill).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
@@ -1329,10 +1333,10 @@ describe('eventSourceManager', () => {
 
             localStorageMock.getItem.mockReturnValue('old-token');
             eventSourceManager.createLoggerEventSource(URL_NODE_EVENT, 'old-token', []);
-            vi.mocked(window.dispatchEvent).mockClear();
+            vi.mocked(renewSession).mockClear();
             mockLoggerEventSource.readyState = 2;
             mockLoggerEventSource.onerror({status: 401});
-            expect(dispatched()).toEqual(['om3:auth-renew']);
+            expect(renewSession).toHaveBeenCalledTimes(1);
             expect(console.info).toHaveBeenCalledWith(expect.stringContaining('Logger reconnecting in'));
         });
 
@@ -1587,16 +1591,15 @@ describe('eventSourceManager', () => {
 
         test('drops the objects the daemon no longer lists', async () => {
             global.fetch = answer(['root/svc/kept', 'root/svc/other']);
-            await eventSourceManager.reconcileObjects('tok');
-            expect(global.fetch).toHaveBeenCalledWith(`${URL_OBJECT}?path=**`, expect.objectContaining({
-                headers: {Authorization: 'Bearer tok'},
-            }));
+            await eventSourceManager.reconcileObjects();
+            // The token of the session added by authFetch.
+            expect(global.fetch).toHaveBeenCalledWith(`${URL_OBJECT}?path=**`, {cache: 'no-cache'});
             expect(mockStore.removeObjects).toHaveBeenCalledWith(['root/svc/gone', 'root/svc/stale']);
         });
 
         test('the paths as om3 lists them since rc61, {kind, items}: the objects it no longer lists dropped', async () => {
             global.fetch = answer({kind: 'ObjectPathList', items: ['root/svc/kept', 'root/svc/other']});
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(mockStore.removeObjects).toHaveBeenCalledWith(['root/svc/gone', 'root/svc/stale']);
         });
 
@@ -1605,13 +1608,13 @@ describe('eventSourceManager', () => {
                 mockStore.objectStatus = {...mockStore.objectStatus, 'root/svc/new': {}};
                 return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(['root/svc/kept'])});
             });
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(mockStore.removeObjects).toHaveBeenCalledWith(['root/svc/gone', 'root/svc/stale']);
         });
 
         test('drops nothing when every object is listed', async () => {
             global.fetch = answer(['root/svc/kept', 'root/svc/gone', 'root/svc/stale']);
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(mockStore.removeObjects).not.toHaveBeenCalled();
         });
 
@@ -1621,7 +1624,7 @@ describe('eventSourceManager', () => {
             ['an answer holding no paths', () => answer({kind: 'ObjectPathList'})],
         ])('drops nothing on %s', async (_label, makeFetch) => {
             global.fetch = makeFetch();
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(mockStore.removeObjects).not.toHaveBeenCalled();
         });
 
@@ -1630,7 +1633,7 @@ describe('eventSourceManager', () => {
             mockStore.objectInstanceStatus = {};
             mockStore.instanceMonitor = {};
             global.fetch = answer([]);
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(global.fetch).not.toHaveBeenCalled();
         });
 

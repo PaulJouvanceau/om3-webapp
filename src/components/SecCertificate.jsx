@@ -16,6 +16,7 @@ import useEventStore from "../hooks/useEventStore.js";
 import {trackDone, trackRefused, trackWrite} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
 import {setOp} from "../app/keyop";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** How long a certificate is waited for: an ACME directory proving the domains takes tens of seconds. */
 export const CERTIFICATE_TIMEOUT_MS = 300_000;
@@ -35,7 +36,6 @@ export const certificateUrl = (path, action) => {
     return `${base}/renew?force=${action === "force" ? "true" : "false"}`;
 };
 
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") ?? ""}`});
 
 /** A refusal in words, for the actions tray: its status, and the detail the daemon gave. */
 const refusal = async (response) => refusalReason({status: response.status, detail: await getResponseErrorMessage(response)});
@@ -43,7 +43,7 @@ const refusal = async (response) => refusalReason({status: response.status, deta
 /** The ca the sec names in its DEFAULT section, "" for none; undefined when it could not be read. */
 async function readCa(path) {
     try {
-        const response = await fetch(`${objectUrl(path)}/config`, {headers: authHeaders(), cache: "no-cache"});
+        const response = await authFetch(`${objectUrl(path)}/config`, {cache: "no-cache"});
         if (!response.ok) return undefined;
         const {items = []} = await response.json();
         return items.find((item) => item.keyword === "ca")?.value ?? "";
@@ -163,7 +163,7 @@ export function SecCertificate({path, keyNames, disabled, onWritten}) {
             : {action: "config", label: t("actionTray.writes.unset", {keyword: "ca"}), subject: path, path};
         try {
             const query = ca ? `set=${encodeURIComponent(setOp("ca", ca))}` : "unset=ca";
-            const response = await fetch(`${objectUrl(path)}/config?${query}`, {method: "PATCH", headers: authHeaders()});
+            const response = await authFetch(`${objectUrl(path)}/config?${query}`, {method: "PATCH"});
             return await trackWrite(response, info, refusal);
         } catch (err) {
             trackRefused({...info, reason: err.message});
@@ -183,9 +183,8 @@ export function SecCertificate({path, keyNames, disabled, onWritten}) {
         const timer = setTimeout(() => controller.abort(), CERTIFICATE_TIMEOUT_MS);
         try {
             if (action === "create" && !(await writeCa())) return;
-            const response = await fetch(certificateUrl(path, action), {
+            const response = await authFetch(certificateUrl(path, action), {
                 method: "POST",
-                headers: authHeaders(),
                 signal: controller.signal,
             });
             if (!response.ok) {

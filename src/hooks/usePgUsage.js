@@ -3,6 +3,7 @@ import useEventStore from "./useEventStore.js";
 import {URL_NODE} from "../config/apiPath.js";
 import {detailsUsage, hostUsage, namespaceSlicesUsage, nodeUsage, opensvcUsage, readPgScopes, sameReading, topSlicesUsage} from "../app/pg-usage";
 import logger from "../utils/logger.js";
+import {authFetch} from "../services/auth-fetch.js";
 
 /**
  * How often each node is read. The daemon reads its cgroups at each scrape, scrapes
@@ -38,7 +39,6 @@ let state = EMPTY;
 const listeners = new Set();
 let timer = null;
 
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 function publish(next) {
     state = next;
@@ -49,10 +49,7 @@ async function readNode(node) {
     try {
         const paths = [...(wantedPaths.get(node)?.keys() ?? [])].sort();
         const query = paths.length === 0 ? "" : `?${paths.map((path) => `path=${encodeURIComponent(path)}`).join("&")}`;
-        const response = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/metrics/pg${query}`, {
-            headers: authHeaders(),
-            cache: "no-cache",
-        });
+        const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/metrics/pg${query}`, {cache: "no-cache"});
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const current = {at: Date.now(), ...readPgScopes(await response.text())};
         // The one before again: no time between them to count a rate over; read after the window.

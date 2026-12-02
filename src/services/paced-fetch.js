@@ -1,3 +1,5 @@
+import {authFetch} from "./auth-fetch.js";
+
 /**
  * The daemon throttles each client address (listener.throttle_rate, 20 requests a
  * second by default, and throttle_burst, 100): a request over it is answered 429,
@@ -79,7 +81,8 @@ export async function pacedFetch(url, init = {}, {background: inBackground = fal
     const queue = write ? writes : inBackground ? background : reads;
     for (let attempt = 1; ; attempt += 1) {
         await turn(queue);
-        const response = await fetch(url, init);
+        // The token of the session, renewed on a refusal.
+        const response = await authFetch(url, init);
         if (response.status !== 429 || attempt >= MAX_ATTEMPTS) return response;
         blockedUntil = Math.max(blockedUntil, Date.now() + retryAfterMs(response));
     }

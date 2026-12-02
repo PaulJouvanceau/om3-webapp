@@ -1,6 +1,6 @@
 import React, {useEffect, useState, useMemo, useRef} from "react";
 import {useParams} from "react-router-dom";
-import axios from "axios";
+import {authFetch} from "../services/auth-fetch.js";
 import {useTranslation} from "react-i18next";
 import debounce from "lodash.debounce";
 import {URL_NETWORK_IP} from "../config/apiPath.js";
@@ -55,14 +55,11 @@ const NetworkDetails = ({name, embedded = false} = {}) => {
                 setError(false);
             }
             try {
-                const token = localStorage.getItem("authToken");
-                const res = await axios.get(URL_NETWORK_IP, {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                });
+                const response = await authFetch(URL_NETWORK_IP);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
 
-                const filteredItems = (res.data.items || []).filter(
+                const filteredItems = (data?.items || []).filter(
                     (item) => item.network?.name === networkName
                 );
                 if (isMounted) {

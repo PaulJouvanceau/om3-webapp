@@ -26,7 +26,8 @@ import {
 import oidcConfiguration from "../config/oidcConfiguration.js";
 import useAuthInfo from "../hooks/AuthInfo.jsx";
 import logger from "../utils/logger.js";
-import {AUTH_RENEW_EVENT, prepareForNavigation} from "../eventSourceManager";
+import {prepareForNavigation} from "../eventSourceManager";
+import {setSessionRenewer} from "../services/auth-fetch.js";
 import {isRenewalRefused} from "../context/serialRenewal";
 import {PeekPanel} from "./PeekPanel";
 import {PanelReopenKey} from "../app/PanelReopenKey";
@@ -332,29 +333,23 @@ const OidcInitializer = ({children, authInfo}) => {
     }, [auth.authChoice]);
 
     /*
-     * An event stream refused its token (401): the session renewed, the streams then
-     * reopened with the new token. Ended only when it cannot be: the OpenID provider
+     * A request or an event stream refused its token (401): the session renewed, once
+     * for all of them (authFetch, renewSession), each then sent again, the streams
+     * reopened, with the new token. Ended only when it cannot be: the OpenID provider
      * refusing (renewSession), or no refresh token to renew a password session with.
-     * A renewal not answered keeps it, the stream asking again on its next refusal.
+     * A renewal not answered keeps it, the next refusal asking again.
      */
-    useEffect(() => {
-        const handler = () => {
-            if (localStorage.getItem('authChoice') === 'openid') {
-                // Still being built: its startup renews.
-                if (userManager) void renewSession('event stream refused');
-                return;
-            }
-            if (hasRefreshToken()) {
-                void doRefreshToken(authDispatch);
-                return;
-            }
-            logger.warn('Event stream refused and no refresh token to renew the session: session ended');
-            authDispatch?.({type: Logout});
-            navigateRef.current('/auth-choice', {replace: true});
-        };
-        window.addEventListener(AUTH_RENEW_EVENT, handler);
-        return () => window.removeEventListener(AUTH_RENEW_EVENT, handler);
-    }, [userManager, renewSession, authDispatch]);
+    useEffect(() => setSessionRenewer(() => {
+        if (localStorage.getItem('authChoice') === 'openid') {
+            // Still being built: its startup renews.
+            return userManager ? renewSession('request refused') : null;
+        }
+        if (hasRefreshToken()) return doRefreshToken(authDispatch);
+        logger.warn('Request refused and no refresh token to renew the session: session ended');
+        authDispatch?.({type: Logout});
+        navigateRef.current('/auth-choice', {replace: true});
+        return null;
+    }), [userManager, renewSession, authDispatch]);
 
     useEffect(() => {
         const handleCheckAuthOnResume = () => {

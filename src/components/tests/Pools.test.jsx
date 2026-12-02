@@ -2,7 +2,6 @@ import React from 'react';
 import {act, render, screen, waitFor, fireEvent, within} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
-import axios from 'axios';
 import Pools from '../Pools';
 import i18n from '../../i18n';
 import {URL_POOL} from '../../config/apiPath.js';
@@ -47,10 +46,11 @@ vi.mock('../../hooks/useLiveChanges', async (importOriginal) => {
 });
 
 // ── Mocks ──────────────────────────────────────────────────────────────
-vi.mock('axios', () => ({
-    default: {
-        get: vi.fn(),
-    },
+// The daemon read through the shared client: answered as the tests give it (mockGet,
+// {data} or a rejection), an answer fetch would give.
+const {mockGet} = vi.hoisted(() => ({mockGet: vi.fn()}));
+vi.mock('../../services/auth-fetch.js', () => ({
+    authFetch: (url) => mockGet(url).then((res) => ({ok: true, status: 200, json: async () => res.data})),
 }));
 
 // Mock localStorage
@@ -86,7 +86,7 @@ describe('Pools Component', () => {
     });
 
     test('a row opens the panel of its pool', async () => {
-        axios.get.mockResolvedValue({data: {items: [{name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'}]}});
+        mockGet.mockResolvedValue({data: {items: [{name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'}]}});
         render(<Pools/>, {wrapper: MemoryRouter});
         fireEvent.click(await screen.findByText('tank', {selector: 'td'}));
         expect(screen.getByTestId('pool-panel')).toHaveTextContent('tank');
@@ -94,14 +94,14 @@ describe('Pools Component', () => {
 
     test('root adds a pool from a wizard, given the nodes: the list read until it has it, its panel then opened', async () => {
         const tank = {name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'};
-        axios.get.mockResolvedValue({data: {items: [tank]}});
+        mockGet.mockResolvedValue({data: {items: [tank]}});
         const {unmount} = render(<Pools/>, {wrapper: MemoryRouter});
         await screen.findByText('tank', {selector: 'td'});
         expect(screen.queryByRole('button', {name: 'Add pool'})).toBeNull();
         unmount();
 
         mockGrants.value = {root: null};
-        axios.get
+        mockGet
             .mockResolvedValueOnce({data: {items: [tank]}})
             // Written, not applied yet: read again until it is.
             .mockResolvedValueOnce({data: {items: [tank]}})
@@ -119,7 +119,7 @@ describe('Pools Component', () => {
         const tank = {name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'};
         const fast = {name: 'fast', type: 'directory', size: 50, used: 0, volume_count: 0, head: '/srv'};
         mockGrants.value = {root: null};
-        axios.get
+        mockGet
             .mockResolvedValueOnce({data: {items: [tank]}})
             // Written, not applied yet.
             .mockResolvedValueOnce({data: {items: [tank]}})
@@ -142,19 +142,19 @@ describe('Pools Component', () => {
         );
         fireEvent.click(await screen.findByRole('button', {name: 'Add pool'}));
         fireEvent.click(within(await screen.findByRole('dialog', {name: 'New pool'})).getByRole('button', {name: 'save fast'}));
-        await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
         act(() => navigate('/objects?kind=svc'));
         await screen.findByText('objects');
-        const reads = axios.get.mock.calls.length;
+        const reads = mockGet.mock.calls.length;
         // Past the wait the list read again had.
         await act(() => new Promise((resolve) => setTimeout(resolve, 1500)));
         expect(location.pathname + location.search).toBe('/objects?kind=svc');
-        expect(axios.get).toHaveBeenCalledTimes(reads);
+        expect(mockGet).toHaveBeenCalledTimes(reads);
         mockGrants.value = {};
     });
 
     test('renders table headers correctly', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: []}});
+        mockGet.mockResolvedValueOnce({data: {items: []}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -169,7 +169,7 @@ describe('Pools Component', () => {
     });
 
     test('speaks French to a French browser', async () => {
-        axios.get.mockRejectedValueOnce(new Error('Network error'));
+        mockGet.mockRejectedValueOnce(new Error('Network error'));
         await i18n.changeLanguage('fr');
         try {
             render(<Pools/>, {wrapper: MemoryRouter});
@@ -181,7 +181,7 @@ describe('Pools Component', () => {
     });
 
     test('displays pool data correctly when API call succeeds', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockPools}});
+        mockGet.mockResolvedValueOnce({data: {items: mockPools}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -205,15 +205,13 @@ describe('Pools Component', () => {
             expect(screen.getByText('node3')).toBeInTheDocument();
         });
 
-        expect(axios.get).toHaveBeenCalledWith(URL_POOL, {
-            headers: {Authorization: 'Bearer mock-token'},
-        });
+        expect(mockGet).toHaveBeenCalledWith(URL_POOL);
     });
 
     test('handles API error gracefully', async () => {
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
         });
-        axios.get.mockRejectedValueOnce(new Error('API Error'));
+        mockGet.mockRejectedValueOnce(new Error('API Error'));
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -234,7 +232,7 @@ describe('Pools Component', () => {
     test('does not update state when component is unmounted during API error', async () => {
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
         });
-        axios.get.mockImplementationOnce(
+        mockGet.mockImplementationOnce(
             () =>
                 new Promise((_, reject) => {
                     setTimeout(() => reject(new Error('API Error')), 100);
@@ -256,7 +254,7 @@ describe('Pools Component', () => {
         const poolsWithNegativeUsed = [
             {name: 'pool4', type: 'zfs', volume_count: 2, used: -10, size: 100, head: 'node4'},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: poolsWithNegativeUsed}});
+        mockGet.mockResolvedValueOnce({data: {items: poolsWithNegativeUsed}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -273,7 +271,7 @@ describe('Pools Component', () => {
         const poolsWithMissingProps = [
             {name: null, type: undefined, volume_count: null, used: undefined, size: null, head: undefined},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: poolsWithMissingProps}});
+        mockGet.mockResolvedValueOnce({data: {items: poolsWithMissingProps}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -283,7 +281,7 @@ describe('Pools Component', () => {
     });
 
     test('handles API response with null items', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: null}});
+        mockGet.mockResolvedValueOnce({data: {items: null}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -292,20 +290,18 @@ describe('Pools Component', () => {
         });
     });
 
-    test('calls API with correct authorization token', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: []}});
+    test('reads the list from the daemon, the token of the session added by the shared client', async () => {
+        mockGet.mockResolvedValueOnce({data: {items: []}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
         await waitFor(() => {
-            expect(axios.get).toHaveBeenCalledWith(URL_POOL, {
-                headers: {Authorization: 'Bearer mock-token'},
-            });
+            expect(mockGet).toHaveBeenCalledWith(URL_POOL);
         });
     });
 
     test('displays "No pools available." when API returns an empty list', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: []}});
+        mockGet.mockResolvedValueOnce({data: {items: []}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -315,7 +311,7 @@ describe('Pools Component', () => {
     });
 
     test('displays error and allows retry on failure', async () => {
-        axios.get.mockRejectedValueOnce(new Error('API Error'));
+        mockGet.mockRejectedValueOnce(new Error('API Error'));
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -325,7 +321,7 @@ describe('Pools Component', () => {
         });
 
         // Second call succeeds
-        axios.get.mockResolvedValueOnce({data: {items: mockPools}});
+        mockGet.mockResolvedValueOnce({data: {items: mockPools}});
 
         const retryButton = screen.getByRole('button', {name: /retry/i});
         fireEvent.click(retryButton);
@@ -337,11 +333,11 @@ describe('Pools Component', () => {
             expect(screen.queryByText('Failed to load pools. Please try again.')).not.toBeInTheDocument();
         });
 
-        expect(axios.get).toHaveBeenCalledTimes(2);
+        expect(mockGet).toHaveBeenCalledTimes(2);
     });
 
     test('handles retry with missing auth token', async () => {
-        axios.get.mockRejectedValueOnce(new Error('API Error'));
+        mockGet.mockRejectedValueOnce(new Error('API Error'));
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -350,7 +346,7 @@ describe('Pools Component', () => {
         });
 
         mockLocalStorage.getItem.mockReturnValue(null);
-        axios.get.mockRejectedValueOnce(new Error('No Token'));
+        mockGet.mockRejectedValueOnce(new Error('No Token'));
 
         const retryButton = screen.getByRole('button', {name: /retry/i});
         fireEvent.click(retryButton);
@@ -363,14 +359,12 @@ describe('Pools Component', () => {
             expect(screen.getByText('Failed to load pools. Please try again.')).toBeInTheDocument();
         });
 
-        expect(axios.get).toHaveBeenCalledWith(URL_POOL, {
-            headers: {Authorization: 'Bearer null'},
-        });
-        expect(axios.get).toHaveBeenCalledTimes(2);
+        expect(mockGet).toHaveBeenCalledWith(URL_POOL);
+        expect(mockGet).toHaveBeenCalledTimes(2);
     });
 
     test('sorts table by different columns', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockPools}});
+        mockGet.mockResolvedValueOnce({data: {items: mockPools}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -485,7 +479,7 @@ describe('Pools Component', () => {
         const poolsWithZeroSize = [
             {name: 'pool5', type: 'zfs', volume_count: 2, used: 10, size: 0, head: 'node5'},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: poolsWithZeroSize}});
+        mockGet.mockResolvedValueOnce({data: {items: poolsWithZeroSize}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -496,7 +490,7 @@ describe('Pools Component', () => {
     });
 
     test('renders Alert component with correct properties on API error', async () => {
-        axios.get.mockRejectedValueOnce(new Error('API Error'));
+        mockGet.mockRejectedValueOnce(new Error('API Error'));
 
         render(<Pools/>, {wrapper: MemoryRouter});
 
@@ -511,7 +505,7 @@ describe('Pools Component', () => {
         });
 
         // Retry fails again
-        axios.get.mockRejectedValueOnce(new Error('Retry Failed'));
+        mockGet.mockRejectedValueOnce(new Error('Retry Failed'));
         const retryButton = screen.getByRole('button', {name: /retry/i});
         fireEvent.click(retryButton);
 
@@ -524,7 +518,7 @@ describe('Pools Component', () => {
             expect(screen.getByRole('button', {name: /retry/i})).toBeInTheDocument();
         });
 
-        expect(axios.get).toHaveBeenCalledTimes(2);
+        expect(mockGet).toHaveBeenCalledTimes(2);
     });
 
     test('covers sort fallback for missing name/type/head', async () => {
@@ -533,7 +527,7 @@ describe('Pools Component', () => {
             {name: 'pool2', type: null, volume_count: 3, used: 0, size: 200, head: null},
             {name: 'pool3', type: 'ext4', volume_count: 10, used: 75, size: 100, head: 'node3'},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: poolsWithMissingStrings}});
+        mockGet.mockResolvedValueOnce({data: {items: poolsWithMissingStrings}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(screen.getByText('pool2')).toBeInTheDocument());
@@ -587,7 +581,7 @@ describe('Pools Component', () => {
             {name: 'pool2', type: 'lvm', volume_count: null, used: 0, size: 200, head: 'node2'},
             {name: 'pool3', type: 'ext4', volume_count: 10, used: 75, size: 100, head: 'node3'},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: poolsWithMissingVolume}});
+        mockGet.mockResolvedValueOnce({data: {items: poolsWithMissingVolume}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(screen.getByText('pool1')).toBeInTheDocument());
@@ -608,7 +602,7 @@ describe('Pools Component', () => {
             {name: 'pool2', type: 'lvm', volume_count: 3, used: 0, size: 0, head: 'node2'}, // size = 0
             {name: 'pool3', type: 'ext4', volume_count: 10, used: 75, size: 100, head: 'node3'},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: poolsWithZeroSize}});
+        mockGet.mockResolvedValueOnce({data: {items: poolsWithZeroSize}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(screen.getByText('pool1')).toBeInTheDocument());
@@ -624,13 +618,13 @@ describe('Pools Component', () => {
     });
 
     test('covers retry success with non-array items', async () => {
-        axios.get.mockRejectedValueOnce(new Error('API Error'));
+        mockGet.mockRejectedValueOnce(new Error('API Error'));
 
         render(<Pools/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(screen.getByText('Failed to load pools. Please try again.')).toBeInTheDocument());
 
         // Retry succeeds but items is null
-        axios.get.mockResolvedValueOnce({data: {items: null}});
+        mockGet.mockResolvedValueOnce({data: {items: null}});
 
         const retryButton = screen.getByRole('button', {name: /retry/i});
         fireEvent.click(retryButton);
@@ -648,7 +642,7 @@ describe('Pools Component', () => {
             {name: 'over', type: 'zfs', volume_count: 1, used: 120, size: 100, head: 'n1'},
             {name: 'none', type: 'zfs', volume_count: 1, used: 10, size: 0, head: 'n1'},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: pools}});
+        mockGet.mockResolvedValueOnce({data: {items: pools}});
 
         render(<Pools/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(screen.getByText('low')).toBeInTheDocument());
@@ -679,24 +673,24 @@ describe('Pools read again', () => {
     });
 
     test('as the pools change: no spinner, the sort and the panel kept; a failure keeping the list, no error', async () => {
-        axios.get.mockResolvedValue({data: {items: mockPools}});
+        mockGet.mockResolvedValue({data: {items: mockPools}});
         render(<Pools/>, {wrapper: MemoryRouter});
         fireEvent.click(await screen.findByText('pool2', {selector: 'td'}));
         fireEvent.click(sortButton('Name'));
         expect(header('Name')).toHaveAttribute('aria-sort', 'descending');
 
-        axios.get.mockResolvedValue({data: {items: [...mockPools, {name: 'pool4', type: 'zfs', volume_count: 1, used: 1, size: 10, head: 'node4'}]}});
+        mockGet.mockResolvedValue({data: {items: [...mockPools, {name: 'pool4', type: 'zfs', volume_count: 1, used: 1, size: 10, head: 'node4'}]}});
         await bump((c) => { c.pool += 1; });
         expect(screen.queryByText('Loading pools')).toBeNull();
         await screen.findByText('pool4', {selector: 'td'});
-        expect(axios.get).toHaveBeenCalledTimes(2);
+        expect(mockGet).toHaveBeenCalledTimes(2);
         expect(header('Name')).toHaveAttribute('aria-sort', 'descending');
         expect(screen.getAllByRole('row').slice(1).map((r) => r.cells[0].textContent)).toEqual(['pool4', 'pool3', 'pool2', 'pool1']);
         expect(screen.getByTestId('pool-panel')).toHaveTextContent('pool2');
 
-        axios.get.mockRejectedValue(new Error('down'));
+        mockGet.mockRejectedValue(new Error('down'));
         await bump((c) => { c.pool += 1; });
-        await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(3));
+        await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
         expect(screen.getByText('pool4', {selector: 'td'})).toBeInTheDocument();
         expect(screen.queryByText('Failed to load pools. Please try again.')).toBeNull();
     });

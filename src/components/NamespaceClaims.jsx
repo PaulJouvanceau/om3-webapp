@@ -31,8 +31,8 @@ import {UsageBar} from "../ui/components/UsageBar";
 import {formatBytes} from "../ui/lib/format";
 import {DataTable, Section} from "./NodePanel";
 import {CrossLink} from "../app/CrossLink";
+import {authFetch} from "../services/auth-fetch.js";
 
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 const configUrl = (namespace) => `${URL_OBJECT}/${encodeURIComponent(namespace)}/nscfg/namespace/config`;
 
 /**
@@ -224,11 +224,11 @@ async function writeClaim(namespace, ops, configured) {
 /** The request of a claim: the keywords patched, or the configuration created with them. */
 function requestClaim(namespace, ops, configured) {
     return configured
-        ? fetch(`${configUrl(namespace)}?${opsQuery(ops)}`, {method: "PATCH", headers: authHeaders()})
+        ? authFetch(`${configUrl(namespace)}?${opsQuery(ops)}`, {method: "PATCH"})
         // No configuration yet: created with its id, the claim written in it.
-        : fetch(`${configUrl(namespace)}/file?${opsQuery({set: ops.set})}`, {
+        : authFetch(`${configUrl(namespace)}/file?${opsQuery({set: ops.set})}`, {
             method: "POST",
-            headers: {...authHeaders(), "Content-Type": "application/octet-stream"},
+            headers: {"Content-Type": "application/octet-stream"},
             body: withId("", newId()),
         });
 }
@@ -499,7 +499,7 @@ function RemoveClaim({namespace, claim, onClose, onRemoved}) {
         };
         let response;
         try {
-            response = await fetch(`${configUrl(namespace)}?${opsQuery({delete: [claim.section]})}`, {method: "PATCH", headers: authHeaders()});
+            response = await authFetch(`${configUrl(namespace)}?${opsQuery({delete: [claim.section]})}`, {method: "PATCH"});
         } catch (err) {
             refuse(err.message, err.message);
             return;

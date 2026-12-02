@@ -14,6 +14,7 @@ import {splitPrefixes} from "./logPrefixes";
 import {URL_NODE} from "../config/apiPath.js";
 import logger from '../utils/logger.js';
 import {useTranslation} from "react-i18next";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** The lines a stream starts with, as the daemon sends them by default. */
 const STREAM_LINES = 50;
@@ -281,12 +282,9 @@ const LogsViewer = ({
             let received = false;
             try {
                 const url = buildLogUrl(nodename);
-                const response = await fetch(url, {
+                const response = await authFetch(url, {
                     method: "GET",
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                        Accept: "text/event-stream",
-                    },
+                    headers: {Accept: "text/event-stream"},
                     signal,
                 });
                 if (!response.ok) {
@@ -387,9 +385,8 @@ const LogsViewer = ({
 
     /** The entries of a log read once, not followed: the whole answer, then its lines. */
     const readOnce = useCallback(async (node, lines) => {
-        const token = localStorage.getItem("authToken");
-        const response = await fetch(buildLogUrl(node, {lines}), {
-            headers: {Authorization: `Bearer ${token}`, Accept: "text/event-stream"},
+        const response = await authFetch(buildLogUrl(node, {lines}), {
+            headers: {Accept: "text/event-stream"},
         });
         if (!response.ok) throw new Error(t("logs.errors.http", {status: response.status}));
         const text = await response.text();

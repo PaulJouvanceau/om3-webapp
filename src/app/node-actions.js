@@ -30,12 +30,12 @@ export function nodeActionRequest(node, name, {names = []} = {}) {
 }
 
 /**
- * Posts an action on a node with the `headers` of the user, what comes of it,
+ * Posts an action on a node, what comes of it,
  * accepted or refused, said by the actions tray: an action held (a network setup)
  * in it from its request on, ended by the answer of the node. `names`, the networks
  * of a network setup; `subject`, what the tray says it acts on, the node by default.
  */
-export async function postNodeAction(node, name, headers, {names, subject = node} = {}) {
+export async function postNodeAction(node, name, {names, subject = node} = {}) {
     const {url, body} = nodeActionRequest(node, name, {names});
     const pending = nodeAction(name)?.held ? trackPending({action: name, subject, node}) : null;
     const refuse = (reason, status) => {
@@ -45,7 +45,7 @@ export async function postNodeAction(node, name, headers, {names, subject = node
     try {
         const response = await pacedFetch(url, {
             method: "POST",
-            headers: {...headers, "Content-Type": "application/json"},
+            headers: {"Content-Type": "application/json"},
             ...(body === undefined ? {} : {body}),
         });
         if (!response.ok) {

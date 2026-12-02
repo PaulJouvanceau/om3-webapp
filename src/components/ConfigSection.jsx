@@ -26,6 +26,7 @@ import {DesignViewToggle, ObjectDesigner} from "./ObjectDesigner";
 import {ConfigEditor} from "./ConfigEditor";
 import {useEditDraft} from "../app/edit-drafts";
 import {opValue} from "../app/keyop";
+import {authFetch} from "../services/auth-fetch.js";
 
 /**
  * The object configuration file, its secrets redacted unless `showSecrets`: the
@@ -72,7 +73,6 @@ const useConfig = (decodedObjectName, configNode, setConfigNode, refreshTrigger,
         if (!forceBypassThrottle && lastFetch.current[key] && now - lastFetch.current[key] < 1000) return;
         lastFetch.current[key] = now;
         const {namespace, kind, name} = parseObjectPath(decodedObjectName);
-        const token = localStorage.getItem("authToken") || "";
         inFlight.current?.abort();
         const controller = new AbortController();
         inFlight.current = controller;
@@ -80,8 +80,7 @@ const useConfig = (decodedObjectName, configNode, setConfigNode, refreshTrigger,
         dispatch({type: "FETCH_START"});
         setConfigNode(node);
         try {
-            const response = await fetch(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file?redact-secrets=${!showSecrets}`, {
-                headers: {Authorization: `Bearer ${token}`},
+            const response = await authFetch(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file?redact-secrets=${!showSecrets}`, {
                 cache: "no-cache",
                 signal: controller.signal,
             });
@@ -139,9 +138,7 @@ const useConfig = (decodedObjectName, configNode, setConfigNode, refreshTrigger,
  */
 const fetchRawConfigFile = async (decodedObjectName) => {
     const {namespace, kind, name} = parseObjectPath(decodedObjectName);
-    const token = localStorage.getItem("authToken") || "";
-    const response = await fetch(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file?redact-secrets=false`, {
-        headers: {Authorization: `Bearer ${token}`},
+    const response = await authFetch(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file?redact-secrets=false`, {
         cache: "no-cache",
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -508,13 +505,10 @@ const ConfigSection = ({
                 setEditError(t("config.feedback.conflict"));
                 return;
             }
-            const response = await fetch(withWriteParams(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file`, {force, unmodifiedSince: current.modified}), {
+            const response = await authFetch(withWriteParams(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file`, {force, unmodifiedSince: current.modified}), {
                 // None yet: created with the file, an id of its own.
                 method: absent ? "POST" : "PUT",
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/octet-stream",
-                },
+                headers: {"Content-Type": "application/octet-stream"},
                 // A section edited goes back in its place in the file as it was.
                 body: absent ? withId(edit.text, newId()) : section === null ? edit.text : replaceSection(edit.file, section, edit.text),
             });
@@ -600,12 +594,9 @@ const ConfigSection = ({
         const write = {action: "config", label: t(absent ? "actionTray.writes.configCreate" : "actionTray.writes.configFile"), subject: decodedObjectName, path: decodedObjectName};
         let done = true;
         try {
-            const response = await fetch(withWriteParams(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file`, {force}), {
+            const response = await authFetch(withWriteParams(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file`, {force}), {
                 method: absent ? "POST" : "PUT",
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/octet-stream",
-                },
+                headers: {"Content-Type": "application/octet-stream"},
                 body: absent ? withId(await newConfigFile.text(), newId()) : newConfigFile,
             });
             const problem = response.ok || response.status === 408 ? null : await readProblem(response);
@@ -687,9 +678,9 @@ const ConfigSection = ({
                 }
                 unmodifiedSince = current.modified;
             }
-            const response = await fetch(withWriteParams(`${base}/${absent ? "config/file" : "config"}?${query}`, {force, unmodifiedSince}), absent
-                ? {method: "POST", headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream"}, body: withId("", newId())}
-                : {method: "PATCH", headers: {Authorization: `Bearer ${token}`}});
+            const response = await authFetch(withWriteParams(`${base}/${absent ? "config/file" : "config"}?${query}`, {force, unmodifiedSince}), absent
+                ? {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: withId("", newId())}
+                : {method: "PATCH"});
             const problem = response.ok || response.status === 408 ? null : await readProblem(response);
             if (!(await trackWrite(response, info, refusal))) {
                 if (problem.status === STATUS_MODIFIED) {

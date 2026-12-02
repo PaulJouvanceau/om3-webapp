@@ -10,8 +10,8 @@ import {EyeIcon, EyeOffIcon} from "../ui/icons";
 import {formatSeconds, useAutoHide} from "../ui/lib/reveal";
 import {getResponseErrorMessage} from "../services/api.jsx";
 import {SECRET_MASK, evalQuery, evaluatedText, keywordPatterns, maskedKeywords} from "../app/config-eval";
+import {authFetch} from "../services/auth-fetch.js";
 
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 /**
  * A configuration evaluated (app/config-eval), as om config eval and config get
@@ -41,8 +41,8 @@ export default function ConfigEvalDialog({open, onClose, configUrl, subject, nod
         setError(null);
         try {
             const [response, redacted] = await Promise.all([
-                fetch(`${configUrl}?${evalQuery(as, keywordPatterns(typed))}`, {headers: authHeaders(), cache: "no-cache"}),
-                fetch(`${configUrl}/file?redact-secrets=true`, {headers: authHeaders(), cache: "no-cache"}),
+                authFetch(`${configUrl}?${evalQuery(as, keywordPatterns(typed))}`, {cache: "no-cache"}),
+                authFetch(`${configUrl}/file?redact-secrets=true`, {cache: "no-cache"}),
             ]);
             if (request !== asked.current) return;
             if (!response.ok) {

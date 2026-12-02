@@ -10,6 +10,7 @@ import {URL_CLUSTER} from "../config/apiPath.js";
 import {getResponseErrorMessage} from "../services/api.jsx";
 import {trackRefused, trackUntil} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** The command creating, on the node to enroll, the token this dialog asks for. */
 export const JOIN_TOKEN_COMMAND = "om daemon auth --role join";
@@ -83,12 +84,9 @@ export function EnrollNodeDialog({open, onClose}) {
             const body = {node: address, token: token.trim()};
             if (joinAddr.trim()) body.join_addr = joinAddr.trim();
             if (timeout.trim()) body.timeout = timeout.trim();
-            const response = await fetch(`${URL_CLUSTER}/enroll`, {
+            const response = await authFetch(`${URL_CLUSTER}/enroll`, {
                 method: "POST",
-                headers: {
-                    Authorization: `Bearer ${localStorage.getItem("authToken") ?? ""}`,
-                    "Content-Type": "application/json",
-                },
+                headers: {"Content-Type": "application/json"},
                 body: JSON.stringify(body),
             });
             if (!response.ok) {

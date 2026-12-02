@@ -11,7 +11,6 @@ import { untrustedT } from "../utils/untrustedText";
 import { MAX_LINK_PROMPT } from "../config/ai-agent.js";
 import useEventStore from "../hooks/useEventStore.js";
 import { postAction } from "../components/objectActions";
-import { authHeaders } from "../services/api.jsx";
 import { type TrackState, type TrackStep, type Tracked, useActionTracker } from "./action-tracker";
 import { postNodeAction } from "./node-actions";
 
@@ -161,7 +160,7 @@ export function abortable(entry: Tracked): boolean {
  */
 export async function abortOrchestration(entry: Tracked): Promise<void> {
   if (entry.path !== undefined) await postAction({ path: entry.path, action: "abort" });
-  else await postNodeAction(entry.node, "abort", authHeaders());
+  else await postNodeAction(entry.node, "abort");
 }
 
 /**

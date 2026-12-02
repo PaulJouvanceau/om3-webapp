@@ -6,6 +6,7 @@ import {vi} from 'vitest';
 import logger from '../../utils/logger.js';
 import oidcConfiguration from '../../config/oidcConfiguration.js';
 import {decodeToken, hasRefreshToken, refreshToken} from '../Login';
+import {renewSession} from '../../services/auth-fetch.js';
 import {__setMockRecreateUserManager, __setMockIsInitialized} from '../../context/OidcAuthContext.tsx';
 
 // --- Mocks ---
@@ -1276,12 +1277,11 @@ describe('App Component', () => {
     });
 
 
-    // --- An event stream refused its token (om3:auth-renew) ---
-    describe('an event stream refused its token', () => {
+    // --- A request or an event stream refused its token: the session renewed (renewSession) ---
+    describe('a request refused its token', () => {
         const refused = async () => {
             await act(async () => {
-                window.dispatchEvent(new CustomEvent('om3:auth-renew'));
-                await Promise.resolve();
+                await renewSession();
             });
         };
 
@@ -1316,7 +1316,7 @@ describe('App Component', () => {
             await refused();
             await waitFor(() => expect(mockUserManager.signinSilent).toHaveBeenCalled());
             await waitFor(() => expect(logger.warn).toHaveBeenCalledWith(
-                expect.stringContaining('Silent renew not answered (event stream refused)'), expect.any(Error)));
+                expect.stringContaining('Silent renew not answered (request refused)'), expect.any(Error)));
             expect(mockNavigate).not.toHaveBeenCalledWith('/auth-choice', expect.anything());
         });
 

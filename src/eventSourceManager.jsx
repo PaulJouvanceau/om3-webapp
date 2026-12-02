@@ -4,6 +4,7 @@ import {EventSourcePolyfill} from 'event-source-polyfill';
 import {URL_NODE_EVENT, URL_OBJECT} from './config/apiPath.js';
 import logger from './utils/logger.js';
 import {onPageLeave} from './utils/pageLifecycle.js';
+import {authFetch, renewSession} from './services/auth-fetch.js';
 
 // Detect Safari
 const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
@@ -461,13 +462,12 @@ const scheduleFlush = () => {
 };
 
 /**
- * Asked of the app when the daemon refuses a stream its token (401): the session is
- * the app's to renew, or to end when it cannot be (App, OidcInitializer). Renewed,
- * its token reopens the streams (updateEventSourceToken).
+ * The daemon refused a stream its token (401): the session renewed, once for the
+ * streams and the requests refused with them (renewSession), or ended when it cannot
+ * be (App). Renewed, its token reopens the streams (updateEventSourceToken).
  */
-export const AUTH_RENEW_EVENT = 'om3:auth-renew';
 const requestRenewal = () => {
-    window.dispatchEvent(new CustomEvent(AUTH_RENEW_EVENT));
+    void renewSession();
 };
 
 const clearBuffers = () => {
@@ -504,7 +504,7 @@ const clearBuffers = () => {
  * Only the objects held before the request can go: one created while it runs is
  * in the store and not in the answer, and must stay.
  */
-export const reconcileObjects = async (token) => {
+export const reconcileObjects = async () => {
     const state = useEventStore.getState();
     const held = new Set([
         ...Object.keys(state.objectStatus),
@@ -515,10 +515,7 @@ export const reconcileObjects = async (token) => {
     if (held.size === 0) return;
     let paths;
     try {
-        const response = await fetch(`${URL_OBJECT}?path=${encodeURIComponent('**')}`, {
-            headers: {Authorization: `Bearer ${token}`},
-            cache: 'no-cache',
-        });
+        const response = await authFetch(`${URL_OBJECT}?path=${encodeURIComponent('**')}`, {cache: 'no-cache'});
         if (!response.ok) {
             logger.warn(`Object list not reconciled: HTTP ${response.status}`);
             return;
@@ -767,7 +764,7 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
         // Replayed again from its start: what it holds read anew.
         replay.opened();
         // Deletions may have been missed while no stream was open.
-        void reconcileObjects(currentToken || token);
+        void reconcileObjects();
     };
 
     // Add event handlers for all API events in the filters

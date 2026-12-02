@@ -6,13 +6,13 @@
  */
 
 import {URL_NODE} from "../config/apiPath.js";
+import {authFetch} from "../services/auth-fetch.js";
 
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") ?? ""}`});
 
 /** The keywords the configuration of `node` sets, with their values; null when not read. */
 export async function readOwnKeywords(node) {
     try {
-        const response = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/config`, {headers: authHeaders()});
+        const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/config`);
         if (!response.ok) return null;
         const {items = []} = await response.json();
         return new Map(items.map((i) => [i.keyword, i.value ?? ""]));

@@ -1,7 +1,7 @@
 import React, {useCallback, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {URL_CLUSTER} from "../config/apiPath.js";
-import {apiFetch, authHeaders, problemOf} from "../services/api.jsx";
+import {apiFetch, problemOf} from "../services/api.jsx";
 import {refusalReason} from "./objectActions";
 import {usePagePoll} from "../hooks/usePagePoll";
 import useEventStore from "../hooks/useEventStore";
@@ -95,7 +95,7 @@ export function ClusterTombstones() {
 
     usePagePoll(async (live) => {
         try {
-            const body = await apiFetch(URL_TOMBSTONES, {headers: authHeaders(), cache: "no-cache"});
+            const body = await apiFetch(URL_TOMBSTONES, {cache: "no-cache"});
             if (!live()) return;
             setTombstones(groupTombstones(body?.items));
             setError("");

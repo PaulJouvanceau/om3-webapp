@@ -5,7 +5,8 @@ import {Button, IconButton} from "../ui/components/Button";
 import {Spinner} from "../ui/components/Spinner";
 import {AlertTriangleIcon, CheckIcon, CloseIcon} from "../ui/icons";
 import {cn} from "../ui/cn";
-import {authHeaders, getResponseErrorMessage} from "../services/api.jsx";
+import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 
 /*
  * A configuration validated by the daemon, as `om <path> config validate` does it on
@@ -44,10 +45,10 @@ export function useConfigValidation(url, changes = 0) {
         setResult({loading: true});
         try {
             const response = text === undefined
-                ? await fetch(url, {headers: authHeaders(), cache: "no-cache"})
-                : await fetch(url, {
+                ? await authFetch(url, {cache: "no-cache"})
+                : await authFetch(url, {
                     method: "POST",
-                    headers: {...authHeaders(), "Content-Type": "application/octet-stream"},
+                    headers: {"Content-Type": "application/octet-stream"},
                     body: text,
                 });
             if (!response.ok) {

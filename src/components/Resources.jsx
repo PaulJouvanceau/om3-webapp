@@ -2,6 +2,7 @@ import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from "reac
 import {useTranslation} from "react-i18next";
 import {useSearchParams} from "react-router-dom";
 import {URL_RESOURCES} from "../config/apiPath.js";
+import {authFetch} from "../services/auth-fetch.js";
 import useEventStore from "../hooks/useEventStore.js";
 import {useMenuState} from "../hooks/useSidebarAlerts";
 import {retainEventReception} from "../eventSourceManager";
@@ -144,10 +145,7 @@ const Resources = () => {
     useEffect(() => {
         let live = true;
         setLoading(true);
-        fetch(URL_RESOURCES, {
-            headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`},
-            cache: "no-cache",
-        })
+        authFetch(URL_RESOURCES, {cache: "no-cache"})
             .then(async (response) => {
                 if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
                 return response.json();

@@ -31,6 +31,7 @@ import {
     newId,
     withId,
 } from "../app/object-create";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** How long the new object is waited for before its provisioning is given up. */
 const APPEAR_TIMEOUT_MS = 30000;
@@ -197,8 +198,7 @@ function ConfigDropZone({value = "", onChange, onFile, fileName}) {
 /** The configuration file of an object, its secrets in clear: what a copy starts from. */
 const fetchConfigFile = async (path) => {
     const {namespace, kind, name} = parseObjectPath(path);
-    const response = await fetch(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file?redact-secrets=false`, {
-        headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`},
+    const response = await authFetch(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file?redact-secrets=false`, {
         cache: "no-cache",
     });
     if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
@@ -536,12 +536,9 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
         const {namespace: ns, kind: k, name: n} = parseObjectPath(path);
         const creation = {action: "create", label: t("actionTray.writes.objectCreate"), subject: path, path};
         try {
-            const response = await fetch(withWriteParams(`${URL_OBJECT}/${ns}/${k}/${n}/config/file`, {force}), {
+            const response = await authFetch(withWriteParams(`${URL_OBJECT}/${ns}/${k}/${n}/config/file`, {force}), {
                 method: "POST",
-                headers: {
-                    Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`,
-                    "Content-Type": "application/octet-stream",
-                },
+                headers: {"Content-Type": "application/octet-stream"},
                 // A datastore is created empty, as the dialog says: a text left from another
                 // kind, hidden, is not sent.
                 body: withId(

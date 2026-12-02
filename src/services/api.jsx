@@ -1,3 +1,5 @@
+import {authFetch} from "./auth-fetch.js";
+
 
 export class ApiError extends Error {
     constructor(message, {status = null, statusText = null, body = null} = {}) {
@@ -8,9 +10,6 @@ export class ApiError extends Error {
         this.body = body;
     }
 }
-
-/** The Authorization header of a request to the daemon, the token of the session. */
-export const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 /** Of a whole page, a proxy's error say: not words to show, the status says more. */
 const HTML_PAGE = /^\s*<(!doctype\s+html|html)[\s>]/i;
@@ -70,7 +69,8 @@ export async function apiFetch(url, options = {}) {
 
     let response;
     try {
-        response = await fetch(url, {
+        // The token of the session, renewed on a refusal (authFetch).
+        response = await authFetch(url, {
             ...options,
             signal: controller.signal
         });

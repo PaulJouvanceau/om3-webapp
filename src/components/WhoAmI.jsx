@@ -17,6 +17,7 @@ import {LANGUAGES, LANGUAGE_NAMES, isLanguage, setLanguage} from "../i18n";
 import {compareVersions, latestRelease, releaseOf, useReleaseCheck} from "../app/release-check";
 import {APP_VERSION, isRelease} from "../app/version";
 import {setIntrosEnabled, showAllIntros, useHiddenIntros, useIntrosEnabled} from "../app/page-intro";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** A labelled value of a panel: the label muted above, the value in monospace. */
 const Value = ({label, children}) => (
@@ -84,12 +85,7 @@ const WhoAmI = () => {
     useEffect(() => {
         const fetchUserInfo = async () => {
             try {
-                const response = await fetch(URL_AUTH_WHOAMI, {
-                    credentials: 'include',
-                    headers: {
-                        'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-                    }
-                });
+                const response = await authFetch(URL_AUTH_WHOAMI, {credentials: 'include'});
 
                 if (!response.ok) {
                     setError(LOAD_ERROR);

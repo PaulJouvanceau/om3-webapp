@@ -3,6 +3,7 @@ import {useTranslation} from "react-i18next";
 import {URL_OBJECT} from "../config/apiPath.js";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
 import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {trackRefused, trackResponse} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
 import {Button} from "../ui/components/Button";
@@ -34,12 +35,11 @@ const objectUrl = (path, rest) => {
     const {namespace, kind, name} = parseObjectPath(path);
     return `${URL_OBJECT}/${[namespace, kind, name].map(encodeURIComponent).join("/")}/${rest}`;
 };
-const headers = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 /** The values of keywords of the configuration of an object, by keyword as asked. */
 async function readKeywords(path, keywords) {
     const query = keywords.map((kw) => `kw=${encodeURIComponent(kw)}`).join("&");
-    const response = await fetch(`${objectUrl(path, "config")}?${query}`, {headers: headers(), cache: "no-cache"});
+    const response = await authFetch(`${objectUrl(path, "config")}?${query}`, {cache: "no-cache"});
     if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
     const items = (await response.json())?.items ?? [];
     return Object.fromEntries(items.map((item) => [item.keyword, item.value ?? ""]));
@@ -52,7 +52,7 @@ async function readKeywords(path, keywords) {
 async function post(path, action, url, init) {
     const info = {action, subject: path, path};
     try {
-        const response = await fetch(url, {method: "POST", ...init, headers: {...headers(), ...(init.headers ?? {})}});
+        const response = await authFetch(url, {method: "POST", ...init});
         if (!response.ok) {
             const reason = refusalReason({status: response.status, detail: await getResponseErrorMessage(response)});
             trackRefused({...info, reason});
@@ -195,7 +195,7 @@ function CapForm({path, nodes}) {
     // The pg_* keywords the object takes, with their example and help.
     useEffect(() => {
         let live = true;
-        fetch(objectUrl(path, "config/keywords"), {headers: headers()})
+        authFetch(objectUrl(path, "config/keywords"))
             .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
             .then((body) => {
                 const items = (body?.items ?? body ?? []).filter((k) => String(k.option ?? "").startsWith("pg_"));

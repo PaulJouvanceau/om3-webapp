@@ -3,17 +3,14 @@ import {render, screen, waitFor, fireEvent, within, act} from '@testing-library/
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
 import '@testing-library/jest-dom';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
-import axios from 'axios';
 import NetworkDetails from '../NetworkDetails';
 import i18n from '../../i18n';
 import {URL_NETWORK_IP} from '../../config/apiPath.js';
 
-// Mock axios
-vi.mock('axios', () => ({
-    default: {
-        get: vi.fn(),
-    },
-}));
+// The daemon's answers, as {data} or a failure: each a fetch answered so (authFetch).
+const api = {get: vi.fn()};
+global.fetch = vi.fn((url, init) => Promise.resolve(api.get(url, init))
+    .then(({data}) => ({ok: true, status: 200, json: async () => data})));
 
 // The changes of the networks, tested with the panel: here, a count the test raises.
 const mockChanges = vi.hoisted(() => ({value: 0}));
@@ -69,6 +66,7 @@ const mockIpDetails = [
 describe('NetworkDetails Component', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        api.get.mockReset();
         mockChanges.value = 0;
         mockLocalStorage.getItem.mockReturnValue('mock-token');
     });
@@ -78,7 +76,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('renders the Network details title with network name and type', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -129,7 +127,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('renders table headers correctly', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -179,7 +177,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('hidden while filtering, its button says the filters on: the list not whole', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
         render(
             <MemoryRouter initialEntries={['/network/default']}>
                 <Routes>
@@ -199,7 +197,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('toggles filter visibility on button click', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -236,7 +234,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('displays IP details correctly, including rows with duplicate RIDs', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -270,7 +268,7 @@ describe('NetworkDetails Component', () => {
 
     test('filters IP details by node', async () => {
         vi.useFakeTimers();
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -298,7 +296,7 @@ describe('NetworkDetails Component', () => {
 
     test('a filter keeps the letters typed before the list is filtered', async () => {
         vi.useFakeTimers();
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
         render(
             <MemoryRouter initialEntries={['/network/default']}>
                 <Routes>
@@ -319,7 +317,7 @@ describe('NetworkDetails Component', () => {
 
     test('filters IP details by path', async () => {
         vi.useFakeTimers();
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -347,7 +345,7 @@ describe('NetworkDetails Component', () => {
 
     test('filters IP details by RID', async () => {
         vi.useFakeTimers();
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -375,7 +373,7 @@ describe('NetworkDetails Component', () => {
 
     test('displays no IP details when filters exclude all items', async () => {
         vi.useFakeTimers();
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -407,7 +405,7 @@ describe('NetworkDetails Component', () => {
         });
         const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {
         });
-        axios.get.mockRejectedValueOnce(new Error('API Error'));
+        api.get.mockRejectedValueOnce(new Error('API Error'));
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -434,7 +432,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('displays no IP details when no items match networkName', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
 
         render(
             <MemoryRouter initialEntries={['/network/unknown']}>
@@ -453,7 +451,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('displays no IP details when API returns empty items', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: []}});
+        api.get.mockResolvedValueOnce({data: {items: []}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -471,7 +469,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('handles API response without items property', async () => {
-        axios.get.mockResolvedValueOnce({data: {}});
+        api.get.mockResolvedValueOnce({data: {}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -504,7 +502,7 @@ describe('NetworkDetails Component', () => {
                 rid: 'ip#2',
             },
         ];
-        axios.get.mockResolvedValueOnce({data: {items: mockIpDetailsWithNulls}});
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetailsWithNulls}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -534,7 +532,7 @@ describe('NetworkDetails Component', () => {
     });
 
     test('calls API with correct authorization token', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: []}});
+        api.get.mockResolvedValueOnce({data: {items: []}});
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -545,14 +543,14 @@ describe('NetworkDetails Component', () => {
         );
 
         await waitFor(() => {
-            expect(axios.get).toHaveBeenCalledWith(URL_NETWORK_IP, {
+            expect(api.get).toHaveBeenCalledWith(URL_NETWORK_IP, {
                 headers: {Authorization: 'Bearer mock-token'},
             });
         });
     });
 
     test('does not fetch data when networkName is not provided', () => {
-        axios.get.mockReset();
+        api.get.mockReset();
 
         render(
             <MemoryRouter initialEntries={['/network']}>
@@ -562,7 +560,7 @@ describe('NetworkDetails Component', () => {
             </MemoryRouter>
         );
 
-        expect(axios.get).not.toHaveBeenCalled();
+        expect(api.get).not.toHaveBeenCalled();
         expect(screen.getByText(/Network details: N\/A \(N\/A\)/i)).toBeInTheDocument();
     });
 
@@ -571,7 +569,7 @@ describe('NetworkDetails Component', () => {
         const promise = new Promise((r) => {
             resolve = r;
         });
-        axios.get.mockReturnValueOnce(promise);
+        api.get.mockReturnValueOnce(promise);
 
         render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -603,7 +601,7 @@ describe('NetworkDetails Component', () => {
         const promise = new Promise((r) => {
             resolve = r;
         });
-        axios.get.mockReturnValueOnce(promise);
+        api.get.mockReturnValueOnce(promise);
 
         const {unmount} = render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -631,7 +629,7 @@ describe('NetworkDetails Component', () => {
         const promise = new Promise((_, r) => {
             reject = r;
         });
-        axios.get.mockReturnValueOnce(promise);
+        api.get.mockReturnValueOnce(promise);
 
         const {unmount} = render(
             <MemoryRouter initialEntries={['/network/default']}>
@@ -661,18 +659,18 @@ describe('NetworkDetails Component', () => {
         );
 
         test('an address taken elsewhere shown, no spinner meanwhile, the filters kept', async () => {
-            axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+            api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
             const {rerender} = render(ui());
             await screen.findByText('192.168.1.2');
             fireEvent.change(screen.getAllByRole('textbox')[0], {target: {value: 'node1'}});
             await waitFor(() => expect(screen.queryByText('192.168.1.2')).toBeNull());
             let answer;
-            axios.get.mockReturnValueOnce(new Promise((resolve) => {
+            api.get.mockReturnValueOnce(new Promise((resolve) => {
                 answer = resolve;
             }));
             mockChanges.value = 1;
             rerender(ui());
-            expect(axios.get).toHaveBeenCalledTimes(2);
+            expect(api.get).toHaveBeenCalledTimes(2);
             expect(screen.queryByText('Loading network details')).toBeNull();
             expect(screen.getByText('192.168.1.1')).toBeInTheDocument();
             const taken = {ip: '192.168.1.9', network: {name: 'default', type: 'bridge'}, node: 'node1', path: '/p9', rid: 'ip#9'};
@@ -683,13 +681,13 @@ describe('NetworkDetails Component', () => {
         });
 
         test('a failed read again keeps the addresses shown, no error', async () => {
-            axios.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+            api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
             const {rerender} = render(ui());
             await screen.findByText('192.168.1.2');
-            axios.get.mockRejectedValueOnce(new Error('down'));
+            api.get.mockRejectedValueOnce(new Error('down'));
             mockChanges.value = 1;
             rerender(ui());
-            await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(2));
+            await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
             await act(async () => {});
             expect(screen.getByText('192.168.1.2')).toBeInTheDocument();
             expect(screen.queryByText('Failed to load network details. Please try again.')).toBeNull();

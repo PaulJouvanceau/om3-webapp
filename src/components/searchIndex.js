@@ -10,8 +10,7 @@ import {parseObjectPath} from "../utils/objectUtils.jsx";
  * in its group, the others are searched all the same.
  */
 export async function loadSearchIndex() {
-    const headers = {Authorization: `Bearer ${localStorage.getItem("authToken")}`};
-    const get = (url) => apiFetch(url, {headers, cache: "no-cache"});
+    const get = (url) => apiFetch(url, {cache: "no-cache"});
     const [paths, cluster, networks] = await Promise.allSettled([
         get(`${URL_OBJECT}?path=${encodeURIComponent("**")}`),
         get(URL_CLUSTER_STATUS_NODES),

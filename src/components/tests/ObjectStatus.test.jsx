@@ -69,9 +69,8 @@ describe('ObjectStatus', () => {
         answer(dns);
         const {unmount} = render(<ObjectStatus path="system/svc/dns"/>);
         const board = await screen.findByRole('table', {name: 'Status of system/svc/dns by node'});
-        expect(mockApiFetch).toHaveBeenCalledWith('/api/object/path/system/svc/dns', expect.objectContaining({
-            headers: {Authorization: 'Bearer tok'},
-        }));
+        // The token of the session added by apiFetch (authFetch).
+        expect(mockApiFetch).toHaveBeenCalledWith('/api/object/path/system/svc/dns', {cache: 'no-cache'});
         expect(mockRetain).toHaveBeenCalledWith('tok', expect.arrayContaining(['InstanceStatusUpdated']), 'system/svc/dns');
         for (const fact of ['flex', 'ha', 'nodes order']) expect(screen.getByText(fact)).toBeInTheDocument();
         expect(screen.getByText('Instances up').nextSibling).toHaveTextContent('0/2');

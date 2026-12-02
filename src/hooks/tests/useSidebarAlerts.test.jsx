@@ -1,6 +1,5 @@
 import {renderHook, act} from '@testing-library/react';
 import {describe, test, expect, beforeEach, afterEach, vi} from 'vitest';
-import axios from 'axios';
 import useSidebarAlerts, {
     useMenuState,
     applySidebarEvent,
@@ -19,7 +18,9 @@ import {endSession} from '../../app/session-end';
 
 const {sources} = vi.hoisted(() => ({sources: []}));
 
-vi.mock('axios');
+// The pools and networks polled: their lists, as the daemon answers them.
+const answer = (body, status = 200) => Promise.resolve({ok: status < 300, status, json: async () => body});
+const usageCalls = () => fetch.mock.calls.filter(([url]) => url === URL_POOL || url === URL_NETWORK);
 vi.mock('event-source-polyfill', () => ({
     EventSourcePolyfill: vi.fn().mockImplementation(function (url, options) {
         this.url = url;
@@ -228,15 +229,20 @@ describe('useSidebarAlerts', () => {
         });
     };
 
+    // The polls answered: the request, its body, the lists set.
+    const settle = async () => {
+        await act(async () => {
+            for (let i = 0; i < 10; i += 1) await Promise.resolve();
+        });
+    };
+
     beforeEach(() => {
         vi.useFakeTimers();
         vi.clearAllMocks();
         sources.length = 0;
         localStorage.clear();
         localStorage.setItem('authToken', 'tok');
-        axios.get.mockImplementation((url) => Promise.resolve({
-            data: {items: url === URL_POOL ? [{size: 10, used: 10}] : [{size: 10, used: 1}]},
-        }));
+        global.fetch = vi.fn((url) => answer({items: url === URL_POOL ? [{size: 10, used: 10}] : [{size: 10, used: 1}]}));
     });
 
     afterEach(() => {
@@ -417,9 +423,7 @@ describe('useSidebarAlerts', () => {
 
     test('a session ended, the menu still shown: what it read dropped, its stream closed, the next session read with its token', async () => {
         renderHook(() => useSidebarAlerts());
-        await act(async () => {
-            await Promise.resolve();
-        });
+        await settle();
         act(() => {
             sources[0].emit('ObjectStatusUpdated', {path: 'ns1/svc/secret-app', object_status: {avail: 'up'}});
         });
@@ -456,35 +460,33 @@ describe('useSidebarAlerts', () => {
 
     test('polls pools and networks', async () => {
         const {result} = renderHook(() => useSidebarAlerts());
-        await act(async () => {
-            await Promise.resolve();
-        });
+        await settle();
         // Pools and networks raise no alert: their lists go to the menu state.
         expect(result.current.pools).toBeUndefined();
         expect(result.current.networks).toBeUndefined();
         expect(useMenuState.getState().pools).toEqual([{size: 10, used: 10}]);
-        expect(axios.get).toHaveBeenCalledWith(URL_POOL, {headers: {Authorization: 'Bearer tok'}});
-        expect(axios.get).toHaveBeenCalledWith(URL_NETWORK, {headers: {Authorization: 'Bearer tok'}});
-        expect(axios.get).toHaveBeenCalledTimes(2);
+        expect(fetch).toHaveBeenCalledWith(URL_POOL, {headers: {Authorization: 'Bearer tok'}});
+        expect(fetch).toHaveBeenCalledWith(URL_NETWORK, {headers: {Authorization: 'Bearer tok'}});
+        expect(usageCalls()).toHaveLength(2);
 
-        axios.get.mockImplementation(() => Promise.resolve({data: {items: []}}));
+        fetch.mockImplementation(() => answer({items: []}));
         await act(async () => {
             vi.advanceTimersByTime(SIDEBAR_USAGE_REFRESH_MS);
         });
-        expect(axios.get).toHaveBeenCalledTimes(4);
+        await settle();
+        expect(usageCalls()).toHaveLength(4);
         expect(useMenuState.getState().pools).toEqual([]);
     });
 
     test('keeps the last lists when a poll fails', async () => {
         renderHook(() => useSidebarAlerts());
-        await act(async () => {
-            await Promise.resolve();
-        });
+        await settle();
         expect(useMenuState.getState().pools).toEqual([{size: 10, used: 10}]);
-        axios.get.mockRejectedValue(new Error('down'));
+        fetch.mockRejectedValue(new Error('down'));
         await act(async () => {
             vi.advanceTimersByTime(SIDEBAR_USAGE_REFRESH_MS);
         });
+        await settle();
         expect(useMenuState.getState().pools).toEqual([{size: 10, used: 10}]);
         // Read once, the last read failed: both said.
         expect(useMenuState.getState().usageReads).toEqual({pools: {read: true, error: 'down'}, networks: {read: true, error: 'down'}});
@@ -492,13 +494,10 @@ describe('useSidebarAlerts', () => {
 
     test('says each list read or not, and why: not read yet, an empty list is not "none"', async () => {
         useMenuState.setState({usageReads: {pools: {read: false, error: null}, networks: {read: false, error: null}}});
-        axios.get.mockImplementation((url) => (url === URL_POOL
-            ? Promise.reject(new Error('Request failed with status code 403'))
-            : Promise.resolve({data: {items: []}})));
+        // A refusal said by its status.
+        fetch.mockImplementation((url) => answer(url === URL_POOL ? null : {items: []}, url === URL_POOL ? 403 : 200));
         renderHook(() => useSidebarAlerts());
-        await act(async () => {
-            await Promise.resolve();
-        });
+        await settle();
         expect(useMenuState.getState().usageReads).toEqual({
             pools: {read: false, error: 'Request failed with status code 403'},
             networks: {read: true, error: null},
@@ -508,6 +507,7 @@ describe('useSidebarAlerts', () => {
         await act(async () => {
             vi.advanceTimersByTime(SIDEBAR_USAGE_REFRESH_MS);
         });
+        await settle();
         expect(useMenuState.getState().usageReads).toBe(before);
     });
 });

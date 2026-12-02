@@ -2,6 +2,7 @@ import {useEffect, useState} from "react";
 import useEventStore from "./useEventStore.js";
 import {URL_OBJECT} from "../config/apiPath.js";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** The kinds holding keys, whose keys are counted. */
 const KEYED_KINDS = ["cfg", "sec", "usr"];
@@ -32,9 +33,9 @@ const stampOf = (configs) => Object.values(configs ?? {})
 
 async function readKeys(path) {
     const {namespace, kind, name} = parseObjectPath(path);
-    const response = await fetch(
+    const response = await authFetch(
         `${URL_OBJECT}/${encodeURIComponent(namespace)}/${kind}/${encodeURIComponent(name)}/data/keys`,
-        {headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`}, cache: "no-cache"},
+        {cache: "no-cache"},
     );
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const items = (await response.json()).items ?? [];

@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useRef, useState, useMemo} from "react";
-import axios from "axios";
 import {useTranslation} from "react-i18next";
 import {URL_POOL} from "../config/apiPath.js";
+import {authFetch} from "../services/auth-fetch.js";
 import logger from '../utils/logger.js';
 import {Table, HeaderRow, SortHeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
 import {Alert} from "../ui/components/Alert";
@@ -47,6 +47,14 @@ const Usage = ({pool}) => {
     );
 };
 
+/** The pools of the cluster; throws on a refusal. */
+const readPools = async () => {
+    const response = await authFetch(URL_POOL);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const body = await response.json();
+    return Array.isArray(body?.items) ? body.items : [];
+};
+
 const Pools = () => {
     const {t} = useTranslation();
     /** @type {[Pool[], function]} */
@@ -65,8 +73,7 @@ const Pools = () => {
     /** The pools read again, quietly, and answered; none on an error. */
     const refresh = useCallback(async () => {
         try {
-            const res = await axios.get(URL_POOL, {headers: {Authorization: `Bearer ${localStorage.getItem("authToken")}`}});
-            const items = Array.isArray(res.data.items) ? res.data.items : [];
+            const items = await readPools();
             setPools(items);
             return items;
         } catch (err) {
@@ -109,14 +116,7 @@ const Pools = () => {
                     setLoading(true);
                     setError(false);
                 }
-                const token = localStorage.getItem("authToken");
-                const res = await axios.get(URL_POOL, {
-                    headers: {
-                        Authorization: `Bearer ${token}`
-                    }
-                });
-
-                const items = Array.isArray(res.data.items) ? res.data.items : [];
+                const items = await readPools();
                 if (isMounted) {
                     shown.current = true;
                     setPools(items);
@@ -167,14 +167,7 @@ const Pools = () => {
         setPools([]);
         const fetchPools = async () => {
             try {
-                const token = localStorage.getItem("authToken");
-                const res = await axios.get(URL_POOL, {
-                    headers: {
-                        Authorization: `Bearer ${token}`
-                    }
-                });
-                const items = Array.isArray(res.data.items) ? res.data.items : [];
-                setPools(items);
+                setPools(await readPools());
                 setLoading(false);
             } catch (err) {
                 setPools([]);

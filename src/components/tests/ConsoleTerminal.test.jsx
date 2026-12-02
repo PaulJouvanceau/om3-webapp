@@ -138,7 +138,7 @@ describe("ConsoleTerminal", () => {
 
     test("asks for a ticket and opens the session on the console url", async () => {
         const {session, handlers} = await startSession();
-        expect(requestConsoleTicket).toHaveBeenCalledWith({...target, token: "tok"});
+        expect(requestConsoleTicket).toHaveBeenCalledWith(target);
         expect(consoleUrl).toHaveBeenCalledWith(ticket);
         expect(openConsoleSession.mock.calls[0][0]).toBe("wss://n1:1216/?ticket=T");
         expect(screen.getByText("Opening console...")).toBeInTheDocument();

@@ -122,12 +122,11 @@ export async function postAction(target, {saysRefusal = false} = {}) {
     const tracked = !UNTRACKED.includes(target.action);
     const subject = actionSubject(target);
     const {url, body} = actionRequest(target);
-    const headers = {Authorization: `Bearer ${localStorage.getItem("authToken")}`};
     let response;
     try {
         response = await pacedFetch(url, {
             method: "POST",
-            headers: body === undefined ? headers : {...headers, "Content-Type": "application/json"},
+            headers: body === undefined ? {} : {"Content-Type": "application/json"},
             ...(body === undefined ? {} : {body}),
         });
     } catch (err) {
