@@ -1,14 +1,16 @@
 import {useEffect, useMemo, useState} from "react";
 import {create} from "zustand";
-import axios from "axios";
 import {EventSourcePolyfill} from "event-source-polyfill";
 import {useTranslation} from "react-i18next";
 import i18n from "../i18n";
 import {URL_NETWORK, URL_NODE_EVENT, URL_POOL} from "../config/apiPath.js";
 import logger from "../utils/logger.js";
 import {childrenDown} from "../app/statusboard";
+import {meshLinks} from "../app/heartbeat-mesh";
 import useEventStore from "./useEventStore.js";
 import {onSessionEnd} from "../app/session-end";
+import {onPageLeave} from "../utils/pageLifecycle.js";
+import {authFetch} from "../services/auth-fetch.js";
 import {followRunningOrchestrations, observeMonitors, observeOrchestration} from "../app/action-tracker";
 
 /** Pools and networks have no events: their usage is polled at this period. */
@@ -249,6 +251,14 @@ function useSidebarEventState(enabled) {
         }
 
         connect();
+        // The page left, its stream closed before the browser cuts it: no error, no
+        // reconnection. Back from the back-forward cache, opened again.
+        const stopWatchingPage = onPageLeave(() => {
+            source?.close();
+            source = null;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }, connect);
         // A session ended, the menu still shown: its stream closed, what it read dropped,
         // the next session's read from scratch once its token is there.
         const stopListening = onSessionEnd(() => {
@@ -264,6 +274,7 @@ function useSidebarEventState(enabled) {
         return () => {
             closed = true;
             stopListening();
+            stopWatchingPage();
             clearTimeout(reconnectTimer);
             clearTimeout(flushTimer);
             source?.close();
@@ -272,6 +283,13 @@ function useSidebarEventState(enabled) {
 
     return state;
 }
+
+/** A list of the daemon, its body; refused, a failure saying its status. */
+const readList = async (url) => {
+    const response = await authFetch(url);
+    if (!response.ok) throw new Error(`Request failed with status code ${response.status}`);
+    return response.json();
+};
 
 /** A list not read yet: none read, no failure. */
 const UNREAD = {read: false, error: null};
@@ -299,16 +317,11 @@ function useUsageLists(enabled) {
         if (!enabled) return undefined;
         let cancelled = false;
         const refresh = async () => {
-            const token = localStorage.getItem("authToken");
-            if (!token) return;
-            const headers = {Authorization: `Bearer ${token}`};
-            const [pool, network] = await Promise.allSettled([
-                axios.get(URL_POOL, {headers}),
-                axios.get(URL_NETWORK, {headers}),
-            ]);
+            if (!localStorage.getItem("authToken")) return;
+            const [pool, network] = await Promise.allSettled([readList(URL_POOL), readList(URL_NETWORK)]);
             if (cancelled) return;
-            if (pool.status === "fulfilled") setPools(pool.value?.data?.items || []);
-            if (network.status === "fulfilled") setNetworks(network.value?.data?.items || []);
+            if (pool.status === "fulfilled") setPools(pool.value?.items || []);
+            if (network.status === "fulfilled") setNetworks(network.value?.items || []);
             // The same as before, the same object: the menu's state unchanged.
             const status = (answer, before) => {
                 const next = answer.status === "fulfilled"
@@ -393,22 +406,17 @@ export function objectsAlert(objects, monitorsOf = () => []) {
 }
 
 /**
- * Heartbeats: each rx or tx stream of each node a link, down when it does not run
- * or a peer stopped beating. Orange when one link is down, red when all are.
+ * Heartbeats: the links of the mesh, as the overview of the heartbeats counts them
+ * (meshLinks): each rx or tx stream of each node a link toward each of its peers,
+ * down when the stream does not run or the peer does not beat. Not a link a stream:
+ * from three nodes up, a stream has two peers or more, and the menu said fewer links,
+ * and fewer down, than the page it opens. Orange when one link is down, red when all are.
  */
 export function heartbeatAlert(heartbeatStatus) {
-    let total = 0;
-    let down = 0;
-    for (const node of Object.values(heartbeatStatus || {})) {
-        for (const stream of node?.streams || []) {
-            total++;
-            const failing = (stream?.state !== undefined && stream.state !== "running") ||
-                Object.values(stream?.peers || {}).some((peer) => peer?.is_beating === false);
-            if (failing) down++;
-        }
-    }
+    const links = meshLinks(heartbeatStatus || {});
+    const down = links.filter((link) => link.state !== "up").length;
     if (down === 0) return null;
-    return {level: down === total ? "down" : "warn", text: i18n.t("alerts.linksDown", {count: down, total})};
+    return {level: down === links.length ? "down" : "warn", text: i18n.t("alerts.linksDown", {count: down, total: links.length})};
 }
 
 /**

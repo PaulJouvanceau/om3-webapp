@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useState, useRef, useMemo} from "react";
-import axios from "axios";
 import {useTranslation} from "react-i18next";
 import {URL_NETWORK} from "../config/apiPath.js";
+import {authFetch} from "../services/auth-fetch.js";
 import logger from '../utils/logger.js';
 import {Table, HeaderRow, SortHeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
 import {UsageBar} from "../ui/components/UsageBar";
@@ -58,13 +58,9 @@ const Network = () => {
     /** The networks read, set and answered; none on an error, logged. */
     const fetchNetworks = useCallback(async () => {
         try {
-            const token = localStorage.getItem("authToken");
-            const res = await axios.get(URL_NETWORK, {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            });
-            const items = res.data.items || [];
+            const response = await authFetch(URL_NETWORK);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const items = (await response.json())?.items || [];
             setNetworks(items);
             return items;
         } catch (err) {
@@ -130,7 +126,9 @@ const Network = () => {
                     </Button>
                 </div>
             )}
-            <Table sticky>
+            {/* A card a network on a phone, as the pools: its four columns wider than the
+                window, its usage cut off at the edge, scrolled to with nothing saying so. */}
+            <Table sticky cards>
                 <caption className="sr-only">{t("networks.caption")}</caption>
                 <thead>
                     <HeaderRow>

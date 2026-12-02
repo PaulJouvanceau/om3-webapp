@@ -18,11 +18,12 @@ import {KEY_KINDS} from "../constants/actions";
 import {trackRefused, trackWrite} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
 import {hasPemCertificate} from "../utils/x509";
-import {parseBlobContent} from "../utils/blob-content";
+import {PLAIN_FORMAT, encodeText, parseBlobContent} from "../utils/blob-content";
 import CertificateDetails from "./CertificateDetails";
 import {SecCertificate} from "./SecCertificate";
 import {Trans, useTranslation} from "react-i18next";
 import {LAST_MODIFIED_HEADER, STATUS_MODIFIED, readProblem, withWriteParams} from "../app/config-write";
+import {authFetch} from "../services/auth-fetch.js";
 
 const getAuthToken = () => {
     const token = localStorage.getItem("authToken");
@@ -77,9 +78,9 @@ const downloadKey = (name, blob) => {
     URL.revokeObjectURL(url);
 };
 
-/** A file as a key holds it: its text, when it reads as text, else the file itself, sent as is. */
+/** A file as a key holds it: its text and how it is written, when it reads as text, else the file itself, sent as is. */
 const readKeyFile = async (file) => {
-    if (file.size === 0) return {text: ""};
+    if (file.size === 0) return {text: "", format: PLAIN_FORMAT};
     // Read by a FileReader where a file has no arrayBuffer of its own.
     const bytes = typeof file.arrayBuffer === "function"
         ? await file.arrayBuffer()
@@ -90,7 +91,7 @@ const readKeyFile = async (file) => {
             reader.readAsArrayBuffer(file);
         });
     const parsed = await parseBlobContent({arrayBuffer: async () => bytes});
-    return parsed.type === "text" ? {text: parsed.content} : {file};
+    return parsed.type === "text" ? {text: parsed.content, format: parsed.format} : {file};
 };
 
 /**
@@ -99,11 +100,14 @@ const readKeyFile = async (file) => {
  * edit before sending, a binary one shown by its name and sent as is. Empty, the key
  * is empty. The name of a new key is that of the file, when not typed first.
  *
- * `hidden` is why the content of the key to update is not in the form: "secret", a
- * secret is never read back; "binary", it does not read as text; "unread", it could
- * not be read. The update then waits for new content: an empty form never empties
+ * `hidden` is why the content of the key to update is not in the form: "binary", it
+ * does not read as text; "unread", it could not be read. The update then waits for new content: an empty form never empties
  * a key it does not show. `maxSize`, the largest key the API takes, in bytes: a
  * larger one is said, and not sent.
+ *
+ * A text is saved written as it was read (`initialFormat`, or that of the file read):
+ * its byte order mark, its lines ended by CRLF, kept, and said; lines ended both ways,
+ * which a text field cannot keep once edited, saved ended by LF, said so.
  */
 const KeyFormDialog = ({
                            open,
@@ -112,6 +116,7 @@ const KeyFormDialog = ({
                            mode,
                            initialName = "",
                            initialContent = "",
+                           initialFormat = PLAIN_FORMAT,
                            hidden = null,
                            title,
                            loading = false,
@@ -123,6 +128,9 @@ const KeyFormDialog = ({
     const {t, i18n} = useTranslation();
     const [name, setName] = useState(initialName);
     const [text, setText] = useState(initialContent);
+    // How the text read is written, and the text as read: edited, a field gives its lines ended by LF.
+    const [format, setFormat] = useState(initialFormat);
+    const [readText, setReadText] = useState(initialContent);
     const [file, setFile] = useState(null);
     const [dragOver, setDragOver] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
@@ -133,28 +141,36 @@ const KeyFormDialog = ({
         if (open) {
             setName(initialName);
             setText(initialContent);
+            setFormat(initialFormat);
+            setReadText(initialContent);
             setFile(null);
             setDragOver(false);
             setFullscreen(false);
         }
-    }, [open, initialName, initialContent]);
+    }, [open, initialName, initialContent, initialFormat]);
 
     const load = async (picked) => {
         if (!picked) return;
         if (mode === "create" && !name) setName(picked.name);
         const read = await readKeyFile(picked);
         setFile(read.file ?? null);
-        if (read.text !== undefined) setText(read.text);
+        if (read.text !== undefined) {
+            setText(read.text);
+            setFormat(read.format);
+            setReadText(read.text);
+        }
     };
 
-    const size = file ? file.size : new TextEncoder().encode(text).length;
+    // The text as it is saved: written as it was read.
+    const encoded = encodeText(text, format);
+    const size = file ? file.size : new TextEncoder().encode(encoded).length;
     const tooLarge = maxSize !== null && size > maxSize;
     // The content of the key not shown: new content, typed or from a file, to update it.
     const waiting = hidden !== null && file === null && text === "";
 
     const handleSubmit = () => {
         if (!name || tooLarge || waiting) return;
-        const contentBlob = file ?? new Blob([text], {type: "application/octet-stream"});
+        const contentBlob = file ?? new Blob([encoded], {type: "application/octet-stream"});
         onSubmit({name, contentBlob});
     };
 
@@ -163,18 +179,22 @@ const KeyFormDialog = ({
         setFullscreen(false);
     };
 
-    const placeholder = hidden === "secret"
-        ? t("keys.form.hiddenSecret")
-        : hidden === "binary" ? t("keys.form.hiddenBinary")
+    const placeholder = hidden === "binary" ? t("keys.form.hiddenBinary")
             : hidden === "unread" ? t("keys.form.hiddenUnread") : t("keys.form.contentPlaceholder");
+
+    // What of the text read is kept beyond its characters, or lost by an edit, said.
+    const kept = [format.eol === "crlf" && t("keys.form.keptCrlf"), format.bom && t("keys.form.keptBom")].filter(Boolean);
+    const formatNote = file ? null : format.eol === "mixed" && text !== readText
+        ? <p className="text-data text-state-warn">{t("keys.form.mixedEolLost")}</p>
+        : kept.length > 0 && <p className="text-data text-ink-muted">{t("keys.form.keptAsRead", {what: kept.join(", ")})}</p>;
 
     const sizeLine = (
         <p className={tooLarge ? "text-data text-state-down" : "text-data text-ink-muted"} aria-live="polite">
             {tooLarge
-                ? t("keys.form.tooLarge", {size: t("keys.bytes", {size}), max: formatKeyLimit(maxSize, i18n.language)})
+                ? t("keys.form.tooLarge", {size: t("keys.bytes", {count: size}), max: formatKeyLimit(maxSize, i18n.language)})
                 : maxSize !== null
-                    ? t("keys.form.sizeOfMax", {size: t("keys.bytes", {size}), max: formatKeyLimit(maxSize, i18n.language)})
-                    : t("keys.bytes", {size})}
+                    ? t("keys.form.sizeOfMax", {size: t("keys.bytes", {count: size}), max: formatKeyLimit(maxSize, i18n.language)})
+                    : t("keys.bytes", {count: size})}
         </p>
     );
 
@@ -200,7 +220,7 @@ const KeyFormDialog = ({
             {file ? (
                 <div className="flex min-h-24 items-center gap-2 rounded-(--radius-control) border border-line bg-surface-sunken px-3">
                     <span className="font-mono">{file.name}</span>
-                    <span className="text-ink-muted">· {t("keys.bytes", {size: file.size})} · {t("keys.form.binary")}</span>
+                    <span className="text-ink-muted">· {t("keys.bytes", {count: file.size})} · {t("keys.form.binary")}</span>
                     <IconButton
                         size="sm"
                         className="ml-auto"
@@ -301,6 +321,7 @@ const KeyFormDialog = ({
                         </p>
                         {sizeLine}
                     </div>
+                    {formatNote}
                     {/* Refused, said here: the form kept as typed, to fix and send again. */}
                     {error && <Alert>{error}</Alert>}
                     <input
@@ -378,7 +399,8 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
 
     const [updateInitialName, setUpdateInitialName] = useState("");
     const [updateInitialContent, setUpdateInitialContent] = useState("");
-    // Why the content of the key to update is not in its form: "secret", "binary" or "unread".
+    const [updateInitialFormat, setUpdateInitialFormat] = useState(PLAIN_FORMAT);
+    // Why the content of the key to update is not in its form: "binary" or "unread".
     const [updateHidden, setUpdateHidden] = useState(null);
     // The last update form opened: the content read for one before it, arriving late, is dropped.
     const updateRequest = useRef(0);
@@ -411,10 +433,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         try {
             const baseUrl = buildObjectUrl(decodedObjectName);
             const url = `${baseUrl}/data/keys`;
-            const response = await fetch(url, {
-                headers: {Authorization: `Bearer ${token}`},
-                cache: "no-cache",
-            });
+            const response = await authFetch(url, {cache: "no-cache"});
             if (!response.ok) {
                 const errorMessage = await formatResponseError(response, t("keys.errors.fetchKeys", {status: response.status}));
                 setKeysError(errorMessage);
@@ -441,9 +460,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         try {
             const baseUrl = buildObjectUrl(decodedObjectName);
             const url = `${baseUrl}/data/key?name=${encodeURIComponent(keyName)}`;
-            const response = await fetch(url, {
-                headers: {Authorization: `Bearer ${token}`},
-            });
+            const response = await authFetch(url);
             if (!response.ok) {
                 const errorMessage = await formatResponseError(response, t("keys.errors.fetchContent", {status: response.status}));
                 openSnackbar(errorMessage, "error");
@@ -489,9 +506,8 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
             for (const name of keysToDelete) {
                 const write = keyWrite("keyDelete", name);
                 try {
-                    const response = await fetch(`${baseUrl}/data/key?name=${encodeURIComponent(name)}`, {
+                    const response = await authFetch(`${baseUrl}/data/key?name=${encodeURIComponent(name)}`, {
                         method: "DELETE",
-                        headers: {Authorization: `Bearer ${token}`},
                     });
                     if (await trackWrite(response, write, keyRefusal)) deleted.push(name);
                 } catch (err) {
@@ -531,12 +547,9 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         const write = keyWrite("keyCreate", name);
         try {
             const baseUrl = buildObjectUrl(decodedObjectName);
-            const response = await fetch(`${baseUrl}/data/key?name=${encodeURIComponent(name)}`, {
+            const response = await authFetch(`${baseUrl}/data/key?name=${encodeURIComponent(name)}`, {
                 method: "POST",
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/octet-stream",
-                },
+                headers: {"Content-Type": "application/octet-stream"},
                 body: contentBlob,
             });
             if (await writeKey(response, write)) {
@@ -578,12 +591,9 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                 }
                 if (current.modified) params.append("if_unmodified_since", current.modified);
             }
-            const response = await fetch(`${baseUrl}/data/key?${params}`, {
+            const response = await authFetch(`${baseUrl}/data/key?${params}`, {
                 method: "PUT",
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/octet-stream",
-                },
+                headers: {"Content-Type": "application/octet-stream"},
                 body: contentBlob,
             });
             const written = await writeKey(response, write);
@@ -613,14 +623,16 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
             setRename(null);
             return;
         }
-        const {from, to} = rename;
+        // The name as checked, its spaces around it not sent.
+        const {from} = rename;
+        const to = rename.to.trim();
         const write = {...keyWrite("keyRename", from), label: t("actionTray.writes.keyRename", {key: from, to})};
         setActionLoading(true);
         setRename((r) => ({...r, error: null}));
         try {
-            const response = await fetch(withWriteParams(`${buildObjectUrl(decodedObjectName)}/data`), {
+            const response = await authFetch(withWriteParams(`${buildObjectUrl(decodedObjectName)}/data`), {
                 method: "PATCH",
-                headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"},
+                headers: {"Content-Type": "application/json"},
                 body: JSON.stringify([{action: "rename", name: from, to}]),
             });
             const problem = response.ok || response.status === 408 ? null : await readProblem(response);
@@ -689,6 +701,12 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         else if (dialogShown.current) onKeyClosed?.();
     }, [keyOnly, anyDialog, onKeyClosed]);
 
+    /**
+     * The form of a key to update, its content read anew to modify, a secret's too: the
+     * latest one, the update made on it (its time). A secret is masked in its view, for
+     * being seen over a shoulder, its value read there all the same; edited, its value is
+     * wanted: never put in the form, it was retyped whole to change a character.
+     */
     const openUpdateDialog = async (keyName) => {
         const request = ++updateRequest.current;
         updateRead.current = null;
@@ -696,14 +714,8 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         setKeyFormError(null);
         setUpdateDialogOpen(true);
         setUpdateInitialContent("");
+        setUpdateInitialFormat(PLAIN_FORMAT);
         setUpdateHidden(null);
-
-        if (isSecret) {
-            // Never fetch secret content to the client: the form says it waits for new content.
-            setUpdateHidden("secret");
-            setUpdateContentLoading(false);
-            return;
-        }
 
         setUpdateContentLoading(true);
         const result = await fetchKeyContent(keyName);
@@ -711,6 +723,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
         if (result.blob) updateRead.current = result.blob;
         if (result.type === "text") {
             setUpdateInitialContent(result.content);
+            setUpdateInitialFormat(result.format);
         } else if (result.type === "binary") {
             setUpdateHidden("binary");
         } else {
@@ -952,6 +965,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                 mode="update"
                 initialName={updateInitialName}
                 initialContent={updateInitialContent}
+                initialFormat={updateInitialFormat}
                 hidden={updateHidden}
                 title={t("keys.form.updateTitle")}
                 loading={actionLoading}
@@ -1075,7 +1089,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                             <th scope="row" className="px-2 py-1 text-left font-normal">
                                 {key.name}
                             </th>
-                            <Cell numeric className="whitespace-nowrap">{t("keys.bytes", {size: key.size})}</Cell>
+                            <Cell numeric className="whitespace-nowrap">{t("keys.bytes", {count: key.size})}</Cell>
                         </Row>
                     ))}
                     </tbody>

@@ -1,6 +1,7 @@
 import {URL_NODE} from "../config/apiPath.js";
 import {consoleCertificateUrl, consoleUrl} from "./console-service.js";
-import {authHeaders, getResponseErrorMessage} from "./api.jsx";
+import {getResponseErrorMessage} from "./api.jsx";
+import {authFetch} from "./auth-fetch.js";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
 
 /**
@@ -43,7 +44,7 @@ export const isFileExists = (error) => error?.exists === true;
  * whether there are more than it lists.
  */
 export async function listFiles(path, node, dir = "") {
-    const response = await fetch(filesUrl(path, node, undefined, {dir}), {headers: authHeaders(), cache: "no-cache"});
+    const response = await authFetch(filesUrl(path, node, undefined, {dir}), {cache: "no-cache"});
     if (!response.ok) throw await refusal(response);
     const list = await response.json();
     return {items: (list?.items ?? []).map((item) => ({type: "file", ...item})), truncated: list?.truncated === true};
@@ -51,13 +52,13 @@ export async function listFiles(path, node, dir = "") {
 
 /** Removes a file, a link (not what it points to), or an empty directory. */
 export async function deleteFile(path, node, name, dir = "") {
-    const response = await fetch(filesUrl(path, node, name, {dir}), {method: "DELETE", headers: authHeaders()});
+    const response = await authFetch(filesUrl(path, node, name, {dir}), {method: "DELETE"});
     if (!response.ok) throw await refusal(response);
 }
 
 /** Creates a directory in a directory of a volume, its parents there already. */
 export async function makeDirectory(path, node, name, dir = "") {
-    const response = await fetch(filesUrl(path, node, name, {dir, sub: "directory"}), {method: "POST", headers: authHeaders()});
+    const response = await authFetch(filesUrl(path, node, name, {dir, sub: "directory"}), {method: "POST"});
     if (!response.ok) throw await refusal(response);
 }
 
@@ -66,14 +67,14 @@ export async function makeDirectory(path, node, name, dir = "") {
  * console endpoint, served by a process of its own, for the daemon not to carry it.
  */
 export async function requestUploadTicket(path, node, name, {replace = false, dir = ""} = {}) {
-    const response = await fetch(filesUrl(path, node, name, {replace, dir}), {method: "POST", headers: authHeaders()});
+    const response = await authFetch(filesUrl(path, node, name, {replace, dir}), {method: "POST"});
     if (!response.ok) throw await refusal(response);
     return response.json();
 }
 
 /** The ticket a file of a volume is read with, on the console port as an upload is. */
 export async function requestDownloadTicket(path, node, name, dir = "") {
-    const response = await fetch(filesUrl(path, node, name, {dir, sub: "download"}), {method: "POST", headers: authHeaders()});
+    const response = await authFetch(filesUrl(path, node, name, {dir, sub: "download"}), {method: "POST"});
     if (!response.ok) throw await refusal(response);
     return response.json();
 }

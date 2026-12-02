@@ -1,6 +1,7 @@
 import React, {useEffect, useId, useMemo, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {URL_NETWORK, URL_NODE, URL_OBJECT, URL_POOL} from "../config/apiPath.js";
 import {formatBytes} from "../ui/lib/format";
 import {TOUCH_QUERY, useMediaQuery} from "../ui/lib/media";
@@ -76,7 +77,7 @@ const cache = new Map();
 
 function readJson(url) {
     if (!cache.has(url)) {
-        const promise = fetch(url, {headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`}})
+        const promise = authFetch(url)
             .then(async (response) => {
                 if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
                 return response.json();
@@ -137,9 +138,7 @@ const readNetworks = async (namespace, isRoot) => {
 
 /** The names of the pools or networks (`type`) a namespace claims (`[claim#N]` of its nscfg): none without one. */
 const readClaimed = async (namespace, type) => {
-    const response = await fetch(`${URL_OBJECT}/${encodeURIComponent(namespace)}/nscfg/namespace/config/file`, {
-        headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`},
-    });
+    const response = await authFetch(`${URL_OBJECT}/${encodeURIComponent(namespace)}/nscfg/namespace/config/file`);
     if (!response.ok) return [];
     return parseClaims(await response.text()).filter((c) => c.type === type && c.name).map((c) => c.name);
 };

@@ -6,7 +6,8 @@ import {usePanelHeader} from "../app/panel-header";
 import useEventStore from "../hooks/useEventStore.js";
 import {retainEventReception} from "../eventSourceManager";
 import {URL_NODE} from "../config/apiPath.js";
-import {authHeaders, getResponseErrorMessage} from "../services/api.jsx";
+import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {nodeActionRequest, nodeMenuItems, postNodeAction} from "../app/node-actions";
 import {useApiNode} from "../hooks/useApiNode";
 import {NodeActionDialog} from "./NodeActionDialog";
@@ -74,8 +75,6 @@ const NODE_TERMS = {
 const NODE_EVENTS = ["NodeStatusUpdated", "NodeMonitorUpdated", "NodeStatsUpdated"];
 
 export const nodeUrl = (node, path) => `${URL_NODE}/${encodeURIComponent(node)}/${path}`;
-// The header of the session, from services/api.jsx: here too for the views reading the node.
-export {authHeaders};
 
 /*
  * The helpers of the tabs below are shared with the tabs of the object panel
@@ -101,7 +100,7 @@ export function useApiResource(url, {text = false, changes = 0} = {}) {
         const quiet = shown.current.url === url && shown.current.text === text && shown.current.version === version;
         shown.current = {url, text, version};
         if (!quiet) setState((previous) => ({...previous, loading: true, error: null}));
-        fetch(url, {headers: authHeaders(), cache: "no-cache"})
+        authFetch(url, {cache: "no-cache"})
             .then(async (response) => {
                 if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
                 return text ? response.text() : response.json();
@@ -238,7 +237,7 @@ function NodeActions({node, monitor, reports, onOrchestrationLogs}) {
     const run = async (action) => {
         setPending(null);
         // What comes of it, accepted or refused, the actions tray says.
-        await postNodeAction(node, action, authHeaders());
+        await postNodeAction(node, action);
     };
 
     return (
@@ -847,19 +846,20 @@ function NodeConfig({node}) {
     const [showSecrets, setShowSecrets] = useState(false);
     const secondsLeft = useAutoHide(showSecrets, () => setShowSecrets(false));
     // Written elsewhere, read again: an edit in progress keeps its draft, its base told apart on save.
-    const file = useNodeResource(node, `config/file?redact-secrets=${!showSecrets}`, {text: true, changes: useConfigChanges(node)});
+    const configChanges = useConfigChanges(node);
+    const file = useNodeResource(node, `config/file?redact-secrets=${!showSecrets}`, {text: true, changes: configChanges});
     // The edit in progress, kept when a tab of the panel is left: found again on coming back.
     const [edit, setEdit] = useEditDraft(`node\u0000${node}`);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
     const [evalOpen, setEvalOpen] = useState(false);
     // The configuration validated on the node, the cluster's merged (om node config
-    // validate): stale once the file is written.
-    const validation = useConfigValidation(nodeUrl(node, "config/validate"));
+    // validate): stale once the file is written, here or by anyone else, the node's or the cluster's.
+    const validation = useConfigValidation(nodeUrl(node, "config/validate"), configChanges);
 
     // The file as stored, its secrets in clear: what an edit starts from and writes back.
     const read = async () => {
-        const response = await fetch(nodeUrl(node, "config/file?redact-secrets=false"), {headers: authHeaders(), cache: "no-cache"});
+        const response = await authFetch(nodeUrl(node, "config/file?redact-secrets=false"), {cache: "no-cache"});
         if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
         return response.text();
     };
@@ -884,9 +884,9 @@ function NodeConfig({node}) {
                 setError(t("config.feedback.conflict"));
                 return;
             }
-            const response = await fetch(nodeUrl(node, "config/file"), {
+            const response = await authFetch(nodeUrl(node, "config/file"), {
                 method: "PUT",
-                headers: {...authHeaders(), "Content-Type": "application/octet-stream"},
+                headers: {"Content-Type": "application/octet-stream"},
                 body: edit.text,
             });
             // What came of it, the actions tray says; refused, the editor stays open and says why.
@@ -1039,7 +1039,7 @@ function NodeDrivers({node}) {
         const {url} = nodeActionRequest(node, action);
         setScan({execId: null});
         try {
-            const response = await fetch(url, {method: "POST", headers: {...authHeaders(), "Content-Type": "application/json"}});
+            const response = await authFetch(url, {method: "POST", headers: {"Content-Type": "application/json"}});
             if (!response.ok) {
                 const detail = await getResponseErrorMessage(response);
                 trackRefused({action, subject: node, reason: refusalReason({status: response.status, detail})});

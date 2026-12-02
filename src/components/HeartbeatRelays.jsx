@@ -1,6 +1,6 @@
 import React, {useId, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
-import {authHeaders, getResponseErrorMessage} from "../services/api.jsx";
+import {getResponseErrorMessage} from "../services/api.jsx";
 import {readClusterStatus} from "../hooks/clusterStatusOnce";
 import {usePagePoll} from "../hooks/usePagePoll";
 import {servedSlots} from "../app/heartbeat-relays";
@@ -11,6 +11,7 @@ import {StatusBadge} from "../ui/components/StatusBadge";
 import {RelativeTime} from "../ui/components/RelativeTime";
 import {Table, HeaderRow, HeaderCell, Row, Cell} from "../ui/components/Table";
 import {RefreshIcon} from "../ui/icons";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** How often the relays are asked again while the page is seen: as often as a heartbeat writes. */
 export const RELAY_POLL_MS = 10_000;
@@ -23,7 +24,7 @@ const BOX = "rounded-(--radius-panel) border border-line bg-surface-raised p-2 t
 const SERVED_MARK = {active: "up", stale: "warn"};
 
 async function readJson(url) {
-    const response = await fetch(url, {headers: authHeaders(), cache: "no-cache"});
+    const response = await authFetch(url, {cache: "no-cache"});
     if (!response.ok) {
         const error = new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
         error.status = response.status;

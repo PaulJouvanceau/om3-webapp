@@ -7,6 +7,7 @@ import {CrossLink} from "../app/CrossLink";
 import {KEY_SOURCE, datastorePath, isKeyName, resolveSelf} from "../app/key-source";
 import {sectionHeaders} from "../app/ini";
 import KeysSection from "./KeysSection";
+import {authFetch} from "../services/auth-fetch.js";
 
 /*
  * A configuration file as stored, each keyword it sets documented on demand: its
@@ -25,9 +26,7 @@ const docCache = new Map();
 function loadDoc(keywordsUrl, section, option) {
     const url = `${keywordsUrl}${keywordsUrl.includes("?") ? "&" : "?"}${new URLSearchParams({section, option})}`;
     if (!docCache.has(url)) {
-        const promise = fetch(url, {
-            headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`},
-        }).then(async (response) => {
+        const promise = authFetch(url).then(async (response) => {
             if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
             const data = await response.json();
             return Array.isArray(data?.items) ? data.items : [];

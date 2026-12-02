@@ -8,6 +8,7 @@ import {trackRefused} from "../app/action-tracker";
 import NodeRow, {nodeReports} from "../components/NodeRow.jsx";
 import logger from '../utils/logger.js';
 import {URL_NODE_INFO} from "../config/apiPath.js";
+import {authFetch} from "../services/auth-fetch.js";
 import {nodeMenuItems, postNodeAction} from "../app/node-actions";
 import {useTranslation} from "react-i18next";
 import {NodeActionDialog} from "./NodeActionDialog";
@@ -114,7 +115,7 @@ const NodesTable = () => {
         let live = true;
         // Not read, the columns stay empty: a failure to read it never fails the view.
         Promise.resolve()
-            .then(() => fetch(URL_NODE_INFO, {headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`}, cache: "no-cache"}))
+            .then(() => authFetch(URL_NODE_INFO, {cache: "no-cache"}))
             .then((response) => (response?.ok ? response.json() : null))
             .then((body) => {
                 if (!live || !body || typeof body !== "object") return;
@@ -218,7 +219,7 @@ const NodesTable = () => {
                 refuse(node, t("actionTray.reasons.alreadyUnfrozen"));
                 return;
             }
-            await postNodeAction(node, action, {Authorization: `Bearer ${token}`});
+            await postNodeAction(node, action);
         });
 
         await Promise.all(promises);
@@ -414,7 +415,9 @@ const NodesTable = () => {
                             onSearch={(e) => setSearch(e.target.value)}
                             searchLabel={t("common.name")}
                         />
-                        <div className="ml-auto flex flex-wrap items-center gap-3">{tools("end")}</div>
+                        {/* On a phone, on a line of their own, from its left: as far right as the line
+                            left them room, Enroll started off the Filters button over it. */}
+                        <div className="ml-auto flex flex-wrap items-center gap-3 max-md:ml-0">{tools("end")}</div>
                     </div>
                 )}
 

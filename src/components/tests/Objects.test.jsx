@@ -1136,7 +1136,7 @@ describe('Objects Component', () => {
             expect(reverse()).toHaveAttribute('aria-pressed', 'false');
         });
 
-        test('Config filter: the topology, the orchestration and the placement policy, out of State; the configurations with warnings', async () => {
+        test('Config filter: the topology, the orchestration and the placement policy, out of State; the configurations with warnings, in State', async () => {
             mockValidations.current = new Map([['test-ns/svc/test1', 'warning'], ['test-ns/svc/test2', 'valid'], ['root/svc/test3', 'error']]);
             setup({
                 objectStatus: {
@@ -1148,21 +1148,24 @@ describe('Objects Component', () => {
             await waitForLoad();
             expect(within(filterGroup('State')).getAllByRole('group').map((g) => g.getAttribute('aria-label')))
                 .not.toEqual(expect.arrayContaining(['Topology', 'Orchestrate']));
+            // The alerts of the validation, a status log: of the State filter.
+            expect(within(filterGroup('State')).getAllByRole('group').map((g) => g.getAttribute('aria-label')))
+                .toContain('Validation');
             expect(within(filterGroup('Config')).getAllByRole('group').map((g) => g.getAttribute('aria-label')))
-                .toEqual(['Topology', 'Orchestrate', 'Validation']);
-            expect(within(filterGroup('Config › Validation')).getAllByRole('checkbox').map(optionText)).toEqual(['warnings', 'errors', 'valid']);
-            await selectFilter('Config › Validation', 'warnings');
+                .toEqual(['Topology', 'Orchestrate']);
+            expect(within(filterGroup('State › Validation')).getAllByRole('checkbox').map(optionText)).toEqual(['warnings', 'errors', 'valid']);
+            await selectFilter('State › Validation', 'warnings');
             await waitFor(() => expect(screen.queryByRole('row', {name: /test-ns\/svc\/test2/})).not.toBeInTheDocument());
             expect(screen.getByRole('row', {name: /test-ns\/svc\/test1/})).toBeInTheDocument();
             expect(screen.queryByRole('row', {name: /root\/svc\/test3/})).not.toBeInTheDocument();
-            expect(filterSummary('Config')).toHaveTextContent('ConfigValidation: warnings');
-            expect(filterSummary('State')).toHaveTextContent('StateAll');
+            expect(filterSummary('State')).toHaveTextContent('StateValidation: warnings');
+            expect(filterSummary('Config')).toHaveTextContent('ConfigAll');
             await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/objects?validation=warning', {replace: true}));
             // Cleared, the Config filter alone.
-            await selectFilter('State › Availability', 'up');
+            await selectFilter('Config › Topology', 'flex');
             fireEvent.click(within(filterGroup('Config')).getByRole('button', {name: 'Clear the Config filter'}));
             await waitFor(() => expect(filterSummary('Config')).toHaveTextContent('ConfigAll'));
-            expect(filterSummary('State')).toHaveTextContent('StateAvailability: up');
+            expect(filterSummary('State')).toHaveTextContent('StateValidation: warnings');
         });
 
         test('combining values of a field matches any of them', async () => {
@@ -1432,6 +1435,39 @@ describe('Objects Component', () => {
             await waitFor(() => expect(screen.queryByRole('row', {name: /test-ns\/svc\/test1/})).not.toBeInTheDocument());
             expect(screen.getByRole('row', {name: /test-ns\/svc\/test2/})).toBeInTheDocument();
             expect(within(availability()).getByRole('button', {name: /^up/}).querySelector('.truncate')).toHaveClass('line-through');
+        });
+
+        test('a namespace counted as many objects as it lists: its configuration in its line, not counted', async () => {
+            setup(TWO_KINDS, '?list=any', WIDE);
+            await waitForLoad();
+            const count = Number(values('Namespace').find(([text]) => text.startsWith('test-ns'))[0].slice('test-ns'.length));
+            fireEvent.click(within(facet('Namespace')).getByRole('button', {name: /^test-ns/}));
+            await waitFor(() => expect(screen.queryByRole('row', {name: /root\/svc\/test3/})).not.toBeInTheDocument());
+            expect(rail().querySelector('[data-rail-head]')).toHaveTextContent(`${count} objects`);
+            // Its services alone: the configuration of test-ns, in the line of test-ns.
+            expect(count).toBe(Object.keys(TWO_KINDS.objectStatus).filter((n) => n.startsWith('test-ns/svc/')).length);
+        });
+
+        test('a namespace holding its configuration alone: its line listed, no row, not counted; the kind nscfg chosen, counted', async () => {
+            const LONE = {
+                objectStatus: {...TWO_KINDS.objectStatus, 'lone/nscfg/namespace': {avail: 'n/a', frozen: 'unfrozen', provisioned: 'true'}},
+                objectInstanceStatus: {...TWO_KINDS.objectInstanceStatus, 'lone/nscfg/namespace': {}},
+            };
+            setup(LONE, '?list=any', WIDE);
+            await waitForLoad();
+            // Its line drawn, for the namespace to be listed; no object under it.
+            expect(document.querySelector('[data-namespace-row="lone"]')).toBeInTheDocument();
+            // Offered still, its count none: chosen, it lists its line and no object.
+            expect(values('Namespace').map(([text]) => text)).toContain('lone0');
+            // The objects said, a row each: not the configurations, in the lines of their namespaces.
+            const objectRows = Object.keys(LONE.objectStatus).filter((name) => !name.includes('/nscfg/')).length;
+            expect(rail().querySelector('[data-rail-head]')).toHaveTextContent(`${objectRows} objects`);
+            // The kind nscfg counted: chosen, it lists the line of each namespace.
+            const kind = values('Kind').find(([text]) => text.startsWith('nscfg'));
+            expect(kind[0]).toBe('nscfg2');
+            fireEvent.click(within(facet('Kind')).getByRole('button', {name: /^nscfg/}));
+            await waitFor(() => expect(rail().querySelector('[data-rail-head]')).toHaveTextContent('2 objects'));
+            expect(values('Namespace').map(([text]) => text)).toEqual(expect.arrayContaining(['lone1', 'test-ns1']));
         });
 
         test('the name searched from the rail', async () => {
@@ -1793,7 +1829,7 @@ describe('Objects Component', () => {
             // Offered, a service of the selection taking it.
             await clickMenuItem('Start');
             // Counted without the volume.
-            expect(await screen.findByRole('dialog')).toHaveTextContent('start on 1 objects');
+            expect(await screen.findByRole('dialog')).toHaveTextContent(/start on 1 object(?!s)/);
             await confirmDialog();
             await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(
                 '/api/object/path/test-ns/svc/test1/action/start', expect.any(Object)));

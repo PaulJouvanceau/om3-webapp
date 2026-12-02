@@ -299,6 +299,28 @@ describe('LogsViewer', () => {
             expect(screen.getByRole('button', {name: 'Resume'})).toHaveAttribute('aria-pressed', 'true');
         });
 
+        test('paused, said paused, not connected; resumed, connected again; one stream a node opened', async () => {
+            // A stream held open: the daemon not ending it, as a follow does.
+            global.fetch = vi.fn((url, {signal}) => Promise.resolve({
+                ok: true,
+                status: 200,
+                body: {getReader: () => ({
+                    read: () => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), {name: 'AbortError'})))),
+                    releaseLock: () => {},
+                })},
+            }));
+            renderComponent();
+            await screen.findByText('Connected');
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            fireEvent.click(screen.getByRole('button', {name: 'Pause'}));
+            await screen.findByText('Paused');
+            expect(screen.queryByText('Connected')).not.toBeInTheDocument();
+            expect(screen.queryByText('Disconnected')).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', {name: 'Resume'}));
+            await screen.findByText('Connected');
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+        });
+
         test('pauses and resumes streaming - covers abort during reading', async () => {
             const now = Date.now();
             mockSuccessfulFetch([{__REALTIME_TIMESTAMP: now * 1000, MESSAGE: 'First log'}], 50);
@@ -849,6 +871,26 @@ describe('LogsViewer', () => {
             // A plainer line where the next node begins.
             expect(lines[2]).toHaveClass('border-line');
             expect(lines[1]).toHaveClass('border-line/40');
+        });
+
+        test('one node\'s error kept, named, when another connects after it; cleared by its own stream alone', async () => {
+            // n1 refused at once; n2 answering after it, its stream opening once n1 failed.
+            let open;
+            const n2 = new Promise((resolve) => {
+                open = () => resolve({ok: true, status: 200, body: new MockReadableStream([`data: ${JSON.stringify({__REALTIME_TIMESTAMP: '1000', MESSAGE: 'n2 one'})}\n\n`], 0)});
+            });
+            global.fetch = vi.fn((url) => {
+                if (url.startsWith('/api/cluster/status')) {
+                    return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({cluster: {config: {nodes: ['n1', 'n2']}}})});
+                }
+                return url.includes('/n1/') ? Promise.resolve({ok: false, status: 500}) : n2;
+            });
+            render(<LogsViewer nodenames={['n1', 'n2']}/>);
+            await screen.findByText('n1: HTTP error! status: 500');
+            open();
+            await waitFor(() => expect(findLogsContainer()).toHaveTextContent('n2 one'));
+            expect(screen.getByText('n1: HTTP error! status: 500')).toBeInTheDocument();
+            expect(screen.getByText('Disconnected')).toBeInTheDocument();
         });
 
         test('the time, the level and the node in columns shared; the message on two lines, its prefixes small badges, then its text', async () => {

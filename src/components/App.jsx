@@ -26,7 +26,8 @@ import {
 import oidcConfiguration from "../config/oidcConfiguration.js";
 import useAuthInfo from "../hooks/AuthInfo.jsx";
 import logger from "../utils/logger.js";
-import {AUTH_RENEW_EVENT, prepareForNavigation} from "../eventSourceManager";
+import {prepareForNavigation} from "../eventSourceManager";
+import {setSessionRenewer} from "../services/auth-fetch.js";
 import {isRenewalRefused} from "../context/serialRenewal";
 import {PeekPanel} from "./PeekPanel";
 import {PanelReopenKey} from "../app/PanelReopenKey";
@@ -141,6 +142,9 @@ const OidcInitializer = ({children, authInfo}) => {
     const authDispatch = useAuthDispatch();
     const auth = useAuth();
     const navigate = useNavigate();
+    const [sessionReady, setSessionReady] = React.useState(false);
+    // The OpenID session of the startup settled: its user read, renewed if expired, or none.
+    const [oidcSettled, setOidcSettled] = React.useState(false);
     const resumeCheckTimer = useRef(null); // debounce timer
 
     // The navigate of the router changes with the location: kept in a ref, the
@@ -248,23 +252,75 @@ const OidcInitializer = ({children, authInfo}) => {
         };
     }, [userManager, auth.authChoice, onUserRefreshed, handleTokenExpiring, handleTokenExpired, handleSilentRenewError]);
 
+    /*
+     * The saved session renewed, its token expired, before the views, the menu and the
+     * record panel mount: none of their reads sent with it, refused (401) until renewed.
+     * Back from /api/docs, or a tab reopened after a while.
+     * - A password session, with its refresh token.
+     * - An OpenID session, by its UserManager once built (the user it stores read, then
+     *   renewed: oidcSettled). Held OIDC_HOLD_MS at most: a provider not answering
+     *   leaves the page to its renewals as before, not waiting for good.
+     */
+    useEffect(() => {
+        if (sessionReady) return undefined;
+        const openPaths = [...AUTH_PATHS, '/auth-choice', '/auth-callback'];
+        if (openPaths.includes(location.pathname)) {
+            setSessionReady(true);
+            return undefined;
+        }
+
+        const token = localStorage.getItem('authToken');
+        const choice = auth.authChoice || localStorage.getItem('authChoice');
+        const tokenExpiration = decodeTokenFromLogin(token)?.exp;
+        if (!token || isTokenValid(token) || !tokenExpiration) {
+            setSessionReady(true);
+            return undefined;
+        }
+
+        if (choice === 'openid') {
+            if (oidcSettled) {
+                setSessionReady(true);
+                return undefined;
+            }
+            const timer = setTimeout(() => {
+                logger.warn('OpenID session not renewed in time at startup: the page shown, its renewals go on');
+                setSessionReady(true);
+            }, OIDC_HOLD_MS);
+            return () => clearTimeout(timer);
+        }
+
+        let current = true;
+        const ready = () => current && setSessionReady(true);
+        if (hasRefreshToken()) {
+            void Promise.resolve(doRefreshToken(authDispatch)).finally(ready);
+        } else {
+            ready();
+        }
+        return () => { current = false; };
+    }, [auth.authChoice, authDispatch, location.pathname, oidcSettled, sessionReady]);
+
     // The user kept by the UserManager, once it is built: valid, the session goes on;
-    // expired, it is renewed.
+    // expired, it is renewed. Either way, or none, the startup settled: the page held for it shown.
     useEffect(() => {
         if (!userManager || auth.authChoice !== 'openid') return;
+        const settled = () => setOidcSettled(true);
         userManager.getUser().then(user => {
             if (user && !user.expired) {
                 logger.info("Found existing valid user:", user.profile?.preferred_username);
                 onUserRefreshed(user);
                 authDispatch?.({type: LoginAction, data: user.profile.preferred_username});
+                settled();
             } else if (user && user.expired) {
                 logger.debug("Found expired user, will attempt silent renew");
                 renewSession('expired user on startup').then((renewed) => {
                     if (renewed?.profile) authDispatch?.({type: LoginAction, data: renewed.profile.preferred_username});
-                });
+                }).finally(settled);
+            } else {
+                settled();
             }
         }).catch(err => {
             logger.error("Error getting user:", err);
+            settled();
         });
         // On a new UserManager or a new choice only: not on every navigation.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -277,29 +333,23 @@ const OidcInitializer = ({children, authInfo}) => {
     }, [auth.authChoice]);
 
     /*
-     * An event stream refused its token (401): the session renewed, the streams then
-     * reopened with the new token. Ended only when it cannot be: the OpenID provider
+     * A request or an event stream refused its token (401): the session renewed, once
+     * for all of them (authFetch, renewSession), each then sent again, the streams
+     * reopened, with the new token. Ended only when it cannot be: the OpenID provider
      * refusing (renewSession), or no refresh token to renew a password session with.
-     * A renewal not answered keeps it, the stream asking again on its next refusal.
+     * A renewal not answered keeps it, the next refusal asking again.
      */
-    useEffect(() => {
-        const handler = () => {
-            if (localStorage.getItem('authChoice') === 'openid') {
-                // Still being built: its startup renews.
-                if (userManager) void renewSession('event stream refused');
-                return;
-            }
-            if (hasRefreshToken()) {
-                void doRefreshToken(authDispatch);
-                return;
-            }
-            logger.warn('Event stream refused and no refresh token to renew the session: session ended');
-            authDispatch?.({type: Logout});
-            navigateRef.current('/auth-choice', {replace: true});
-        };
-        window.addEventListener(AUTH_RENEW_EVENT, handler);
-        return () => window.removeEventListener(AUTH_RENEW_EVENT, handler);
-    }, [userManager, renewSession, authDispatch]);
+    useEffect(() => setSessionRenewer(() => {
+        if (localStorage.getItem('authChoice') === 'openid') {
+            // Still being built: its startup renews.
+            return userManager ? renewSession('request refused') : null;
+        }
+        if (hasRefreshToken()) return doRefreshToken(authDispatch);
+        logger.warn('Request refused and no refresh token to renew the session: session ended');
+        authDispatch?.({type: Logout});
+        navigateRef.current('/auth-choice', {replace: true});
+        return null;
+    }), [userManager, renewSession, authDispatch]);
 
     useEffect(() => {
         const handleCheckAuthOnResume = () => {
@@ -378,7 +428,7 @@ const OidcInitializer = ({children, authInfo}) => {
         };
     }, [navigate, userManager, renewSession, location.pathname]);
 
-    return children;
+    return React.cloneElement(children, {sessionReady});
 };
 
 /**
@@ -440,17 +490,32 @@ const ProtectedRoute = ({once = false, children}) => {
     return children;
 };
 
+/** How long the page waits at most for an expired OpenID session to be renewed at startup. */
+const OIDC_HOLD_MS = 15000;
+
 // The token page stands alone too: it is opened on a node to enroll, maybe with no session.
 const AUTH_PATHS = ['/auth', '/login', '/silent-renew', '/token'];
 // A session in a tab of its own: nothing of the webapp around it.
 const BARE_PATHS = ['/session/'];
 
 const App = () => {
+    const authInfo = useAuthInfo();
+    return (
+        <AuthProvider>
+            <OidcProvider>
+                <OidcInitializer authInfo={authInfo}>
+                    <AppShell authInfo={authInfo}/>
+                </OidcInitializer>
+            </OidcProvider>
+        </AuthProvider>
+    );
+};
+
+const AppShell = ({authInfo, sessionReady}) => {
     logger.info("App init");
     const location = useLocation();
     const mainRef = useRef(null);
-
-    const authInfo = useAuthInfo();
+    const auth = useAuth();
     const [sidebarOpen, toggleSidebar, {compact: compactMenu, fold: foldSidebar}] = useSidebarOpen();
     const narrowWindow = useMediaQuery(NARROW_QUERY);
     // The sign-in screens have no view to navigate to: no menu there.
@@ -458,7 +523,8 @@ const App = () => {
     const showSidebar = !bare && !AUTH_PATHS.some((path) => location.pathname.startsWith(path));
     // The alerts of the menu, read once: on its entries, and on its button while folded.
     // The assistant asks its first questions from the same state.
-    const sidebarState = useSidebarState({enabled: showSidebar});
+    const token = auth.accessToken ?? localStorage.getItem('authToken');
+    const sidebarState = useSidebarState({enabled: showSidebar && sessionReady && isTokenValid(token)});
     const sidebarAlerts = useSidebarAlertsOf(sidebarState);
 
     // "n", for navigation, moves the focus to the menu, on the entry of the view on
@@ -507,11 +573,7 @@ const App = () => {
     };
 
     return (
-        <AuthProvider>
-            <OidcProvider>
-                <OidcInitializer authInfo={authInfo}>
-                    {/* The chat of the assistant, held over the pages: a turn goes on from one to the other. */}
-                    <AiChatProvider>
+        <AiChatProvider>
                         <div id="app-root-container" style={appContainerStyle}>
                             {!bare && (
                                 <NavBar
@@ -532,7 +594,7 @@ const App = () => {
                                     <Suspense fallback={<Loading/>}>
                                         {/* Which record each entry of the history showed: the Back and Forward of the panels. */}
                                         <PanelNavTracker/>
-                                        <Routes>
+                                        {sessionReady ? <Routes>
                                             <Route path="/" element={<Navigate to="/cluster" replace/>}/>
                                             <Route path="/cluster" element={<ProtectedRoute><ClusterView/></ProtectedRoute>}/>
                                             {/* Tabs of the Objects page now: an old link lands there. */}
@@ -563,10 +625,10 @@ const App = () => {
                                             <Route path="/auth-choice" element={<AuthChoice authInfo={authInfo}/>}/>
                                             <Route path="/auth/login" element={<Login/>}/>
                                             <Route path="*" element={<Navigate to="/"/>}/>
-                                        </Routes>
+                                        </Routes> : <Loading/>}
                                         {/* The record opened from a badge or the search palette, whatever
                                             the view, and the key that brings it back once closed. */}
-                                        {showSidebar && localStorage.getItem("authToken") && (
+                                        {sessionReady && showSidebar && localStorage.getItem("authToken") && (
                                             <>
                                                 <PeekPanel/>
                                                 <PanelReopenKey/>
@@ -579,10 +641,7 @@ const App = () => {
                             {/* The assistant over the page on display, folded to its button at first. */}
                             {!bare && <AiDock status={sidebarState}/>}
                         </div>
-                    </AiChatProvider>
-                </OidcInitializer>
-            </OidcProvider>
-        </AuthProvider>
+        </AiChatProvider>
     );
 };
 

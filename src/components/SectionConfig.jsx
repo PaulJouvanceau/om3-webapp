@@ -16,14 +16,14 @@ import {Dialog} from "../ui/components/Dialog";
 import {Textarea} from "../ui/components/Field";
 import {Spinner} from "../ui/components/Spinner";
 import {PencilIcon, SlidersIcon, TrashIcon} from "../ui/icons";
+import {authFetch} from "../services/auth-fetch.js";
 
 const KEYWORDS_URL = `${URL_CLUSTER}/config/keywords`;
 
-const headers = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 /** The answer of a read, its JSON or its text; an error said by the daemon thrown. */
 export async function read(url, as = "json") {
-    const response = await fetch(url, {headers: headers()});
+    const response = await authFetch(url);
     if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
     return as === "json" ? response.json() : response.text();
 }
@@ -81,7 +81,7 @@ function SectionDelete({section, name, prefix, inUse, onDeleted}) {
         setDeleting(true);
         setDeleteError(null);
         try {
-            const response = await fetch(`${URL_CLUSTER}/config?${opsQuery({delete: [`${section}#${name}`]})}`, {method: "PATCH", headers: headers()});
+            const response = await authFetch(`${URL_CLUSTER}/config?${opsQuery({delete: [`${section}#${name}`]})}`, {method: "PATCH"});
             const ok = await trackWrite(response, write, async (r) => {
                 const detail = await getResponseErrorMessage(r);
                 setDeleteError(detail || `HTTP ${r.status}`);
@@ -187,7 +187,7 @@ export function SectionConfig({section, name, prefix, listUrl, renderWizard, inU
                 setEditError(t("config.feedback.conflict"));
                 return;
             }
-            const response = await fetch(`${URL_CLUSTER}/config?${opsQuery({set: ops.set, unset: ops.unset})}`, {method: "PATCH", headers: headers()});
+            const response = await authFetch(`${URL_CLUSTER}/config?${opsQuery({set: ops.set, unset: ops.unset})}`, {method: "PATCH"});
             const ok = await trackWrite(response, write, async (r) => {
                 const detail = await getResponseErrorMessage(r);
                 setEditError(t("config.feedback.updateFailed", {message: detail || `HTTP ${r.status}`}));

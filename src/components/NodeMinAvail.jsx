@@ -6,6 +6,7 @@ import {Dialog} from "../ui/components/Dialog";
 import {Field, Input} from "../ui/components/Field";
 import {URL_NODE} from "../config/apiPath.js";
 import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {trackRefused, trackWrite} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
 import {setOp} from "../app/keyop";
@@ -21,8 +22,6 @@ export const MIN_AVAIL = {
     swap: {keyword: "node.min_avail_swap", fallback: "10%", cap: 100},
 };
 
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") ?? ""}`});
-
 /**
  * The thresholds of `node` as its configuration has them: per kind, the value
  * written (empty for the default) and the one in force (`10%`). `reload` reads them
@@ -33,7 +32,7 @@ export function useMinAvail(node) {
     const reload = useCallback(async () => {
         try {
             const query = new URLSearchParams([["kw", MIN_AVAIL.mem.keyword], ["kw", MIN_AVAIL.swap.keyword], ["evaluate", "true"]]);
-            const response = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`, {headers: authHeaders()});
+            const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`);
             if (!response.ok) return;
             const {items = []} = await response.json();
             const of = (kind) => {
@@ -102,7 +101,7 @@ export function MinAvailDialog({node, kind, written, freePct, totalMiB, onClose,
         setError(null);
         try {
             const query = next === "" ? `unset=${encodeURIComponent(keyword)}` : `set=${encodeURIComponent(setOp(keyword, next))}`;
-            const response = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`, {method: "PATCH", headers: authHeaders()});
+            const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`, {method: "PATCH"});
             const ok = await trackWrite(response, write, async (r) => {
                 const detail = await getResponseErrorMessage(r);
                 setError(detail || `HTTP ${r.status}`);

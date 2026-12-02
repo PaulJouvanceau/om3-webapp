@@ -37,6 +37,7 @@ import {useMediaQuery} from "../ui/lib/media";
 import {facetCounts, toggled} from "../app/facets";
 import {useShareListFilters} from "../app/list-filters";
 import {FilterRail, FilterToolbar} from "./FilterRail";
+import {authFetch} from "../services/auth-fetch.js";
 
 /**
  * The filters of the streams, by the key of each in the address: several values of
@@ -487,9 +488,9 @@ const Heartbeats = () => {
         const createdBefore = streamOf(useEventStore.getState(), row.node, id)?.created_at;
         setBusyRoutine(key);
         try {
-            const response = await fetch(
+            const response = await authFetch(
                 `${URL_NODE}/${encodeURIComponent(row.node)}/daemon/hb/name/${encodeURIComponent(row.id)}/action/${action}`,
-                {method: "POST", headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`}},
+                {method: "POST"},
             );
             if (!response.ok) {
                 trackRefused({...info, reason: refusalReason({status: response.status, detail: await getResponseErrorMessage(response)})});

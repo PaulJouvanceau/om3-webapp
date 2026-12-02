@@ -524,7 +524,7 @@ const EventDrawerContent = ({
     // The lines shown anew, the end of the first loading too: the events read during it
     // only show once it ends, and are then followed to the end, as the logs.
     const feedKey = useMemo(() => ({}), [filteredLogs, showCount, initialLoading]);
-    const {following, follow, newCount, countNew, handleScroll: feedScroll, toEnd, scrollAge} = useFollowScroll({
+    const {following, follow, newCount, countNew, handleScroll: feedScroll, handleTouchStart, toEnd, scrollAge} = useFollowScroll({
         containerRef: logsContainerRef,
         items: feed ? feedKey : null,
         lineSelector: ".event-line",
@@ -827,6 +827,7 @@ const EventDrawerContent = ({
                     <div
                         ref={logsContainerRef}
                         onScroll={feedScroll}
+                        onTouchStart={handleTouchStart}
                         role="region"
                         aria-label={t("events.list")}
                         tabIndex={0}
@@ -876,6 +877,7 @@ const EventDrawerContent = ({
                 <div
                     ref={logsContainerRef}
                     onScroll={handleScroll}
+                    onTouchStart={handleTouchStart}
                     role="region"
                     aria-label={t("events.list")}
                     tabIndex={0}

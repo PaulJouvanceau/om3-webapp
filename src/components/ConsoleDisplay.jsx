@@ -71,7 +71,7 @@ const ConsoleDisplay = ({target, onStatus}) => {
             }
             const [RFB, ticket] = await Promise.all([
                 loadRFB(),
-                requestConsoleTicket({node, namespace, kind, name, rid, graphics: true, token}),
+                requestConsoleTicket({node, namespace, kind, name, rid, graphics: true}),
             ]);
             if (cancelled) {
                 return;

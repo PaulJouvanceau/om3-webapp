@@ -11,6 +11,7 @@ import {useShallow} from "zustand/react/shallow";
 import useEventStore from "../hooks/useEventStore.js";
 import {retainEventReception} from "../eventSourceManager.jsx";
 import {URL_OBJECT} from "../config/apiPath.js";
+import {authFetch} from "../services/auth-fetch.js";
 import ActionDialogManager from "../components/ActionDialogManager";
 import HeaderSection from "./HeaderSection";
 import ConfigSection from "./ConfigSection";
@@ -186,9 +187,9 @@ const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrc
         try {
             // The object and its instances in one answer: the status of the object in
             // `data`, each instance's status, configuration and monitor under `data.instances`.
-            const objRes = await fetch(
+            const objRes = await authFetch(
                 `${URL_OBJECT}/${encodedNamespace}/${encodedKind}/${encodedName}`,
-                {headers: {Authorization: `Bearer ${token}`}, cache: "no-cache"}
+                {cache: "no-cache"}
             );
             if (!objRes.ok) throw new Error(t("objectDetails.fallbackFailed", {status: objRes.status}));
             const {instances = {}, ...objectStatus} = (await objRes.json())?.data ?? {};

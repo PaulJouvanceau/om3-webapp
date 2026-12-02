@@ -3,10 +3,16 @@ import {EventSourcePolyfill} from 'event-source-polyfill';
 import useEventStore from '../hooks/useEventStore.js';
 import useEventLogStore from '../hooks/useEventLogStore.js';
 import {URL_NODE_EVENT, URL_OBJECT} from '../config/apiPath.js';
+import {renewSession} from '../services/auth-fetch.js';
 import {vi, beforeAll, afterAll, beforeEach, afterEach, describe, test, expect} from 'vitest';
 
 vi.mock('event-source-polyfill', () => ({
     EventSourcePolyfill: vi.fn(),
+}));
+// The requests sent as fetch sends them; the renewal of the session, said asked.
+vi.mock('../services/auth-fetch.js', () => ({
+    renewSession: vi.fn(() => Promise.resolve()),
+    authFetch: (url, init) => fetch(url, init),
 }));
 vi.mock('../hooks/useEventStore.js', () => ({
     __esModule: true,
@@ -56,8 +62,8 @@ const getHandler = (eventSource, eventType) =>
 const createES = (token = 'fake-token') => eventSourceManager.createEventSource(URL_NODE_EVENT, token);
 
 const fire = (handler, data) => handler({data: JSON.stringify(data)});
-/** The types of the events the manager dispatched on the window. */
-const dispatched = () => vi.mocked(window.dispatchEvent).mock.calls.map(([event]) => event.type);
+// The window's own dispatch: the tests replace window.dispatchEvent to read what the manager sends.
+const windowDispatch = window.dispatchEvent.bind(window);
 
 describe('eventSourceManager', () => {
     let mockStore, mockLogStore, mockEventSource, mockLoggerEventSource;
@@ -165,7 +171,9 @@ describe('eventSourceManager', () => {
         test('should create an EventSource and attach event listeners', () => {
             const es = createES();
             expect(EventSourcePolyfill).toHaveBeenCalled();
-            expect(es.addEventListener).toHaveBeenCalledTimes(13);
+            // The events of its filters, and the end of the replay (ReplayDone).
+            expect(es.addEventListener).toHaveBeenCalledTimes(14);
+            expect(es.addEventListener).toHaveBeenCalledWith('ReplayDone', expect.any(Function));
         });
 
         test('should close existing EventSource before creating a new one', () => {
@@ -296,12 +304,12 @@ describe('eventSourceManager', () => {
             expect(EventSourcePolyfill).toHaveBeenCalledTimes(1);
         });
 
-        test('a 401 asks the app to renew the session, and tries again meanwhile', () => {
+        test('a 401 renews the session, and tries again meanwhile', () => {
             localStorageMock.getItem.mockReturnValue('old-token');
             createES('old-token');
             mockEventSource.onerror({status: 401});
             expect(console.warn).toHaveBeenCalledWith('🔐 Authentication error detected');
-            expect(dispatched()).toEqual(['om3:auth-renew']);
+            expect(renewSession).toHaveBeenCalledTimes(1);
             vi.mocked(EventSourcePolyfill).mockClear();
             vi.advanceTimersByTime(2200);
             expect(EventSourcePolyfill).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
@@ -320,7 +328,7 @@ describe('eventSourceManager', () => {
             localStorageMock.getItem.mockReturnValue('old-token');
             createES('old-token');
             mockEventSource.onerror({status: 401});
-            expect(dispatched()).toEqual(['om3:auth-renew']);
+            expect(renewSession).toHaveBeenCalledTimes(1);
             vi.mocked(EventSourcePolyfill).mockClear();
             eventSourceManager.updateEventSourceToken('renewed-token');
             expect(EventSourcePolyfill).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
@@ -382,6 +390,39 @@ describe('eventSourceManager', () => {
             source.readyState = 2;
             source.onerror({status: 401});
         };
+
+        const page = (type, persisted = false) => windowDispatch(Object.assign(new Event(type), {persisted}));
+
+        test('the page left, its streams closed before the browser cuts them, no reconnection left', () => {
+            localStorageMock.getItem.mockReturnValue('fake-token');
+            createES();
+            eventSourceManager.createLoggerEventSource(URL_NODE_EVENT + '?filter=ObjectStatusUpdated', 'fake-token', ['ObjectStatusUpdated']);
+            const [main, log] = sources;
+            // A reconnection waiting, of a stream failed before.
+            main.onerror({status: 502});
+            page('pagehide');
+            expect(main.close).toHaveBeenCalled();
+            expect(log.close).toHaveBeenCalled();
+            vi.advanceTimersByTime(60000);
+            expect(opened()).toHaveLength(2);
+        });
+
+        test('back from the back-forward cache, its streams opened again on their address, with the token', () => {
+            localStorageMock.getItem.mockReturnValue('fake-token');
+            const url = `${URL_NODE_EVENT}?cache=true&filter=NodeStatusUpdated`;
+            const logUrl = `${URL_NODE_EVENT}?filter=ObjectStatusUpdated`;
+            eventSourceManager.createEventSource(url, 'fake-token');
+            eventSourceManager.createLoggerEventSource(logUrl, 'fake-token', ['ObjectStatusUpdated']);
+            page('pagehide');
+            // Shown again, not from the cache: a page loaded anew, nothing of this one to reopen.
+            page('pageshow', false);
+            expect(opened()).toHaveLength(2);
+            page('pageshow', true);
+            expect(opened().slice(2).map(([u, o]) => [u, o.headers.Authorization])).toEqual([
+                [url, 'Bearer fake-token'],
+                [logUrl, 'Bearer fake-token'],
+            ]);
+        });
 
         test('a 401 with a newer token stored opens the stream again with it', () => {
             localStorageMock.getItem.mockReturnValue('new-token');
@@ -1292,10 +1333,10 @@ describe('eventSourceManager', () => {
 
             localStorageMock.getItem.mockReturnValue('old-token');
             eventSourceManager.createLoggerEventSource(URL_NODE_EVENT, 'old-token', []);
-            vi.mocked(window.dispatchEvent).mockClear();
+            vi.mocked(renewSession).mockClear();
             mockLoggerEventSource.readyState = 2;
             mockLoggerEventSource.onerror({status: 401});
-            expect(dispatched()).toEqual(['om3:auth-renew']);
+            expect(renewSession).toHaveBeenCalledTimes(1);
             expect(console.info).toHaveBeenCalledWith(expect.stringContaining('Logger reconnecting in'));
         });
 
@@ -1550,16 +1591,15 @@ describe('eventSourceManager', () => {
 
         test('drops the objects the daemon no longer lists', async () => {
             global.fetch = answer(['root/svc/kept', 'root/svc/other']);
-            await eventSourceManager.reconcileObjects('tok');
-            expect(global.fetch).toHaveBeenCalledWith(`${URL_OBJECT}?path=**`, expect.objectContaining({
-                headers: {Authorization: 'Bearer tok'},
-            }));
+            await eventSourceManager.reconcileObjects();
+            // The token of the session added by authFetch.
+            expect(global.fetch).toHaveBeenCalledWith(`${URL_OBJECT}?path=**`, {cache: 'no-cache'});
             expect(mockStore.removeObjects).toHaveBeenCalledWith(['root/svc/gone', 'root/svc/stale']);
         });
 
         test('the paths as om3 lists them since rc61, {kind, items}: the objects it no longer lists dropped', async () => {
             global.fetch = answer({kind: 'ObjectPathList', items: ['root/svc/kept', 'root/svc/other']});
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(mockStore.removeObjects).toHaveBeenCalledWith(['root/svc/gone', 'root/svc/stale']);
         });
 
@@ -1568,13 +1608,13 @@ describe('eventSourceManager', () => {
                 mockStore.objectStatus = {...mockStore.objectStatus, 'root/svc/new': {}};
                 return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(['root/svc/kept'])});
             });
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(mockStore.removeObjects).toHaveBeenCalledWith(['root/svc/gone', 'root/svc/stale']);
         });
 
         test('drops nothing when every object is listed', async () => {
             global.fetch = answer(['root/svc/kept', 'root/svc/gone', 'root/svc/stale']);
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(mockStore.removeObjects).not.toHaveBeenCalled();
         });
 
@@ -1584,7 +1624,7 @@ describe('eventSourceManager', () => {
             ['an answer holding no paths', () => answer({kind: 'ObjectPathList'})],
         ])('drops nothing on %s', async (_label, makeFetch) => {
             global.fetch = makeFetch();
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(mockStore.removeObjects).not.toHaveBeenCalled();
         });
 
@@ -1593,7 +1633,7 @@ describe('eventSourceManager', () => {
             mockStore.objectInstanceStatus = {};
             mockStore.instanceMonitor = {};
             global.fetch = answer([]);
-            await eventSourceManager.reconcileObjects('tok');
+            await eventSourceManager.reconcileObjects();
             expect(global.fetch).not.toHaveBeenCalled();
         });
 
@@ -1607,6 +1647,80 @@ describe('eventSourceManager', () => {
     });
 
     // ==================== Stream claims ====================
+    describe('the instances a replay does not hold', () => {
+        const status = {avail: 'up'};
+        const open = (query) => {
+            // One mock for every stream: the listeners of this one alone found.
+            mockEventSource.addEventListener.mockClear();
+            const es = eventSourceManager.createEventSource(`${URL_NODE_EVENT}?${query}`, 'fake-token');
+            es.onopen();
+            return es;
+        };
+
+        test('the kinds a replayed stream asks, of every instance or of its path or node; a stream not replayed, none', () => {
+            const scopes = eventSourceManager.replayScopes(`${URL_NODE_EVENT}?cache=true&replay_done=true&filter=InstanceStatusUpdated,path=a%2Fsvc%2Fx&filter=InstanceMonitorUpdated&filter=ObjectStatusUpdated`);
+            expect(Object.keys(scopes).sort()).toEqual(['InstanceMonitorUpdated', 'InstanceStatusUpdated']);
+            expect(scopes.InstanceStatusUpdated('a/svc/x', 'n1')).toBe(true);
+            expect(scopes.InstanceStatusUpdated('b/svc/y', 'n1')).toBe(false);
+            expect(scopes.InstanceMonitorUpdated('b/svc/y', 'n2')).toBe(true);
+            expect(eventSourceManager.replayScopes(`${URL_NODE_EVENT}?cache=false&filter=InstanceStatusUpdated`)).toEqual({});
+            // A label of no instance field: not judged.
+            expect(eventSourceManager.replayScopes(`${URL_NODE_EVENT}?cache=true&filter=InstanceStatusUpdated,namespace=a`)).toEqual({});
+        });
+
+        test('an instance held and not replayed, deleted while no stream heard it: dropped at the end of the replay', () => {
+            mockStore.objectInstanceStatus = {'a/svc/x': {n1: status, n2: status}};
+            mockStore.instanceMonitor = {'n1:a/svc/x': {}, 'n2:a/svc/x': {}};
+            const es = open('cache=true&replay_done=true&filter=InstanceStatusUpdated&filter=InstanceMonitorUpdated');
+            fire(getHandler(es, 'InstanceStatusUpdated'), {path: 'a/svc/x', node: 'n1', instance_status: status});
+            fire(getHandler(es, 'InstanceMonitorUpdated'), {path: 'a/svc/x', node: 'n1', instance_monitor: {}});
+            fire(getHandler(es, 'ReplayDone'), {count: 2});
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceStatus.mock.calls).toEqual([['a/svc/x', 'n2']]);
+            expect(mockStore.removeInstanceMonitor.mock.calls).toEqual([['a/svc/x', 'n2']]);
+            // The live events after it are not of the replay: none dropped for them.
+            fire(getHandler(es, 'ReplayDone'), {count: 0});
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceStatus).toHaveBeenCalledTimes(1);
+        });
+
+        test('no end of the replay said, an older daemon: nothing dropped; a path asked, the others not judged', () => {
+            mockStore.objectInstanceStatus = {'a/svc/x': {n1: status, n2: status}, 'b/svc/y': {n1: status}};
+            open('cache=true&filter=InstanceStatusUpdated');
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceStatus).not.toHaveBeenCalled();
+            const es = open('cache=true&replay_done=true&filter=InstanceStatusUpdated,path=a%2Fsvc%2Fx');
+            fire(getHandler(es, 'InstanceStatusUpdated'), {path: 'a/svc/x', node: 'n1', instance_status: status});
+            fire(getHandler(es, 'ReplayDone'), {count: 1});
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceStatus.mock.calls).toEqual([['a/svc/x', 'n2']]);
+        });
+
+        test('a configuration not replayed: its instance dropped; reconnected, replayed anew', () => {
+            mockStore.instanceConfig = {'a/svc/x': {n1: {}, n2: {}}};
+            const es = open('cache=true&replay_done=true&filter=InstanceConfigUpdated');
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n1', instance_config: {}});
+            // Reconnected before its end: what was replayed before counts no more.
+            es.onopen();
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n2', instance_config: {}});
+            fire(getHandler(es, 'ReplayDone'), {count: 1});
+            // Flushed as it reopened: the next flush a moment after.
+            mockNow += 20;
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceFromObject.mock.calls).toEqual([['a/svc/x', 'n1']]);
+        });
+
+        test('a deletion waiting to be applied, a new stream opened: applied all the same', () => {
+            const es = createES();
+            fire(getHandler(es, 'InstanceConfigDeleted'), {path: 'a/svc/x', node: 'n2'});
+            fire(getHandler(es, 'InstanceStatusUpdated'), {path: 'a/svc/x', node: 'n1', instance_status: status});
+            // Another stream before the flush: the update of the old one left, its deletion kept.
+            createES();
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceFromObject.mock.calls).toEqual([['a/svc/x', 'n2']]);
+        });
+    });
+
     describe('stream claims', () => {
         // The claims of one render are applied together, once its microtasks run.
         const settle = () => Promise.resolve();
@@ -1618,7 +1732,7 @@ describe('eventSourceManager', () => {
                 {filters: ['InstanceStatusUpdated', 'Bogus'], objectName: null},
             ]);
             // With the deletions of what they update: no view keeps what the daemon deleted.
-            expect(query).toBe('cache=true&filter=InstanceConfigDeleted&filter=InstanceStatusDeleted&filter=InstanceStatusUpdated&filter=ObjectDeleted&filter=ObjectStatusUpdated');
+            expect(query).toBe('cache=true&replay_done=true&filter=InstanceConfigDeleted&filter=InstanceStatusDeleted&filter=InstanceStatusUpdated&filter=ObjectDeleted&filter=ObjectStatusUpdated');
             expect(types).toEqual(['ObjectStatusUpdated', 'ObjectDeleted', 'InstanceStatusUpdated', 'InstanceStatusDeleted', 'InstanceConfigDeleted']);
         });
 
@@ -1634,7 +1748,7 @@ describe('eventSourceManager', () => {
         test('a panel over a list widens the stream, and closing it narrows it back', async () => {
             const releaseList = eventSourceManager.retainEventReception('tok', ['ObjectStatusUpdated']);
             await settle();
-            expect(openedUrls()).toEqual([`${URL_NODE_EVENT}?cache=true&filter=ObjectDeleted&filter=ObjectStatusUpdated`]);
+            expect(openedUrls()).toEqual([`${URL_NODE_EVENT}?cache=true&replay_done=true&filter=ObjectDeleted&filter=ObjectStatusUpdated`]);
 
             const releasePanel = eventSourceManager.retainEventReception('tok', ['InstanceConfigUpdated'], 'ns1/svc/web');
             await settle();
@@ -1645,7 +1759,7 @@ describe('eventSourceManager', () => {
             releasePanel();
             await settle();
             expect(openedUrls()).toHaveLength(3);
-            expect(openedUrls()[2]).toBe(`${URL_NODE_EVENT}?cache=true&filter=ObjectDeleted&filter=ObjectStatusUpdated`);
+            expect(openedUrls()[2]).toBe(`${URL_NODE_EVENT}?cache=true&replay_done=true&filter=ObjectDeleted&filter=ObjectStatusUpdated`);
 
             releaseList();
             await settle();

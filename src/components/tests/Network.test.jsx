@@ -2,17 +2,16 @@ import React from 'react';
 import {render, screen, waitFor, fireEvent, within} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {MemoryRouter} from 'react-router-dom';
-import axios from 'axios';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
 import Network from '../Network';
 import i18n from '../../i18n';
 import {URL_NETWORK} from '../../config/apiPath.js';
 
-// Mock axios
-vi.mock('axios', () => ({
-    default: {
-        get: vi.fn(),
-    },
+// The daemon read through the shared client: answered as the tests give it (mockGet,
+// {data} or a rejection), an answer fetch would give.
+const {mockGet} = vi.hoisted(() => ({mockGet: vi.fn()}));
+vi.mock('../../services/auth-fetch.js', () => ({
+    authFetch: (url) => mockGet(url).then((res) => ({ok: true, status: 200, json: async () => res.data})),
 }));
 
 // The panel of a network, on its own tested elsewhere: here, which network it is given.
@@ -74,7 +73,7 @@ describe('Network Component', () => {
     });
 
     test('a network deleted: its panel closed, the list read until it no longer has it', async () => {
-        axios.get
+        mockGet
             .mockResolvedValueOnce({data: {items: mockNetworks}})
             .mockResolvedValueOnce({data: {items: mockNetworks}})
             .mockResolvedValue({data: {items: mockNetworks.filter((n) => n.name !== 'mid')}});
@@ -83,11 +82,11 @@ describe('Network Component', () => {
         fireEvent.click(within(screen.getByTestId('network-panel')).getByRole('button', {name: 'deleted'}));
         expect(screen.queryByTestId('network-panel')).toBeNull();
         await waitFor(() => expect(screen.queryByText('mid')).toBeNull(), {timeout: 3000});
-        expect(axios.get).toHaveBeenCalledTimes(3);
+        expect(mockGet).toHaveBeenCalledTimes(3);
     });
 
     test('root adds a network from a wizard: the list read until it has it, its panel then opened', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
         const {unmount} = render(<Network/>, {wrapper: MemoryRouter});
         // Not root: no button.
         await waitFor(() => expect(screen.getByText('lo')).toBeInTheDocument());
@@ -95,7 +94,7 @@ describe('Network Component', () => {
         unmount();
 
         mockGrants.value = {root: null};
-        axios.get
+        mockGet
             .mockResolvedValueOnce({data: {items: mockNetworks}})
             // Written, not applied yet: read again until it is.
             .mockResolvedValueOnce({data: {items: mockNetworks}})
@@ -106,7 +105,7 @@ describe('Network Component', () => {
         expect(screen.queryByRole('dialog', {name: 'New network'})).toBeNull();
         await waitFor(() => expect(screen.getByTestId('network-panel')).toHaveTextContent('backend'), {timeout: 3000});
         expect(screen.getByRole('row', {name: /backend/})).toHaveTextContent('10.40.0.0/16');
-        expect(axios.get).toHaveBeenCalledTimes(4);
+        expect(mockGet).toHaveBeenCalledTimes(4);
     });
 
     test('renders table headers correctly', () => {
@@ -123,7 +122,7 @@ describe('Network Component', () => {
     });
 
     test('speaks French to a French browser', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: []}});
+        mockGet.mockResolvedValueOnce({data: {items: []}});
         await i18n.changeLanguage('fr');
         try {
             render(<Network/>, {wrapper: MemoryRouter});
@@ -135,7 +134,7 @@ describe('Network Component', () => {
     });
 
     test('displays network data correctly when API call succeeds', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -174,15 +173,13 @@ describe('Network Component', () => {
             expect(usageBar(defaultRow)).toBeInTheDocument();
         });
 
-        expect(axios.get).toHaveBeenCalledWith(URL_NETWORK, {
-            headers: {Authorization: 'Bearer mock-token'},
-        });
+        expect(mockGet).toHaveBeenCalledWith(URL_NETWORK);
     });
 
     test('handles API error gracefully', async () => {
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
         });
-        axios.get.mockRejectedValueOnce(new Error('API Error'));
+        mockGet.mockRejectedValueOnce(new Error('API Error'));
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -209,7 +206,7 @@ describe('Network Component', () => {
         const networksWithZeroSize = [
             {name: 'test', type: 'bridge', network: '10.0.0.0/24', size: 0, used: 10, free: 0},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: networksWithZeroSize}});
+        mockGet.mockResolvedValueOnce({data: {items: networksWithZeroSize}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -227,15 +224,13 @@ describe('Network Component', () => {
         });
     });
 
-    test('calls API with correct authorization token', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: []}});
+    test('reads the list from the daemon, the token of the session added by the shared client', async () => {
+        mockGet.mockResolvedValueOnce({data: {items: []}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
         await waitFor(() => {
-            expect(axios.get).toHaveBeenCalledWith(URL_NETWORK, {
-                headers: {Authorization: 'Bearer mock-token'},
-            });
+            expect(mockGet).toHaveBeenCalledWith(URL_NETWORK);
         });
     });
 
@@ -244,7 +239,7 @@ describe('Network Component', () => {
             {name: 'zebra', type: 'bridge', network: '10.0.0.0/24', size: 100, used: 50, free: 50},
             {name: 'apple', type: 'loopback', network: '127.0.0.0/8', size: 100, used: 50, free: 50},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: unsortedNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: unsortedNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -270,7 +265,7 @@ describe('Network Component', () => {
             {name: 'zebra', type: 'bridge', network: '10.0.0.0/24', size: 100, used: 50, free: 50},
             {name: 'apple', type: 'loopback', network: '127.0.0.0/8', size: 100, used: 50, free: 50},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: unsortedNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: unsortedNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -294,7 +289,7 @@ describe('Network Component', () => {
             {name: 'zebra', type: 'loopback', network: '10.0.0.0/24', size: 100, used: 50, free: 50},
             {name: 'apple', type: 'bridge', network: '127.0.0.0/8', size: 100, used: 50, free: 50},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: unsortedNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: unsortedNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -327,7 +322,7 @@ describe('Network Component', () => {
             {name: 'zebra', type: 'loopback', network: '10.0.0.0/24', size: 100, used: 50, free: 50},
             {name: 'apple', type: 'bridge', network: '127.0.0.0/8', size: 100, used: 50, free: 50},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: unsortedNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: unsortedNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -352,7 +347,7 @@ describe('Network Component', () => {
             {name: 'zebra', type: 'bridge', network: '192.168.1.0/24', size: 100, used: 50, free: 50},
             {name: 'apple', type: 'loopback', network: '127.0.0.0/8', size: 100, used: 50, free: 50},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: unsortedNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: unsortedNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -385,7 +380,7 @@ describe('Network Component', () => {
             {name: 'zebra', type: 'bridge', network: '192.168.1.0/24', size: 100, used: 50, free: 50},
             {name: 'apple', type: 'loopback', network: '127.0.0.0/8', size: 100, used: 50, free: 50},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: unsortedNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: unsortedNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -410,7 +405,7 @@ describe('Network Component', () => {
             {name: 'zebra', type: 'bridge', network: '10.0.0.0/24', size: 100, used: 90, free: 10}, // 90%
             {name: 'apple', type: 'loopback', network: '127.0.0.0/8', size: 100, used: 50, free: 50}, // 50%
         ];
-        axios.get.mockResolvedValueOnce({data: {items: unsortedNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: unsortedNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -443,7 +438,7 @@ describe('Network Component', () => {
             {name: 'zebra', type: 'bridge', network: '10.0.0.0/24', size: 100, used: 90, free: 10}, // 90%
             {name: 'apple', type: 'loopback', network: '127.0.0.0/8', size: 100, used: 50, free: 50}, // 50%
         ];
-        axios.get.mockResolvedValueOnce({data: {items: unsortedNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: unsortedNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -464,7 +459,7 @@ describe('Network Component', () => {
     });
 
     test('sets progress bar color to success when usage <= 50%', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -483,7 +478,7 @@ describe('Network Component', () => {
     });
 
     test('sets progress bar color to warning when usage > 50% and <= 80%', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -500,7 +495,7 @@ describe('Network Component', () => {
     });
 
     test('sets progress bar color to error when usage > 80%', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -520,7 +515,7 @@ describe('Network Component', () => {
         const networksWithOverUsage = [
             {name: 'over', type: 'bridge', network: '10.0.0.0/24', size: 100, used: 120, free: -20},
         ];
-        axios.get.mockResolvedValueOnce({data: {items: networksWithOverUsage}});
+        mockGet.mockResolvedValueOnce({data: {items: networksWithOverUsage}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -537,7 +532,7 @@ describe('Network Component', () => {
     });
 
     test('opens the network panel over the list on row click', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -556,7 +551,7 @@ describe('Network Component', () => {
     });
 
     test('opens the network panel with the keyboard', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 
@@ -571,7 +566,7 @@ describe('Network Component', () => {
     });
 
     test('the panel of the network in the URL is open, and closes', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
 
         render(
             <MemoryRouter initialEntries={['/network?sel=lo']}>
@@ -585,7 +580,7 @@ describe('Network Component', () => {
     });
 
     test('toggles the sort direction and marks the sorted column', async () => {
-        axios.get.mockResolvedValueOnce({data: {items: mockNetworks}});
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
 
         render(<Network/>, {wrapper: MemoryRouter});
 

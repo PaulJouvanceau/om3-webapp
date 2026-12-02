@@ -23,7 +23,7 @@ import {FollowOverlay} from "../ui/components/FollowOverlay";
 import {StatusMark} from "../ui/components/StatusMark";
 import {CloseIcon, DownloadIcon, PlayIcon, SearchIcon, StopIcon, TrashIcon} from "../ui/icons";
 import {cn} from "../ui/cn";
-import {authHeaders} from "./NodePanel";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** The records kept: the oldest go past them, as a terminal scrolls them away. */
 const MAX_RECORDS = 5000;
@@ -202,7 +202,7 @@ export function DaemonAudit({node}) {
         const needle = search.trim().toLowerCase();
         return needle === "" ? records : records.filter((r) => `${r.level} ${r.message}`.toLowerCase().includes(needle));
     }, [records, search]);
-    const {following, follow, newCount, countNew, handleScroll, toEnd, scrollAge} = useFollowScroll({
+    const {following, follow, newCount, countNew, handleScroll, handleTouchStart, toEnd, scrollAge} = useFollowScroll({
         containerRef,
         items: shown,
         lineSelector: ".audit-line",
@@ -223,9 +223,9 @@ export function DaemonAudit({node}) {
         follow(true);
         let nextId = 0;
         try {
-            const response = await fetch(auditUrl(URL_NODE, node, {level, subsystems, preempt}), {
+            const response = await authFetch(auditUrl(URL_NODE, node, {level, subsystems, preempt}), {
                 method: "POST",
-                headers: {...authHeaders(), Accept: "text/event-stream"},
+                headers: {Accept: "text/event-stream"},
                 signal: controller.signal,
             });
             if (!current()) return;
@@ -371,6 +371,7 @@ export function DaemonAudit({node}) {
                 <div
                     ref={containerRef}
                     onScroll={handleScroll}
+                    onTouchStart={handleTouchStart}
                     role="log"
                     aria-live="off"
                     aria-label={t("nodeDaemon.audit.lines")}

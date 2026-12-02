@@ -29,6 +29,7 @@ const PAGE_NAMES = {
     auth: "auth.login.title",
     "auth-choice": "auth.choice.title",
     cluster: "nav.sections.cluster",
+    create: "createObject.title",
     glossary: "nav.routes.glossary",
     heartbeats: "nav.routes.heartbeats",
     kinds: "nav.routes.kinds",

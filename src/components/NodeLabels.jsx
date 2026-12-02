@@ -5,12 +5,11 @@ import {Button, IconButton} from "../ui/components/Button";
 import {CloseIcon, PencilIcon, PlusIcon, ResetIcon} from "../ui/icons";
 import {URL_CLUSTER, URL_NODE} from "../config/apiPath.js";
 import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {trackRefused, trackWrite} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
 import {setOp} from "../app/keyop";
 import {anyOf, useClusterConfigChanges, useNodeConfigChanges} from "../hooks/useLiveChanges";
-
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") ?? ""}`});
 
 /** A label key: letters, digits, dot, dash, underscore; no space, no equal sign. */
 const KEY = /^[A-Za-z0-9_.-]+$/;
@@ -45,7 +44,7 @@ export function useNodeLabels(node) {
         asked.current += 1;
         const mine = asked.current;
         const read = async (url) => {
-            const response = await fetch(url, {headers: authHeaders()});
+            const response = await authFetch(url);
             if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
             return labelsOf((await response.json()).items);
         };
@@ -156,7 +155,7 @@ export function NodeLabels({node, mayEdit}) {
         setApplying(true);
         setError(null);
         try {
-            const response = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`, {method: "PATCH", headers: authHeaders()});
+            const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`, {method: "PATCH"});
             const ok = await trackWrite(response, write, async (r) => {
                 const detail = await getResponseErrorMessage(r);
                 setError(detail || `HTTP ${r.status}`);

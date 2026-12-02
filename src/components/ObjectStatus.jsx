@@ -111,14 +111,12 @@ const ObjectStatus = ({path, onOrchestrationLogs, linkNode, linkResource, openCe
     // the one shown before, is dropped, its state as its failure.
     const load = useCallback(async () => {
         const read = ++lastRead.current;
-        const token = localStorage.getItem("authToken");
-        const headers = {Authorization: `Bearer ${token}`};
         const {namespace, kind, name} = parseObjectPath(path);
         const url = `${URL_OBJECT}/${encodeURIComponent(namespace)}/${encodeURIComponent(kind)}/${encodeURIComponent(name)}`;
         try {
             // The object alone, at each of its events: the frozen nodes come from
             // the stream of the menu, the agent versions read once (see below).
-            const object = await apiFetch(url, {headers, cache: "no-cache"});
+            const object = await apiFetch(url, {cache: "no-cache"});
             if (read !== lastRead.current) return;
             setDigest({path, object: object?.data ?? {}});
             setError(null);

@@ -126,8 +126,7 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
     }, []);
 
     const execute = useCallback(async (action, options) => {
-        const token = localStorage.getItem("authToken");
-        if (!token) {
+        if (!localStorage.getItem("authToken")) {
             notify(t("objects.feedback.authTokenNotFound"), "error");
             return;
         }
@@ -166,7 +165,7 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
                 // Paced, refused for asking too often asked again: an action on hundreds of objects loses none.
                 const response = await pacedFetch(url, {
                     method: "POST",
-                    headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"},
+                    headers: {"Content-Type": "application/json"},
                     ...(body === undefined ? {} : {body}),
                 });
                 if (!response.ok) {

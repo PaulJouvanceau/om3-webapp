@@ -26,10 +26,10 @@ import {Button} from "../ui/components/Button";
 import {Dialog} from "../ui/components/Dialog";
 import {Checkbox, Field, Input, Select} from "../ui/components/Field";
 import {Spinner} from "../ui/components/Spinner";
+import {authFetch} from "../services/auth-fetch.js";
 
 const KEYWORDS_URL = `${URL_CLUSTER}/config/keywords`;
 
-const headers = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 const STEPS = ["type", "settings", "review"];
 
@@ -77,7 +77,7 @@ export function SectionWizard({section, rules, prefix, items, nodes, edit, valid
 
     useEffect(() => {
         let live = true;
-        fetch(KEYWORDS_URL, {headers: headers()})
+        authFetch(KEYWORDS_URL)
             .then(async (response) => {
                 if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
                 return response.json();
@@ -130,7 +130,7 @@ export function SectionWizard({section, rules, prefix, items, nodes, edit, valid
         setSaving(true);
         setError(null);
         try {
-            const patch = (query) => fetch(`${URL_CLUSTER}/config?${query}`, {method: "PATCH", headers: headers()});
+            const patch = (query) => authFetch(`${URL_CLUSTER}/config?${query}`, {method: "PATCH"});
             // One write: another type, the section of the former deleted in it, its keys meaning
             // nothing to the new one. The daemon deletes, unsets then sets, all or nothing: a
             // refused key leaves the section as it was, not gone.

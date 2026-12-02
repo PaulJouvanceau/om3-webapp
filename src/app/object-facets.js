@@ -17,7 +17,8 @@ export const VALIDATION_KEY = "config_validation";
  * the status, its parameter in the address, its values in the order shown (any
  * other value an object has after them, by name), those `offered` even none has
  * them, and its `group`, the filter it is a section of: State, what the object is
- * in; Config, what its configuration says, and its validation.
+ * in, the alerts of the validation of its configuration among them, a status log
+ * of its own; Config, what its configuration says.
  */
 export const STATE_FIELDS = [
     {key: "avail", param: "avail", group: "state", order: ["up", "down", "warn", "stdby up", "stdby down", "n/a", "undef"]},
@@ -25,10 +26,10 @@ export const STATE_FIELDS = [
     {key: "provisioned", param: "provisioned", group: "state", order: ["mixed", "true", "false", "n/a", "undef"]},
     {key: "frozen", param: "frozen", group: "state", order: ["mixed", "frozen", "unfrozen", "n/a"]},
     {key: "placement_state", param: "placement", group: "state", order: ["optimal", "non-optimal", "n/a", "undef"]},
+    {key: VALIDATION_KEY, param: "validation", group: "state", order: ["warning", "error", "valid"], offered: ["warning"]},
     {key: "topology", param: "topology", group: "config", order: ["failover", "flex"]},
     {key: "orchestrate", param: "orchestrate", group: "config", order: ["ha", "start", "no"]},
     {key: "placement_policy", param: "policy", group: "config", order: ["nodes order", "last start", "load avg", "shift", "spread", "score", "none"]},
-    {key: VALIDATION_KEY, param: "validation", group: "config", order: ["warning", "error", "valid"], offered: ["warning"]},
 ];
 
 /** The fields of a filter, by its group. */
@@ -97,8 +98,9 @@ export function stateKept(status, selected, reversed = []) {
  * State filter among the objects the name, up instances, other fields, namespace and
  * kind filters keep; those of the namespaces among the objects the others keep; those
  * of the kinds likewise. `useState` and `useKind` false, those filters keep every
- * object, as on the tabs that have them not. `states`, the values chosen of each field
- * by its key; `reversed`, the keys of the fields reversed (stateKept); `upInstances`, a
+ * object, as on the tabs that have them not. A namespace's configuration not counted,
+ * the table giving it no row of its own, but by the kind nscfg (configsCounted).
+ * `states`, the values chosen of each field by its key; `reversed`, the keys of the fields reversed (stateKept); `upInstances`, a
  * comparison of the instances up (parseCount).
  */
 export function objectFacets(names, filters, {objects, namespaceOf, kindOf, useState = true, useKind = true}) {
@@ -112,7 +114,7 @@ export function objectFacets(names, filters, {objects, namespaceOf, kindOf, useS
             return value === undefined ? [] : [value];
         },
     }]));
-    return facetCounts(names, {
+    const spec = {
         match: (name) => (searchLower === "" || name.toLowerCase().includes(searchLower))
             && (!useState || countKept(objects[name]?.up_instances_count, upInstances)),
         facets: {
@@ -120,8 +122,49 @@ export function objectFacets(names, filters, {objects, namespaceOf, kindOf, useS
             namespace: {selected: namespaces, valuesOf: (name) => [namespaceOf(name)]},
             kind: {selected: useKind ? kinds : [], valuesOf: (name) => [kindOf(name)]},
         },
-    });
+    };
+    // Counted as the table shows them, a row an object: the configuration of a namespace
+    // has none, the line of its namespace standing for it, alone in it or not. Not
+    // counted, but by the kind nscfg, a choice of it listing that many lines; once
+    // chosen, counted where the table lists them, a namespace's line for each kept
+    // alone in its namespace (configsCounted).
+    const others = [];
+    const configs = [];
+    for (const name of names) (kindOf(name) === "nscfg" ? configs : others).push(name);
+    if (!configsCounted(kinds, useKind)) {
+        const counts = facetCounts(others, spec);
+        const configKind = facetCounts(configs, spec).kind.nscfg;
+        if (configKind) counts.kind.nscfg = configKind;
+        return counts;
+    }
+    const byNamespace = new Map();
+    for (const name of names) {
+        const ns = namespaceOf(name);
+        if (!byNamespace.has(ns)) byNamespace.set(ns, {others: [], configs: []});
+        byNamespace.get(ns)[kindOf(name) === "nscfg" ? "configs" : "others"].push(name);
+    }
+    const counts = Object.fromEntries(Object.keys(spec.facets).map((facet) => [facet, {}]));
+    for (const {others: of, configs: alone} of byNamespace.values()) {
+        const kept = facetCounts(of, spec);
+        const lone = alone.length > 0 ? facetCounts(alone, spec) : null;
+        for (const facet of Object.keys(counts)) {
+            const values = new Set([...Object.keys(kept[facet]), ...Object.keys(lone?.[facet] ?? {})]);
+            for (const value of values) {
+                const n = kept[facet][value] || lone?.[facet][value] || 0;
+                if (n > 0) counts[facet][value] = (counts[facet][value] ?? 0) + n;
+            }
+        }
+    }
+    return counts;
 }
+
+/**
+ * Whether the configurations of the namespaces are counted, in the facets and in the
+ * count of the objects: only once the kind nscfg is chosen, the lines of their
+ * namespaces then what the table lists of them. Else none, a row an object, and the
+ * configuration of a namespace none of its own.
+ */
+export const configsCounted = (kinds = [], useKind = true) => useKind && kinds.includes("nscfg");
 
 /**
  * The State filter of an address: the values chosen of each field, by its key, from

@@ -1,7 +1,8 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import useEventStore from "../hooks/useEventStore.js";
-import {apiFetch, authHeaders, getResponseErrorMessage, problemOf} from "../services/api.jsx";
+import {apiFetch, getResponseErrorMessage, problemOf} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {trackRefused, trackResponse} from "../app/action-tracker";
 import {actionSubject, actionUrl, refusalReason} from "./objectActions";
 import {InstanceLink, ResourceLink} from "./RecordLinks";
@@ -79,7 +80,7 @@ export function ObjectSnapshots({path}) {
         const key = `${path} ${node} ${reads}`;
         const again = shown.current === key;
         if (!again) setState((s) => ({...s, loading: true, error: ""}));
-        apiFetch(instanceUrl(path, node, "sync/snapshots"), {headers: authHeaders(), cache: "no-cache"})
+        apiFetch(instanceUrl(path, node, "sync/snapshots"), {cache: "no-cache"})
             .then((body) => {
                 if (!live) return;
                 shown.current = key;
@@ -228,10 +229,7 @@ function RestoreDialog({path, snapshot, nodes, onClose}) {
         }
         const subject = actionSubject({path, node});
         try {
-            const response = await fetch(`${actionUrl({path, action: "restore", node})}?${query}`, {
-                method: "POST",
-                headers: authHeaders(),
-            });
+            const response = await authFetch(`${actionUrl({path, action: "restore", node})}?${query}`, {method: "POST"});
             if (!response.ok) {
                 const reason = refusalReason({status: response.status, detail: await getResponseErrorMessage(response)});
                 trackRefused({action: "restore", subject, reason});

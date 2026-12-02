@@ -4,6 +4,7 @@ import {URL_CLUSTER_STATUS_NODES} from "../config/apiPath.js";
 import useEventStore from "../hooks/useEventStore.js";
 import {retainEventReception} from "../eventSourceManager";
 import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {UNTIL_TIMEOUT_MS, trackDone, trackPoll, trackRefused, trackUntil} from "../app/action-tracker";
 import {streamOf, streamReached} from "../app/heartbeat-progress";
 import {refusalReason} from "./objectActions";
@@ -29,7 +30,6 @@ import {
     FilterField,
     Loaded,
     Section,
-    authHeaders,
     isSet,
     itemsOf,
     matches,
@@ -60,7 +60,7 @@ const LISTENER = "api.inet";
 
 /** What a read answers, as JSON; throws on a refusal, for the read to be tried again. */
 const readJson = async (url) => {
-    const response = await fetch(url, {headers: authHeaders()});
+    const response = await authFetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
 };
@@ -155,9 +155,9 @@ export function NodeDaemon({node}) {
         // A listener restarted keeps its creation time: its update time tells it.
         const listenerBefore = daemon?.listener;
         try {
-            const response = await fetch(nodeUrl(node, path), {
+            const response = await authFetch(nodeUrl(node, path), {
                 method,
-                headers: {...authHeaders(), ...(body ? {"Content-Type": "application/json"} : {})},
+                headers: body ? {"Content-Type": "application/json"} : {},
                 body: body ? JSON.stringify(body) : undefined,
             });
             if (!response.ok) {
@@ -177,7 +177,7 @@ export function NodeDaemon({node}) {
             } else if (follow.kind === "exec") {
                 // Signaled, it is done once it runs no more; dropped by the daemon (410), long ended.
                 trackPoll(info, async () => {
-                    const response = await fetch(nodeUrl(node, `daemon/exec/id/${encodeURIComponent(follow.execId)}`), {headers: authHeaders()});
+                    const response = await authFetch(nodeUrl(node, `daemon/exec/id/${encodeURIComponent(follow.execId)}`));
                     if (response.status === 410) return true;
                     return response.ok && (await response.json())?.state !== "running";
                 }, {lost});
@@ -330,7 +330,7 @@ export function NodeDaemon({node}) {
             key: "dns",
             label: t("nodeDaemon.views.dns"),
             mark: dns.data ? <CategoryCount count={dnsRecords.length}/> : null,
-            description: t("nodeDaemon.summary.dns", {count: dnsRecords.length, names: dnsNames}),
+            description: t("nodeDaemon.summary.dns", {count: dnsRecords.length, names: t("nodeDaemon.summary.dnsNames", {count: dnsNames})}),
             tone: dns.error ? "error" : "muted",
         },
         {

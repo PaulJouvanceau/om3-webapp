@@ -22,14 +22,14 @@ import {Dialog} from "../ui/components/Dialog";
 import {Checkbox, Field, Input} from "../ui/components/Field";
 import {Spinner} from "../ui/components/Spinner";
 import {ConfigText, findKeyword} from "./ConfigText";
+import {authFetch} from "../services/auth-fetch.js";
 
 const KEYWORDS_URL = `${URL_CLUSTER}/config/keywords`;
 
-const headers = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 /** The cluster configuration file, its secrets told or not; an error said by the daemon thrown. */
 async function readClusterConfig(redactSecrets) {
-    const response = await fetch(`${URL_CLUSTER}/config/file?redact-secrets=${redactSecrets}`, {headers: headers()});
+    const response = await authFetch(`${URL_CLUSTER}/config/file?redact-secrets=${redactSecrets}`);
     if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
     return response.text();
 }
@@ -52,7 +52,7 @@ export function HeartbeatConfigDialog({name, onClose, onEdit, onDeleted, deletab
         setDeleting(true);
         setDeleteError(null);
         try {
-            const response = await fetch(`${URL_CLUSTER}/config?${opsQuery({delete: [name]})}`, {method: "PATCH", headers: headers()});
+            const response = await authFetch(`${URL_CLUSTER}/config?${opsQuery({delete: [name]})}`, {method: "PATCH"});
             if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
             onDeleted(name);
         } catch (err) {
@@ -137,7 +137,7 @@ export function HeartbeatWizard({name, nodes, onClose, onSaved}) {
     useEffect(() => {
         let live = true;
         readClusterConfig(false).then((text) => live && setFile(text), (err) => live && setError(err.message));
-        fetch(KEYWORDS_URL, {headers: headers()})
+        authFetch(KEYWORDS_URL)
             .then((response) => (response.ok ? response.json() : {items: []}))
             .then((data) => live && setKeywords(data.items ?? []), () => {});
         return () => {
@@ -163,7 +163,7 @@ export function HeartbeatWizard({name, nodes, onClose, onSaved}) {
         setError(null);
         try {
             const patch = async (query) => {
-                const response = await fetch(`${URL_CLUSTER}/config?${query}`, {method: "PATCH", headers: headers()});
+                const response = await authFetch(`${URL_CLUSTER}/config?${query}`, {method: "PATCH"});
                 if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
             };
             // One write: another driver, the section of the former deleted in it, its keys meaning

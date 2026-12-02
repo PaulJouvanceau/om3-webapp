@@ -1,10 +1,10 @@
 import {useEffect, useState} from "react";
 import {URL_NODE} from "../config/apiPath.js";
-import {authHeaders} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** The names of the capabilities a node answers, as `om node capabilities list`. */
 async function readCapabilities(node) {
-    const response = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/capabilities`, {headers: authHeaders(), cache: "no-cache"});
+    const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/capabilities`, {cache: "no-cache"});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const body = await response.json();
     return (body?.items ?? []).map((item) => item?.data?.name).filter(Boolean);

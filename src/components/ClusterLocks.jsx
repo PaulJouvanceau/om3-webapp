@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {URL_CLUSTER} from "../config/apiPath.js";
-import {apiFetch, authHeaders, problemOf} from "../services/api.jsx";
+import {apiFetch, problemOf} from "../services/api.jsx";
 import {trackDone, trackPoll, trackRefused} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
 import {pageSeen, usePagePoll} from "../hooks/usePagePoll";
@@ -82,7 +82,7 @@ export function ClusterLocks() {
 
     usePagePoll(async (live) => {
         try {
-            const body = await apiFetch(URL_LOCKS, {headers: authHeaders(), cache: "no-cache"});
+            const body = await apiFetch(URL_LOCKS, {cache: "no-cache"});
             if (!live()) return;
             const readAt = Date.now();
             setLocks((body?.items ?? []).map((lock) => {
@@ -135,7 +135,7 @@ export function ClusterLocks() {
         const info = {action: "release", label: t("clusterLocks.release"), subject: t("clusterLocks.subject", {name: lock.name})};
         try {
             const query = new URLSearchParams({name: lock.name, id: lock.id});
-            await apiFetch(`${URL_LOCKS}?${query}`, {method: "DELETE", headers: authHeaders(), timeout: RELEASE_TIMEOUT_MS});
+            await apiFetch(`${URL_LOCKS}?${query}`, {method: "DELETE", timeout: RELEASE_TIMEOUT_MS});
             trackDone(info);
         } catch (err) {
             if (err.status) {
@@ -143,7 +143,7 @@ export function ClusterLocks() {
             } else {
                 // No answer, the request timed out or cut: released or not, the locks tell it.
                 trackPoll(info, async () => {
-                    const body = await apiFetch(URL_LOCKS, {headers: authHeaders(), cache: "no-cache"});
+                    const body = await apiFetch(URL_LOCKS, {cache: "no-cache"});
                     return !(body?.items ?? []).some((l) => l.name === lock.name && l.id === lock.id);
                 }, {lost: t("clusterLocks.unanswered", {message: err.message})});
             }
@@ -299,7 +299,7 @@ function AcquireDialog({open, onClose, onAcquired}) {
         try {
             await apiFetch(URL_LOCKS, {
                 method: "POST",
-                headers: {...authHeaders(), "Content-Type": "application/json"},
+                headers: {"Content-Type": "application/json"},
                 body: JSON.stringify(body),
                 // The daemon answers once granted, or once the wait asked is over.
                 timeout: waitMs + ACQUIRE_SLACK_MS,

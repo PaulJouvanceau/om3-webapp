@@ -1,6 +1,7 @@
-import React, {useEffect, useId, useRef, useState} from "react";
+import React, {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {Button} from "../ui/components/Button";
+import {FADE, fadeMask} from "../ui/components/CategoryTabs";
 import {Checkbox, Input} from "../ui/components/Field";
 import {useMediaQuery} from "../ui/lib/media";
 import {ChevronDownIcon, FilterIcon, SearchIcon} from "../ui/icons";
@@ -184,15 +185,133 @@ export function FilterRail({label, head, search, onSearch, searchLabel, facets, 
 }
 
 /**
+ * Whether more of a box lies above or below what it shows, as it scrolls, resizes or
+ * its content changes: on a phone, with no scrollbar shown, a box cut at a rule
+ * between its sections is taken for all of it.
+ */
+function useMoreAround(ref) {
+    const [more, setMore] = useState({start: false, end: false});
+    const measure = useCallback(() => {
+        const box = ref.current;
+        if (!box) return;
+        const start = box.scrollTop > 1;
+        const end = box.scrollTop + box.clientHeight < box.scrollHeight - 1;
+        setMore((was) => (was.start === start && was.end === end ? was : {start, end}));
+    }, [ref]);
+    // Its content changed, a value chosen, the counts read: measured again (bails out unchanged).
+    useLayoutEffect(measure);
+    useEffect(() => {
+        const box = ref.current;
+        if (!box || typeof ResizeObserver !== "function") return undefined;
+        const observer = new ResizeObserver(measure);
+        observer.observe(box);
+        return () => observer.disconnect();
+    }, [ref, measure]);
+    return [more, measure];
+}
+
+/** A popover no shorter than this, the room under it however little: a few values seen. */
+const ROOM_MIN = 160;
+/** Kept between the bottom of a popover and that of the screen, its shadow seen. */
+const ROOM_MARGIN = 12;
+/** Kept between the side of a popover and that of the screen: the gutter of the page. */
+const EDGE_MARGIN = 16;
+
+/**
+ * An arrow over the edge of a popover more of it lies past: said at a glance, a tap
+ * scrolling to it. For the pointer: the keyboard moves from value to value.
+ */
+function MoreArrow({side, onClick}) {
+    return (
+        <button
+            type="button"
+            aria-hidden="true"
+            tabIndex={-1}
+            data-more-arrow={side}
+            onClick={onClick}
+            className={`absolute left-1/2 z-10 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-ink shadow ${side === "start" ? "top-1" : "bottom-1"}`}
+        >
+            <ChevronDownIcon className={`h-3.5 w-3.5 ${side === "start" ? "rotate-180" : ""}`}/>
+        </button>
+    );
+}
+
+/**
  * A facet of the toolbar: a popover of checkboxes, as oc3 does for its column picker.
  * The summary tells the facet and what it keeps; open, each value its mark and, given
  * `counts`, how many items it keeps, as in the rail; a clear when values are chosen.
- * A click outside or Escape closes it.
+ * A click outside or Escape closes it. Taller than it can be, it scrolls, faded out
+ * at an edge more values lie past, an arrow there scrolling to them.
  */
 export function FilterPopover(facet) {
     const {label, selected, onClear} = facet;
     const {t} = useTranslation();
     const ref = useRef(null);
+    const scroller = useRef(null);
+    const [more, measure] = useMoreAround(scroller);
+    /*
+     * The room under it on the screen, in pixels, once opened: its height kept to it.
+     * On a phone 70vh does not: Safari counts the vh with its bars hidden, the bottom of
+     * a popover started half way down, its fade and its arrow, behind its toolbar or
+     * off the screen. The screen as seen (visualViewport), read again as its bars come
+     * and go; the page scrolled, the popover moved with it.
+     */
+    const [room, setRoom] = useState(null);
+    /*
+     * Opened under its button, its left edge there: a button toward the right of a phone,
+     * the popover went past the screen. Moved left as much as it takes to end at the
+     * gutter of the page, no wider than the screen less its gutters: `side`, its left and
+     * its width at most, in pixels, against its button. The page as laid out
+     * (clientWidth), the popover laid out in it, not as zoomed.
+     */
+    const frame = useRef(null);
+    const [side, setSide] = useState(null);
+    const fit = useCallback(() => {
+        const box = scroller.current;
+        const details = ref.current;
+        if (!box || !details?.open) return;
+        const seen = window.visualViewport?.height ?? window.innerHeight;
+        const next = Math.max(ROOM_MIN, Math.floor(seen - box.getBoundingClientRect().top - ROOM_MARGIN));
+        setRoom((was) => (was === next ? was : next));
+        const screenWidth = document.documentElement.clientWidth || window.innerWidth;
+        const widest = screenWidth - 2 * EDGE_MARGIN;
+        const from = details.getBoundingClientRect().left;
+        const width = Math.min(frame.current?.offsetWidth ?? 0, widest);
+        const left = Math.max(EDGE_MARGIN - from, Math.min(0, screenWidth - EDGE_MARGIN - from - width));
+        setSide((was) => (was?.left === left && was?.width === widest ? was : {left, width: widest}));
+    }, []);
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        window.addEventListener("resize", fit);
+        window.addEventListener("scroll", fit, {passive: true});
+        viewport?.addEventListener("resize", fit);
+        return () => {
+            window.removeEventListener("resize", fit);
+            window.removeEventListener("scroll", fit);
+            viewport?.removeEventListener("resize", fit);
+        };
+    }, [fit]);
+    // Its values changed, its width with them: kept on the screen.
+    useEffect(() => {
+        const box = frame.current;
+        if (!box || typeof ResizeObserver !== "function") return undefined;
+        const observer = new ResizeObserver(fit);
+        observer.observe(box);
+        return () => observer.disconnect();
+    }, [fit]);
+    const onToggle = () => {
+        fit();
+        measure();
+    };
+    const cap = facet.sections ? "70vh" : "18rem";
+    // Scrolled by most of its height toward an edge, a value of before still seen.
+    const page = (side) => {
+        const box = scroller.current;
+        if (!box) return;
+        const by = Math.max(box.clientHeight - 2 * FADE, FADE) * (side === "end" ? 1 : -1);
+        if (typeof box.scrollBy === "function") box.scrollBy({top: by, behavior: "smooth"});
+        else box.scrollTop += by;
+    };
 
     useEffect(() => {
         const onPointerDown = (event) => {
@@ -223,47 +342,63 @@ export function FilterPopover(facet) {
         : textsOf(facet).join(", ");
 
     return (
-        <details ref={ref} data-filter={label} className="relative" onKeyDown={onKeyDown}>
+        // Opened, measured: closed, its box has no height to measure.
+        <details ref={ref} data-filter={label} className="relative" onKeyDown={onKeyDown} onToggle={onToggle}>
             <summary
                 className={`flex h-7 cursor-pointer list-none items-center gap-1 rounded-(--radius-control) border bg-surface px-2 whitespace-nowrap text-ink-muted hover:border-line-strong [&::-webkit-details-marker]:hidden ${selected.length > 0 ? "border-accent" : "border-line"}`}>
                 {label}
                 <span className="max-w-40 truncate text-ink">{summary}</span>
                 <ChevronDownIcon className="h-3.5 w-3.5"/>
             </summary>
+            {/* The frame of the popover stays, its values scroll in it, faded out at an edge more lie past. */}
             <div
+                ref={frame}
                 role="group"
                 aria-label={label}
-                // A filter of several fields, taller: its sections in view, not scrolled one by one.
-                className={`absolute top-full left-0 z-30 mt-1 flex ${facet.sections ? "max-h-[70vh]" : "max-h-72"} min-w-44 flex-col gap-1 overflow-auto rounded-(--radius-panel) border border-line bg-surface-raised p-2 shadow-lg`}
+                style={side === null ? undefined : {left: `${String(side.left)}px`, maxWidth: `${String(side.width)}px`}}
+                className="absolute top-full left-0 z-30 mt-1 flex min-w-44 flex-col overflow-hidden rounded-(--radius-panel) border border-line bg-surface-raised shadow-lg"
             >
-                {/* The clear on a line of its own, there before a value is chosen: the values stay where they are. */}
-                {onClear && (
-                    <span className="flex h-5 shrink-0 items-center justify-end">
-                        {selected.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={onClear}
-                                aria-label={t("objects.filters.clearOf", {filter: label})}
-                                className="text-data leading-none text-ink-muted hover:text-ink"
-                            >
-                                {t("objects.filters.clear")}
-                            </button>
-                        )}
-                    </span>
-                )}
-                {facet.sections
-                    ? shownSections(facet).map((section) => (
-                        // A field of the filter: its name over its values, a group of its own.
-                        <div key={section.key} role="group" aria-label={section.label} data-filter-section={section.label}
-                             className="flex flex-col gap-1 border-t border-line pt-1 first-of-type:border-t-0 first-of-type:pt-0">
-                            <span className="flex h-5 items-center gap-2">
-                                <span aria-hidden="true" className="text-data text-ink-muted">{section.label}</span>
-                                <ReverseToggle {...section}/>
-                            </span>
-                            <PopoverValues {...section}/>
-                        </div>
-                    ))
-                    : <PopoverValues {...facet}/>}
+                {more.start && <MoreArrow side="start" onClick={() => page("start")}/>}
+                {more.end && <MoreArrow side="end" onClick={() => page("end")}/>}
+                <div
+                    ref={scroller}
+                    onScroll={measure}
+                    data-more-start={more.start ? "" : undefined}
+                    data-more-end={more.end ? "" : undefined}
+                    // A filter of several fields, taller: its sections in view, not scrolled one by one;
+                    // and no taller than the room under it on the screen.
+                    style={{maxHeight: room === null ? cap : `min(${cap}, ${String(room)}px)`, ...fadeMask(more, "to bottom")}}
+                    className="flex flex-col gap-1 overflow-auto p-2"
+                >
+                    {/* The clear on a line of its own, there before a value is chosen: the values stay where they are. */}
+                    {onClear && (
+                        <span className="flex h-5 shrink-0 items-center justify-end">
+                            {selected.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={onClear}
+                                    aria-label={t("objects.filters.clearOf", {filter: label})}
+                                    className="text-data leading-none text-ink-muted hover:text-ink"
+                                >
+                                    {t("objects.filters.clear")}
+                                </button>
+                            )}
+                        </span>
+                    )}
+                    {facet.sections
+                        ? shownSections(facet).map((section) => (
+                            // A field of the filter: its name over its values, a group of its own.
+                            <div key={section.key} role="group" aria-label={section.label} data-filter-section={section.label}
+                                 className="flex flex-col gap-1 border-t border-line pt-1 first-of-type:border-t-0 first-of-type:pt-0">
+                                <span className="flex h-5 items-center gap-2">
+                                    <span aria-hidden="true" className="text-data text-ink-muted">{section.label}</span>
+                                    <ReverseToggle {...section}/>
+                                </span>
+                                <PopoverValues {...section}/>
+                            </div>
+                        ))
+                        : <PopoverValues {...facet}/>}
+                </div>
             </div>
         </details>
     );

@@ -63,6 +63,21 @@ describe("SlideOver", () => {
     expect(screen.getByText("Body")).toBeInTheDocument();
   });
 
+  test("its full screen button toggles it, but not on a phone, where the panel is the width of the window already", () => {
+    const onExpandedChange = vi.fn();
+    render(
+      <SlideOver open title="node-1" closeLabel="Close" onClose={() => {}} onExpandedChange={onExpandedChange}
+        expandLabels={{ expand: "Full screen", collapse: "Back to the side" }}>
+        Body
+      </SlideOver>,
+    );
+    const button = screen.getByRole("button", { name: "Full screen" });
+    // Hidden in a narrow window (jsdom applies no media query: the class is what counts).
+    expect(button).toHaveClass("max-md:hidden");
+    fireEvent.click(button);
+    expect(onExpandedChange).toHaveBeenCalledWith(true);
+  });
+
   test("open, it is a non-modal dialog named by its title", () => {
     render(
       <SlideOver open title="node-1" closeLabel="Close" onClose={() => {}}>

@@ -1,5 +1,6 @@
 import {useEffect, useState} from "react";
 import {URL_AUTH_WHOAMI} from "../config/apiPath.js";
+import {authFetch} from "../services/auth-fetch.js";
 
 /**
  * The grants of the user, as /auth/whoami says them ({"root": null, "admin":
@@ -23,7 +24,7 @@ export const clearGrants = () => {
  */
 function readGrants(token) {
     if (cache.token !== token || cache.read === null) {
-        const read = fetch(URL_AUTH_WHOAMI, {headers: {Authorization: `Bearer ${token}`}, cache: "no-cache"})
+        const read = authFetch(URL_AUTH_WHOAMI, {cache: "no-cache"})
             .then((response) => {
                 if (!response.ok) throw new Error(`whoami: ${response.status}`);
                 return response.json();

@@ -5,14 +5,14 @@ import {namespacesUsage} from "../app/pg-usage";
 import {useClusterNodes, usePgUsage} from "./usePgUsage";
 import useEventStore from "./useEventStore";
 import logger from "../utils/logger.js";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** How often the pools, networks and claims are read again. */
 export const USAGE_REFRESH_MS = 60000;
 
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 async function readJson(url) {
-    const response = await fetch(url, {headers: authHeaders(), cache: "no-cache"});
+    const response = await authFetch(url, {cache: "no-cache"});
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     return response.json();
 }
@@ -25,10 +25,7 @@ async function readJson(url) {
  */
 async function readClaims(namespace, listed) {
     if (listed === false) return {claims: [], exists: false};
-    const response = await fetch(`${URL_OBJECT}/${encodeURIComponent(namespace)}/nscfg/namespace/config/file`, {
-        headers: authHeaders(),
-        cache: "no-cache",
-    });
+    const response = await authFetch(`${URL_OBJECT}/${encodeURIComponent(namespace)}/nscfg/namespace/config/file`, {cache: "no-cache"});
     if (response.status === 404) return {claims: [], exists: false};
     if (!response.ok) throw new Error(`${namespace}/nscfg/namespace: HTTP ${response.status}`);
     return {claims: parseClaims(await response.text()), exists: true};

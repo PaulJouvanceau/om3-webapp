@@ -122,18 +122,20 @@ describe("the Back and Forward buttons of a panel", () => {
     await act(async () => {
       fireEvent.click(within(panel()).getByRole("button", { name: "Back to ns1/svc/web" }));
     });
+    // The browser history steps back on its own time (popstate), outside act: the entry
+    // shown noted (PanelNavTracker, an effect) after the panel renders, Back waited for too.
     await waitFor(() => {
       expect(within(panel()).getByText("fs#1")).toBeInTheDocument();
+      expect(within(panel()).getByRole("button", { name: "Back" })).toBeDisabled();
     });
     expect(within(panel()).getByRole("tab", { name: "Resources" })).toHaveAttribute("aria-selected", "true");
-    expect(within(panel()).getByRole("button", { name: "Back" })).toBeDisabled();
 
     await act(async () => {
       fireEvent.click(within(panel()).getByRole("button", { name: "Forward to ns1/svc/web:fs#1" }));
     });
     await waitFor(() => {
       expect(within(panel()).getByText("the resource")).toBeInTheDocument();
+      expect(within(panel()).getByRole("button", { name: "Forward" })).toBeDisabled();
     });
-    expect(within(panel()).getByRole("button", { name: "Forward" })).toBeDisabled();
   });
 });

@@ -9,6 +9,7 @@ import {CaretRightIcon, DownloadIcon, PauseIcon, SearchIcon, TrashIcon} from "..
 import {useFollowScroll} from "../hooks/useFollowScroll";
 import {URL_NODE} from "../config/apiPath.js";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 
 // The last lines of the container read on opening; the lines kept, the oldest dropped.
 const TAIL_LINES = 200;
@@ -57,7 +58,7 @@ export function ContainerLogs({path, rid, nodes, upNodes = []}) {
     }, [lines, search]);
     // Read as a terminal: followed at the end; scrolled up, kept in place, the new lines counted.
     const shownKey = useMemo(() => ({}), [shown]);
-    const {following, follow, newCount, countNew, resetNew, handleScroll, toEnd, scrollAge} = useFollowScroll({
+    const {following, follow, newCount, countNew, resetNew, handleScroll, handleTouchStart, toEnd, scrollAge} = useFollowScroll({
         containerRef,
         items: shownKey,
         lineSelector: ".container-log-line",
@@ -92,8 +93,8 @@ export function ContainerLogs({path, rid, nodes, upNodes = []}) {
             const started = Date.now();
             let missing = false;
             try {
-                const response = await fetch(url(tail), {
-                    headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`, Accept: "text/event-stream"},
+                const response = await authFetch(url(tail), {
+                    headers: {Accept: "text/event-stream"},
                     signal,
                 });
                 if (!response.ok) {
@@ -243,6 +244,7 @@ export function ContainerLogs({path, rid, nodes, upNodes = []}) {
                 <div
                     ref={containerRef}
                     onScroll={handleScroll}
+                    onTouchStart={handleTouchStart}
                     role="log"
                     aria-live="off"
                     aria-label={t("containerLogs.lines")}

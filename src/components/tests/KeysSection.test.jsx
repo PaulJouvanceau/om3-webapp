@@ -742,6 +742,71 @@ describe('KeysSection', () => {
         });
     });
 
+    describe('update: the text written as it was read', () => {
+        // The key `bytes` as the daemon holds them; the body of the PUT, its bytes.
+        const keyOf = (bytes) => mockFetch({
+            keys: [{name: 'key1', node: 'n1', size: bytes.length}],
+            methods: {
+                GET: (url) => url.includes('/data/key?name=') ? Promise.resolve({
+                    ok: true, headers: new Headers(), blob: () => Promise.resolve(makeMockBlob(bytes)),
+                }) : undefined,
+                PUT: () => Promise.resolve({ok: true, json: () => Promise.resolve({})}),
+            },
+        });
+        const putBytes = async () => {
+            const [, options] = global.fetch.mock.calls.find(([, o]) => o?.method === 'PUT');
+            // Read by a FileReader: the Blob of the test environment has no arrayBuffer.
+            const buffer = await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.readAsArrayBuffer(options.body);
+            });
+            return [...new Uint8Array(buffer)];
+        };
+        // A textarea gives its lines ended by LF: the edit typed so.
+        const edit = async (dialog, value, {before = () => {}} = {}) => {
+            const content = within(dialog).getByRole('textbox', {name: 'Key content'});
+            await waitFor(() => expect(content.value).not.toBe(''));
+            fireEvent.change(content, {target: {value}});
+            // What the form says once edited, before it is saved and closed.
+            before();
+            await act(async () => {
+                await user.click(within(dialog).getByRole('button', {name: 'Update'}));
+            });
+            await waitFor(() => expect(global.fetch.mock.calls.some(([, o]) => o?.method === 'PUT')).toBe(true));
+        };
+
+        test('its byte order mark and its lines ended by CRLF kept, and said', async () => {
+            keyOf(new Uint8Array([0xef, 0xbb, 0xbf, ...encodeText('a=1\r\nb=2\r\n')]));
+            await renderAndWait('root/cfg/cfg1', 1);
+            const dialog = await openDialog('edit', 'key1');
+            expect(await within(dialog).findByText('Saved as read: its lines ended by CRLF, its byte order mark.')).toBeInTheDocument();
+            await edit(dialog, 'a=1\nb=3\n');
+            expect(await putBytes()).toEqual([0xef, 0xbb, 0xbf, ...encodeText('a=1\r\nb=3\r\n')]);
+        });
+
+        test('its lines ended both ways: edited, saved ended by LF, said so', async () => {
+            keyOf(encodeText('a=1\r\nb=2\n'));
+            await renderAndWait('root/cfg/cfg1', 1);
+            const dialog = await openDialog('edit', 'key1');
+            const content = within(dialog).getByRole('textbox', {name: 'Key content'});
+            await waitFor(() => expect(content.value).not.toBe(''));
+            expect(within(dialog).queryByText(/ended by both CRLF and LF/)).toBeNull();
+            await edit(dialog, 'a=1\nb=3\n', {
+                before: () => expect(within(dialog).getByText(/ended by both CRLF and LF: edited, it is saved with every line ended by LF/)).toBeInTheDocument(),
+            });
+            expect(await putBytes()).toEqual([...encodeText('a=1\nb=3\n')]);
+        });
+
+        test('a key of LF lines: none said, saved as typed', async () => {
+            keyOf(encodeText('a=1\n'));
+            await renderAndWait('root/cfg/cfg1', 1);
+            const dialog = await openDialog('edit', 'key1');
+            await edit(dialog, 'a=2\n', {before: () => expect(within(dialog).queryByText(/Saved as read/)).toBeNull()});
+            expect(await putBytes()).toEqual([...encodeText('a=2\n')]);
+        });
+    });
+
     test('update binary: said in place, the update waits for new content', async () => {
         mockFetch({keys: [{name: 'b', node: 'n', size: 2}], keyBlob: makeMockBlob(new Uint8Array([0x00, 0x01]))});
         await renderAndWait('root/cfg/cfg1', 1);
@@ -1256,7 +1321,7 @@ describe('KeysSection', () => {
         expect(within(dialog).getByText(/Masked again in 10 seconds/)).toBeInTheDocument();
     });
 
-    test('secret edit does not fetch content and says it waits for new content', async () => {
+    test('secret edit puts its value in the form to modify, read anew as a configuration key', async () => {
         let fetchKeyCalled = false;
         mockFetch({
             keys: [{name: 'sk', node: 'n', size: 11}],
@@ -1274,19 +1339,15 @@ describe('KeysSection', () => {
             },
         });
         await renderAndWait('root/sec/sec1', 1);
-        // Shown, its content read; edited, never.
+        // Shown, its content read; edited, read anew: the latest, the update made on it.
         const dialog = await openDialog('edit', 'sk', {onViewShown: () => {
             fetchKeyCalled = false;
         }});
 
-        // The form says it: new content, typed or from a file, to replace the hidden one.
-        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'}))
-            .toHaveAttribute('placeholder', expect.stringMatching(/content of a secret is hidden/)));
-        // No GET request to /data/key to fetch the content
-        expect(fetchKeyCalled).toBe(false);
-        // Nothing typed: no update, which would empty the secret.
-        expect(within(dialog).getByRole('button', {name: 'Update'})).toBeDisabled();
-        // No spinner
+        // Its value there, to modify: not retyped whole.
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('supersecret'));
+        expect(fetchKeyCalled).toBe(true);
+        expect(within(dialog).getByRole('button', {name: 'Update'})).toBeEnabled();
         expect(queryLoading(within(dialog))).not.toBeInTheDocument();
     });
 
@@ -1309,14 +1370,11 @@ describe('KeysSection', () => {
             },
         });
         await renderAndWait('root/sec/sec1', 1);
-        // Shown, its content read; edited, never.
+        // Shown, its content read; edited, read anew.
         const dialog = await openDialog('edit', 'sk', {onViewShown: () => {
             fetchKeyCalled = false;
         }});
-
-        // The form says it: new content, typed or from a file, to replace the hidden one.
-        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'}))
-            .toHaveAttribute('placeholder', expect.stringMatching(/content of a secret is hidden/)));
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('hello world'));
 
         await uploadFileInDialog(dialog, 'update');
         await act(async () => {
@@ -1325,7 +1383,7 @@ describe('KeysSection', () => {
 
         await waitFor(() => expect(tray()).toEqual([['Update key sk', 'root/sec/sec1', 'succeeded', null]]));
         expect(capturedBody).toBeInstanceOf(File);
-        expect(fetchKeyCalled).toBe(false);
+        expect(fetchKeyCalled).toBe(true);
     });
 
     test('secret delete works normally', async () => {
@@ -1403,12 +1461,11 @@ describe('KeysSection', () => {
         });
         await renderAndWait('root/sec/sec1', 1);
         const dialog = await openDialog('edit', 'sk');
-        // The form says it: new content, typed or from a file, to replace the hidden one.
-        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'}))
-            .toHaveAttribute('placeholder', expect.stringMatching(/content of a secret is hidden/)));
-
         const textArea = within(dialog).getByRole('textbox', {name: 'Key content'});
+        await waitFor(() => expect(textArea).toHaveValue('hello world'));
+
         await act(async () => {
+            await user.clear(textArea);
             await user.type(textArea, 'newsecret');
         });
         await act(async () => {
@@ -1418,6 +1475,13 @@ describe('KeysSection', () => {
         await waitFor(() => expect(tray()).toEqual([['Update key sk', 'root/sec/sec1', 'succeeded', null]]));
         expect(capturedBody).toBeInstanceOf(Blob);
         expect(capturedBody).not.toBeInstanceOf(File);
+        // What was sent, the value typed in place of the one read.
+        const sent = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.readAsText(capturedBody);
+        });
+        expect(sent).toBe('newsecret');
     });
 
     test('secret edit never shows loading spinner', async () => {
@@ -1437,20 +1501,19 @@ describe('KeysSection', () => {
         await renderAndWait('root/sec/sec1', 1);
 
         let dialog = await openDialog('edit', 'sk');
-        // The form says it: new content, typed or from a file, to replace the hidden one.
-        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'}))
-            .toHaveAttribute('placeholder', expect.stringMatching(/content of a secret is hidden/)));
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('hello world'));
         await act(async () => {
-            await user.type(within(dialog).getByRole('textbox', {name: 'Key content'}), 'leaked');
+            await user.type(within(dialog).getByRole('textbox', {name: 'Key content'}), ' leaked');
         });
         await act(async () => {
             await user.click(within(dialog).getByRole('button', {name: /Cancel/i}));
         });
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
+        // Opened again: its value as stored, the edit cancelled not kept.
         dialog = await openDialog('edit', 'sk');
-        expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('');
-        expect(within(dialog).queryByDisplayValue('leaked')).not.toBeInTheDocument();
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('hello world'));
+        expect(within(dialog).queryByDisplayValue(/leaked/)).not.toBeInTheDocument();
     });
 
     test('reveal state does not leak to cfg view', async () => {
@@ -1509,7 +1572,7 @@ describe('KeysSection', () => {
         expect(within(dialog).getByText(/Masked again in/)).toBeInTheDocument();
     });
 
-    test('secret edit does not fetch content on cancel', async () => {
+    test('secret edit cancelled reads nothing more than its opening did', async () => {
         let keyContentCalls = 0;
         mockFetch({
             keys: [{name: 'sk', node: 'n', size: 11}],
@@ -1521,15 +1584,16 @@ describe('KeysSection', () => {
             },
         });
         await renderAndWait('root/sec/sec1', 1);
-        // Shown, its content read; edited, never.
+        // Shown, its content read; edited, read once more, for its form.
         const dialog = await openDialog('edit', 'sk', {onViewShown: () => {
             keyContentCalls = 0;
         }});
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('hello world'));
         await act(async () => {
             await user.click(within(dialog).getByRole('button', {name: /Cancel/i}));
         });
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-        expect(keyContentCalls).toBe(0);
+        expect(keyContentCalls).toBe(1);
     });
 
     test('secret with empty content can be revealed', async () => {

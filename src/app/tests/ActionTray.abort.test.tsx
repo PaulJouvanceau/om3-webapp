@@ -86,7 +86,7 @@ describe("the abort of an orchestration in progress", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Abort" }));
     });
-    expect(postNodeAction).toHaveBeenCalledWith("dev5n2", "abort", expect.objectContaining({ Authorization: expect.any(String) as string }));
+    expect(postNodeAction).toHaveBeenCalledWith("dev5n2", "abort");
     expect(postAction).not.toHaveBeenCalled();
   });
   test("aborts nothing on a no", () => {

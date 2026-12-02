@@ -65,6 +65,9 @@ export const CARDS = [
   "max-md:[&>tbody>tr>*]:flex max-md:[&>tbody>tr>*]:flex-wrap max-md:[&>tbody>tr>*]:items-center max-md:[&>tbody>tr>*]:gap-x-2 max-md:[&>tbody>tr>*]:py-0.5 max-md:[&>tbody>tr>*]:whitespace-normal max-md:[&>tbody>tr>*]:break-words",
   "max-md:[&>tbody>tr>td:empty]:hidden",
   "max-md:[&>tbody>tr>[data-label]]:before:w-28 max-md:[&>tbody>tr>[data-label]]:before:shrink-0 max-md:[&>tbody>tr>[data-label]]:before:text-ink-muted max-md:[&>tbody>tr>[data-label]]:before:content-[attr(data-label)]",
+  // A usage's value as wide as it reads (UsageBar): its slot, made for a column whose
+  // values line up on their right edge, left "64.1%" pushed right of the other values.
+  "max-md:[&_[data-usage-value]]:w-auto max-md:[&_[data-usage-value]]:text-left",
 ].join(" ");
 
 /**
@@ -81,4 +84,5 @@ export const CARDS_ALWAYS = [
   "[&>tbody>tr>*]:flex [&>tbody>tr>*]:flex-wrap [&>tbody>tr>*]:items-center [&>tbody>tr>*]:gap-x-2 [&>tbody>tr>*]:py-0.5 [&>tbody>tr>*]:whitespace-normal [&>tbody>tr>*]:break-words",
   "[&>tbody>tr>td:empty]:hidden",
   "[&>tbody>tr>[data-label]]:before:w-28 [&>tbody>tr>[data-label]]:before:shrink-0 [&>tbody>tr>[data-label]]:before:text-ink-muted [&>tbody>tr>[data-label]]:before:content-[attr(data-label)]",
+  "[&_[data-usage-value]]:w-auto [&_[data-usage-value]]:text-left",
 ].join(" ");

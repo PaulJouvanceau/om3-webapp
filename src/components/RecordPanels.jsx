@@ -36,7 +36,6 @@ import {BoltIcon, SwapIcon, TrashIcon} from "../ui/icons";
 import {useClusterNodeOrder} from "../hooks/useClusterNodeOrder";
 import {postNodeAction} from "../app/node-actions";
 import {NodeActionDialog} from "./NodeActionDialog";
-import {authHeaders} from "../services/api.jsx";
 import {actionIcon, useActionRunner} from "./InstanceActions";
 import {useGrants} from "../hooks/useGrants";
 import {canWriteClaims} from "../app/namespace-claims";
@@ -205,7 +204,7 @@ export function NetworkActions({name}) {
     const run = () => {
         setPending(null);
         (nodes ?? []).forEach((node) => {
-            void postNodeAction(node, "network setup", authHeaders(), {
+            void postNodeAction(node, "network setup", {
                 names: [name],
                 subject: t("networks.panel.setupSubject", {name, node}),
             });

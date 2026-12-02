@@ -1,6 +1,6 @@
 import {createContext, useContext, useEffect, useState} from "react";
 import {URL_POOL} from "../config/apiPath.js";
-import {authHeaders} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** How often the sizes are read again: a resize changes one. */
 const REFRESH_MS = 60000;
@@ -15,7 +15,7 @@ export function useVolumeSizes(enabled) {
     useEffect(() => {
         if (!enabled) return undefined;
         let live = true;
-        const read = () => fetch(`${URL_POOL}/volume`, {headers: authHeaders(), cache: "no-cache"})
+        const read = () => authFetch(`${URL_POOL}/volume`, {cache: "no-cache"})
             .then((response) => (response.ok ? response.json() : {items: []}))
             .then((data) => {
                 if (live) setSizes(new Map((data?.items ?? []).filter((v) => v.path).map((v) => [v.path, v.size])));

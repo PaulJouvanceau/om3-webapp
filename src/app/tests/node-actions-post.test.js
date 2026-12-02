@@ -35,13 +35,13 @@ describe("network setup", () => {
         globalThis.fetch = vi.fn(() => new Promise((resolve) => {
             reply = resolve;
         }));
-        const posted = postNodeAction("dev2n1", "network setup", {Authorization: "Bearer x"});
+        const posted = postNodeAction("dev2n1", "network setup");
         expect(tracked()[0]).toMatchObject({action: "network setup", subject: "dev2n1", node: "dev2n1", state: "running"});
         // Sent on its turn (paced-fetch): a tick later.
         await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
         const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0];
         expect(url).toMatch(/\/network\/setup$/);
-        expect(init).toMatchObject({method: "POST", headers: {Authorization: "Bearer x"}});
+        expect(init).toMatchObject({method: "POST", headers: {"Content-Type": "application/json"}});
         reply(answer(204, null));
         await posted;
         expect(tracked()).toHaveLength(1);
@@ -52,7 +52,7 @@ describe("network setup", () => {
         for (const [status, state] of [[500, "failed"], [408, "unknown"], [403, "refused"]]) {
             useActionTracker.setState({tracked: []});
             globalThis.fetch = vi.fn(() => Promise.resolve(answer(status, {detail: "nope"})));
-            await postNodeAction("dev2n1", "network setup", {});
+            await postNodeAction("dev2n1", "network setup");
             await waitFor(() => {
                 expect(tracked()[0]?.state).toBe(state);
             });
@@ -65,7 +65,7 @@ describe("network setup", () => {
 describe("an action answered at once", () => {
     test("in the tray once answered, refused with its reason", async () => {
         globalThis.fetch = vi.fn(() => Promise.resolve(answer(403, {detail: "nope"})));
-        await postNodeAction("dev2n1", "freeze", {});
+        await postNodeAction("dev2n1", "freeze");
         expect(tracked()[0]).toMatchObject({action: "freeze", state: "refused"});
     });
 });

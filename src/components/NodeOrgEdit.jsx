@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {URL_NODE} from "../config/apiPath.js";
 import {getResponseErrorMessage} from "../services/api.jsx";
+import {authFetch} from "../services/auth-fetch.js";
 import {trackRefused, trackResponse, trackWrite} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
 import {setOp} from "../app/keyop";
@@ -15,8 +16,6 @@ export function propertyKeyword(name) {
     if (name === "listener_port") return "listener.port";
     return `node.${name}`;
 }
-
-const authHeaders = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") ?? ""}`});
 
 /** How long, and how often, the properties are read again after a change, for the asset pushed to say it. */
 const REFRESH_EVERY_MS = 2000;
@@ -50,7 +49,7 @@ export function useOrgEdit(node, {reload, t}) {
         const keywords = properties.map((p) => propertyKeyword(p.name));
         const query = new URLSearchParams(keywords.map((kw) => ["kw", kw]));
         try {
-            const response = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`, {headers: authHeaders()});
+            const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`);
             if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
             const {items = []} = await response.json();
             setWritten(Object.fromEntries(keywords.map((kw) => [kw, items.find((i) => i.keyword === kw)?.value ?? ""])));
@@ -96,7 +95,7 @@ export function useOrgEdit(node, {reload, t}) {
         setApplying(true);
         setError(null);
         try {
-            const response = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`, {method: "PATCH", headers: authHeaders()});
+            const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/config?${query}`, {method: "PATCH"});
             const ok = await trackWrite(response, write, async (r) => {
                 const detail = await getResponseErrorMessage(r);
                 setError(detail || `HTTP ${r.status}`);
@@ -106,7 +105,7 @@ export function useOrgEdit(node, {reload, t}) {
             setBuffer({});
             setEditing(false);
             // The properties are those the asset last pushed: pushed again, read again until they say it.
-            const pushed = await fetch(`${URL_NODE}/${encodeURIComponent(node)}/action/push/asset`, {method: "POST", headers: authHeaders()});
+            const pushed = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/action/push/asset`, {method: "POST"});
             await trackResponse(pushed, {action: "asset", subject: node});
             for (let i = 1; i <= REFRESH_TIMES; i += 1) {
                 setTimeout(reload, i * REFRESH_EVERY_MS);

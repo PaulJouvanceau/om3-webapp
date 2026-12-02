@@ -247,6 +247,7 @@
     "unsupported": "Ce démon ne valide pas de configuration : il est antérieur à la validation.",
     "failed": "La configuration n'a pas pu être validée : {{message}}",
     "none": "La configuration est valide : aucune erreur, aucun avertissement.",
+    "stale": "La configuration a changé depuis sa validation : validez-la à nouveau.",
     "errors_one": "{{count}} erreur",
     "errors_other": "{{count}} erreurs",
     "warnings_one": "{{count}} avertissement",
@@ -332,6 +333,7 @@
       "title": "Méthodes d'authentification",
       "prompt": "Veuillez choisir l'une des méthodes d'authentification proposées par le cluster.",
       "loading": "Chargement des méthodes d'authentification",
+      "retrying": "Le cluster n'a pas répondu. Nouvelle tentative…",
       "openid": "OpenID",
       "login": "Se connecter"
     },
@@ -527,7 +529,8 @@
       "refusedUrl": "{{name}} est installé depuis {{from}} : modifiez plutôt l'url de la source, la prochaine installation récupérera le fichier.",
       "deleteTextUrl": "Il est installé depuis {{from}} : la prochaine installation le récupérera à nouveau.",
       "notEditedUrl": "modifiez plutôt l'url de la source, la prochaine installation récupérera le fichier"
-    }
+    },
+    "conflict": "Le fichier a été modifié par quelqu'un d'autre depuis que vous l'avez ouvert. Vos modifications ne sont pas enregistrées : copiez-les, fermez le fichier et ouvrez-le à nouveau."
   },
   "console": {
     "display": {
@@ -671,7 +674,8 @@
         "down": "en échec",
         "stopped": "arrêtés"
       },
-      "nodeStopped": "{{node}} : {{count}} routines arrêtées, les ouvrir",
+      "nodeStopped_one": "{{node}} : {{count}} routine arrêtée, l'ouvrir",
+      "nodeStopped_other": "{{node}} : {{count}} routines arrêtées, les ouvrir",
       "clickHint_one": "Cliquer pour voir le flux",
       "clickHint_other": "Cliquer pour voir les {{count}} flux",
       "nodeClickHint_one": "{{node}} : cliquer pour voir la routine arrêtée",
@@ -935,7 +939,8 @@
     "empty": "Aucune clé disponible.",
     "tableAria": "tableau des clés",
     "size": "Taille",
-    "bytes": "{{size}} octets",
+    "bytes_one": "{{count}} octet",
+    "bytes_other": "{{count}} octets",
     "editAction": "Modifier la clé {{key}}",
     "deleteAction": "Supprimer la clé {{key}}",
     "view": {
@@ -1006,9 +1011,12 @@
       "dropFile": "Retirer le fichier, saisir le contenu",
       "sizeOfMax": "{{size}} (max. {{max}})",
       "tooLarge": "{{size}} : trop volumineux, une clé contient au plus {{max}}",
-      "hiddenSecret": "Le contenu d'un secret est masqué : saisissez, collez ou déposez un nouveau contenu pour le remplacer.",
       "hiddenBinary": "Le contenu est binaire : déposez ou choisissez un fichier pour le remplacer, ou saisissez un nouveau contenu.",
-      "hiddenUnread": "Le contenu n'a pas pu être lu : saisissez, collez ou déposez un nouveau contenu pour le remplacer."
+      "hiddenUnread": "Le contenu n'a pas pu être lu : saisissez, collez ou déposez un nouveau contenu pour le remplacer.",
+      "keptAsRead": "Enregistré tel que lu : {{what}}.",
+      "keptCrlf": "ses lignes terminées par CRLF",
+      "keptBom": "son indicateur d'ordre des octets (BOM)",
+      "mixedEolLost": "Ses lignes étaient terminées à la fois par CRLF et par LF : modifié, il est enregistré avec toutes ses lignes terminées par LF."
     },
     "errors": {
       "noToken": "Jeton d'authentification introuvable.",
@@ -1046,6 +1054,7 @@
     "subtitle": "{{instance}} sur {{node}}",
     "connected": "Connecté",
     "disconnected": "Déconnecté",
+    "pausedState": "En pause",
     "loading": "Chargement des journaux",
     "loadingEllipsis": "Chargement des journaux...",
     "pause": "Pause",
@@ -1071,7 +1080,8 @@
       "instanceNotFound": "Point d'accès des journaux d'instance introuvable pour {{instance}} sur le nœud {{node}}",
       "nodeNotFound": "Point d'accès des journaux introuvable pour le nœud {{node}}",
       "fetchFailed": "Échec de la récupération des journaux : {{message}}",
-      "reconnecting": "Le flux des journaux de {{node}} a été perdu : reconnexion…"
+      "reconnecting": "Le flux des journaux de {{node}} a été perdu : reconnexion…",
+      "ofNode": "{{node}} : {{message}}"
     },
     "following": "Suivi",
     "follow": "Suivre",
@@ -1349,9 +1359,11 @@
       "arrays": "Baies de stockage",
       "ai": "Assistant IA",
       "glossary": "Glossaire",
+      "book": "Documentation",
       "about": "À propos"
     },
     "main": "Principal",
+    "opensInNewTab": "(s’ouvre dans un nouvel onglet)",
     "loading": "Chargement...",
     "hideMenu": "Masquer le menu",
     "showMenu": "Afficher le menu",
@@ -1470,7 +1482,8 @@
     },
     "sketch": {
       "title": "Schéma",
-      "label": "Schéma du réseau {{name}} sur {{count}} nœuds",
+      "label_one": "Schéma du réseau {{name}} sur {{count}} nœud",
+      "label_other": "Schéma du réseau {{name}} sur {{count}} nœuds",
       "computed": "choisi par le démon",
       "routed": "Routé entre les nœuds",
       "addresses_one": "{{count}} adresse",
@@ -1820,7 +1833,8 @@
     },
     "stepsLabel": "Étapes",
     "commentsDropped": "La conception ne garde pas les commentaires : ils sont retirés de la configuration.",
-    "copyRead": "{{path}} lu, {{count}} lignes : modifié ensuite.",
+    "copyRead_one": "{{path}} lu, {{count}} ligne : modifié ensuite.",
+    "copyRead_other": "{{path}} lu, {{count}} lignes : modifié ensuite.",
     "discardQuestion": "Abandonner ce nouvel objet ?",
     "discard": "Abandonner",
     "keepEditing": "Continuer"
@@ -2013,7 +2027,8 @@
     },
     "sketch": {
       "title": "Schéma",
-      "label": "Schéma du pool {{name}} sur {{count}} nœuds",
+      "label_one": "Schéma du pool {{name}} sur {{count}} nœud",
+      "label_other": "Schéma du pool {{name}} sur {{count}} nœuds",
       "volumes_one": "{{count}} volume",
       "volumes_other": "{{count}} volumes",
       "sharedOn_one": "{{count}} partagé",
@@ -2485,9 +2500,14 @@
     },
     "summary": {
       "overview": "{{up}} composants sur {{components}} en marche, {{beating}} flux de heartbeat sur {{streams}} actifs",
-      "executions": "{{count}} exécutions, {{running}} en cours",
-      "orchestrations": "{{count}} orchestrations, {{running}} en cours",
-      "dns": "{{count}} enregistrements pour {{names}} noms",
+      "executions_one": "{{count}} exécution, {{running}} en cours",
+      "executions_other": "{{count}} exécutions, {{running}} en cours",
+      "orchestrations_one": "{{count}} orchestration, {{running}} en cours",
+      "orchestrations_other": "{{count}} orchestrations, {{running}} en cours",
+      "dns_one": "{{count}} enregistrement pour {{names}}",
+      "dns_other": "{{count}} enregistrements pour {{names}}",
+      "dnsNames_one": "{{count}} nom",
+      "dnsNames_other": "{{count}} noms",
       "running_one": "{{count}} en cours",
       "running_other": "{{count}} en cours",
       "audit": "Les journaux du démon jusqu'au debug et au trace, à la demande"
@@ -3432,6 +3452,8 @@
     "title": "Cluster",
     "cards": "Résumé du cluster",
     "open": "Ouvrir {{page}}",
+    "more_one": "et {{count}} autre",
+    "more_other": "et {{count}} autres",
     "filtered": "Ouvrir la page filtrée sur {{state}}",
     "config": {
       "title": "Cluster",
@@ -4257,9 +4279,9 @@
         "unprovision_instance": "Déprovisionner {{path}} sur {{node}}",
         "unprovision_object": "Déprovisionner {{path}} sur tous les nœuds",
         "update_instance_caps": "Appliquer les plafonds de {{path}} sur {{node}}",
-        "config_update": "Modifier la configuration de {{path}} : {{sets}} affectations, {{unsets}} clés retirées, {{deletes}} sections supprimées",
-        "node_config_update": "Modifier la configuration du nœud {{node}} : {{sets}} affectations, {{unsets}} clés retirées, {{deletes}} sections supprimées",
-        "object_create": "Créer {{path}}, un {{kind}} à {{sections}} sections"
+        "config_update": "Modifier la configuration de {{path}} : affectations : {{sets}}, clés retirées : {{unsets}}, sections supprimées : {{deletes}}",
+        "node_config_update": "Modifier la configuration du nœud {{node}} : affectations : {{sets}}, clés retirées : {{unsets}}, sections supprimées : {{deletes}}",
+        "object_create": "Créer {{path}}, un {{kind}}, sections : {{sections}}"
       },
       "suffix": {
         "rids": " ({{rids}})",

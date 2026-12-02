@@ -122,6 +122,25 @@ describe("record panels", () => {
     expect(within(panel).getByText("content of status")).toBeInTheDocument();
   });
 
+  test("a path too long for the bar cut in its namespace, its kind kept whole, its name last: the whole path its name and its hint", () => {
+    renderView();
+    fireEvent.click(screen.getByRole("button", { name: "web" }));
+    const title = screen.getByRole("heading", { name: "ns1/svc/web" });
+    expect(title).toHaveAttribute("title", "ns1/svc/web");
+    expect(title).toHaveTextContent(/^ns1\/svc\/web$/);
+    const [namespace, kind, name] = [...title.children];
+    // The namespace given up first, the name only once nothing of the namespace is left.
+    expect(namespace).toHaveTextContent(/^ns1$/);
+    expect(namespace).toHaveClass("truncate", "shrink-[1000]", "min-w-[1.5em]");
+    // The kind never cut: what the record is, said whatever the room.
+    expect(kind).toHaveTextContent(/^\/svc\/$/);
+    expect(kind).toHaveClass("shrink-0");
+    expect(kind).not.toHaveClass("truncate");
+    expect(name).toHaveTextContent(/^web$/);
+    expect(name).toHaveClass("truncate");
+    expect(name).not.toHaveClass("shrink-[1000]");
+  });
+
   test("a value without an id stays plain text", () => {
     renderView();
     expect(screen.getByText("plain").closest("button")).toBeNull();

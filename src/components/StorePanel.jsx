@@ -23,8 +23,8 @@ import {AgeTime, formatAge} from "./AgeTime";
 import {StoreWizard} from "./StoreWizard";
 import {OVERVIEW_REFRESH_MS} from "./ClusterView";
 import {anyOf, useClusterConfigChanges, usePollTicks} from "../hooks/useLiveChanges";
+import {authFetch} from "../services/auth-fetch.js";
 
-const headers = () => ({Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`});
 
 /** The snapshots read a page at a time, the latest first. */
 export const SNAPSHOT_PAGE = 100;
@@ -482,7 +482,7 @@ export function StoreSnapshots({name, path: objectPath}) {
             try {
                 // From the store holding it: the one of the panel, or its own across them.
                 const query = `store=${encodeURIComponent(s.store ?? name)}&id=${encodeURIComponent(s.id)}`;
-                const response = await fetch(`${URL_STORE_SNAPSHOT}?${query}`, {method: "DELETE", headers: headers()});
+                const response = await authFetch(`${URL_STORE_SNAPSHOT}?${query}`, {method: "DELETE"});
                 if (response.ok) {
                     drop(s.id);
                     toggle(s.id, false);

@@ -165,7 +165,6 @@ const toStep = (exec: ExecItem): TrackStep => ({
   endedAt: exec.ended_at,
 });
 
-const headers = () => ({ Authorization: `Bearer ${localStorage.getItem("authToken") ?? ""}` });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const daemonUrl = (node: string, rest: string) => `${URL_NODE}/${encodeURIComponent(node)}/daemon/${rest}`;
 
@@ -203,9 +202,7 @@ async function readListed<T>(node: string, what: string, paths: Iterable<string>
   }
   const lists = await Promise.all(
     parts.map(async (part) => {
-      const response = await pacedFetch(daemonUrl(node, `${what}?selector=${encodeURIComponent(part.join(","))}`), {
-        headers: headers(),
-      });
+      const response = await pacedFetch(daemonUrl(node, `${what}?selector=${encodeURIComponent(part.join(","))}`));
       if (!response.ok) return { status: response.status, items: [] as T[] };
       const body = (await response.json()) as { items?: T[] };
       return { status: response.status, items: body.items ?? [] };
@@ -285,7 +282,7 @@ const orchestrationReads = new Map<string, (orchestrationId: string, path: strin
 
 function readOrchestration(node: string, orchestrationId: string, path?: string): Promise<Answer> {
   const one = (key: string) =>
-    pacedFetch(daemonUrl(node, `orchestration/id/${encodeURIComponent(key)}`), { headers: headers() });
+    pacedFetch(daemonUrl(node, `orchestration/id/${encodeURIComponent(key)}`));
   if (!path) return one(orchestrationId);
   let read = orchestrationReads.get(node);
   if (!read) {
@@ -311,9 +308,7 @@ const execReads = new Map<string, (orchestrationId: string, path: string) => Pro
 
 async function readExecs(node: string, orchestrationId: string): Promise<ExecItem[]> {
   try {
-    const response = await pacedFetch(daemonUrl(node, `exec?orchestration_id=${encodeURIComponent(orchestrationId)}`), {
-      headers: headers(),
-    });
+    const response = await pacedFetch(daemonUrl(node, `exec?orchestration_id=${encodeURIComponent(orchestrationId)}`));
     if (!response.ok) return [];
     const body = (await response.json()) as { items?: ExecItem[] };
     return body.items ?? [];
@@ -446,7 +441,7 @@ async function followOrchestration(id: string, orchestrationId: string, node: st
 
 async function followExec(id: string, execId: string, node: string) {
   const url = daemonUrl(node, `exec/id/${encodeURIComponent(execId)}`);
-  const end = await waitEnd<ExecItem>(() => pacedFetch(url, { headers: headers() }), id);
+  const end = await waitEnd<ExecItem>(() => pacedFetch(url), id);
   if (!isLive(id)) return;
   if ("forbidden" in end) {
     update(id, { state: "unknown", error: "HTTP 403", endedAt: Date.now() });
@@ -936,7 +931,7 @@ function follow({
  */
 export async function followRunningOrchestrations() {
   try {
-    const response = await pacedFetch(daemonUrl("localhost", "orchestration?state=running"), { headers: headers() });
+    const response = await pacedFetch(daemonUrl("localhost", "orchestration?state=running"));
     if (!response.ok) return;
     const body = (await response.json()) as {
       items?: (OrchestrationItem & { node?: string; path?: string; expect?: string; started_at?: string })[];

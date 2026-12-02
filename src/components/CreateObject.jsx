@@ -31,6 +31,7 @@ import {
     newId,
     withId,
 } from "../app/object-create";
+import {authFetch} from "../services/auth-fetch.js";
 
 /** How long the new object is waited for before its provisioning is given up. */
 const APPEAR_TIMEOUT_MS = 30000;
@@ -197,8 +198,7 @@ function ConfigDropZone({value = "", onChange, onFile, fileName}) {
 /** The configuration file of an object, its secrets in clear: what a copy starts from. */
 const fetchConfigFile = async (path) => {
     const {namespace, kind, name} = parseObjectPath(path);
-    const response = await fetch(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file?redact-secrets=false`, {
-        headers: {Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`},
+    const response = await authFetch(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file?redact-secrets=false`, {
         cache: "no-cache",
     });
     if (!response.ok) throw new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
@@ -329,9 +329,10 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     const designAtStart = useRef(design);
     // What the configuration was filled from: the same again, its edits kept.
     const filledFrom = useRef(draft?.filledFrom ?? "");
-    // The name to type first, a new creation.
+    // The name to type first, a new creation. The page not scrolled to it: on a phone
+    // the field is below the fold, and scrolled to, the title went under the top bar.
     useEffect(() => {
-        if (step === "what") nameRef.current?.focus();
+        if (step === "what") nameRef.current?.focus({preventScroll: true});
         // At the start only.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -535,12 +536,9 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
         const {namespace: ns, kind: k, name: n} = parseObjectPath(path);
         const creation = {action: "create", label: t("actionTray.writes.objectCreate"), subject: path, path};
         try {
-            const response = await fetch(withWriteParams(`${URL_OBJECT}/${ns}/${k}/${n}/config/file`, {force}), {
+            const response = await authFetch(withWriteParams(`${URL_OBJECT}/${ns}/${k}/${n}/config/file`, {force}), {
                 method: "POST",
-                headers: {
-                    Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`,
-                    "Content-Type": "application/octet-stream",
-                },
+                headers: {"Content-Type": "application/octet-stream"},
                 // A datastore is created empty, as the dialog says: a text left from another
                 // kind, hidden, is not sent.
                 body: withId(
@@ -758,8 +756,10 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                     />
                 )}
             </form>
-            {/* The way on, or out: at the foot of the page, where the form ends. */}
-            <div data-create-footer="" className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface py-3">
+            {/* The way on, or out: at the foot of the page, where the form ends. Its ground a
+                little wider than it, on each side (the shadows): a field of the width of the
+                form under it, its focus ring past its edges, is hidden by it, not left framing it. */}
+            <div data-create-footer="" className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface py-3 shadow-[-4px_0_0_var(--color-surface),4px_0_0_var(--color-surface)]">
                 {/* Pressed, it keeps the focus where it is: a field left would say its error, the
                     page growing, the button moved from under the pointer before it is released.
                     Something done, it asks before it is lost. */}
