@@ -414,7 +414,9 @@ const NodesTable = () => {
                             onSearch={(e) => setSearch(e.target.value)}
                             searchLabel={t("common.name")}
                         />
-                        <div className="ml-auto flex flex-wrap items-center gap-3">{tools("end")}</div>
+                        {/* On a phone, on a line of their own, from its left: as far right as the line
+                            left them room, Enroll started off the Filters button over it. */}
+                        <div className="ml-auto flex flex-wrap items-center gap-3 max-md:ml-0">{tools("end")}</div>
                     </div>
                 )}
 
