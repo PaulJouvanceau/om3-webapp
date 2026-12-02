@@ -3,6 +3,7 @@ import useEventLogStore from './hooks/useEventLogStore.js';
 import {EventSourcePolyfill} from 'event-source-polyfill';
 import {URL_NODE_EVENT, URL_OBJECT} from './config/apiPath.js';
 import logger from './utils/logger.js';
+import {onPageLeave} from './utils/pageLifecycle.js';
 
 // Detect Safari
 const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
@@ -1326,6 +1327,19 @@ export const setPageActive = (active) => {
         closeLoggerEventSource();
     }
 };
+
+// The page left, its streams closed before the browser cuts them, a "network error"
+// logged for each otherwise: kept as they were, opened again if it comes back
+// (the back-forward cache), its token then.
+onPageLeave(() => {
+    clearReconnectTimer();
+    clearLoggerReconnectTimer();
+    currentEventSource?.close();
+    currentLoggerEventSource?.close();
+}, () => {
+    const token = getCurrentToken();
+    if (token) updateEventSourceToken(token);
+});
 
 export const forceFlush = () => {
     if (flushTimeoutId) {

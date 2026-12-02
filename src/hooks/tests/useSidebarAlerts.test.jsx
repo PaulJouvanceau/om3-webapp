@@ -377,6 +377,33 @@ describe('useSidebarAlerts', () => {
         expect(result.current['objects-any'].alert).toBeNull();
     });
 
+    test('the page left, its stream closed before the browser cuts it; back from the back-forward cache, opened again', async () => {
+        const page = (type, persisted = false) => window.dispatchEvent(Object.assign(new Event(type), {persisted}));
+        renderHook(() => useSidebarAlerts());
+        // A reconnection waiting, of a stream failed before.
+        act(() => {
+            sources[0].onerror({status: 502});
+        });
+        act(() => page('pagehide'));
+        await act(async () => {
+            vi.advanceTimersByTime(SIDEBAR_RECONNECT_MS * 2);
+        });
+        expect(sources).toHaveLength(1);
+
+        act(() => page('pageshow', false));
+        expect(sources).toHaveLength(1);
+        localStorage.setItem('authToken', 'tok2');
+        act(() => page('pageshow', true));
+        expect(sources).toHaveLength(2);
+        expect(sources[1].options.headers.Authorization).toBe('Bearer tok2');
+    });
+
+    test('the page left with its stream open: closed', () => {
+        renderHook(() => useSidebarAlerts());
+        act(() => window.dispatchEvent(new Event('pagehide')));
+        expect(sources[0].closed).toBe(true);
+    });
+
     test('waits for a token before opening the stream', async () => {
         localStorage.clear();
         renderHook(() => useSidebarAlerts());

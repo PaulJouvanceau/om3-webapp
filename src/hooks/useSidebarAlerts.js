@@ -10,6 +10,7 @@ import {childrenDown} from "../app/statusboard";
 import {meshLinks} from "../app/heartbeat-mesh";
 import useEventStore from "./useEventStore.js";
 import {onSessionEnd} from "../app/session-end";
+import {onPageLeave} from "../utils/pageLifecycle.js";
 import {followRunningOrchestrations, observeMonitors, observeOrchestration} from "../app/action-tracker";
 
 /** Pools and networks have no events: their usage is polled at this period. */
@@ -250,6 +251,14 @@ function useSidebarEventState(enabled) {
         }
 
         connect();
+        // The page left, its stream closed before the browser cuts it: no error, no
+        // reconnection. Back from the back-forward cache, opened again.
+        const stopWatchingPage = onPageLeave(() => {
+            source?.close();
+            source = null;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }, connect);
         // A session ended, the menu still shown: its stream closed, what it read dropped,
         // the next session's read from scratch once its token is there.
         const stopListening = onSessionEnd(() => {
@@ -265,6 +274,7 @@ function useSidebarEventState(enabled) {
         return () => {
             closed = true;
             stopListening();
+            stopWatchingPage();
             clearTimeout(reconnectTimer);
             clearTimeout(flushTimer);
             source?.close();

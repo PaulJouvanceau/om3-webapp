@@ -56,6 +56,8 @@ const getHandler = (eventSource, eventType) =>
 const createES = (token = 'fake-token') => eventSourceManager.createEventSource(URL_NODE_EVENT, token);
 
 const fire = (handler, data) => handler({data: JSON.stringify(data)});
+// The window's own dispatch: the tests replace window.dispatchEvent to read what the manager sends.
+const windowDispatch = window.dispatchEvent.bind(window);
 /** The types of the events the manager dispatched on the window. */
 const dispatched = () => vi.mocked(window.dispatchEvent).mock.calls.map(([event]) => event.type);
 
@@ -384,6 +386,39 @@ describe('eventSourceManager', () => {
             source.readyState = 2;
             source.onerror({status: 401});
         };
+
+        const page = (type, persisted = false) => windowDispatch(Object.assign(new Event(type), {persisted}));
+
+        test('the page left, its streams closed before the browser cuts them, no reconnection left', () => {
+            localStorageMock.getItem.mockReturnValue('fake-token');
+            createES();
+            eventSourceManager.createLoggerEventSource(URL_NODE_EVENT + '?filter=ObjectStatusUpdated', 'fake-token', ['ObjectStatusUpdated']);
+            const [main, log] = sources;
+            // A reconnection waiting, of a stream failed before.
+            main.onerror({status: 502});
+            page('pagehide');
+            expect(main.close).toHaveBeenCalled();
+            expect(log.close).toHaveBeenCalled();
+            vi.advanceTimersByTime(60000);
+            expect(opened()).toHaveLength(2);
+        });
+
+        test('back from the back-forward cache, its streams opened again on their address, with the token', () => {
+            localStorageMock.getItem.mockReturnValue('fake-token');
+            const url = `${URL_NODE_EVENT}?cache=true&filter=NodeStatusUpdated`;
+            const logUrl = `${URL_NODE_EVENT}?filter=ObjectStatusUpdated`;
+            eventSourceManager.createEventSource(url, 'fake-token');
+            eventSourceManager.createLoggerEventSource(logUrl, 'fake-token', ['ObjectStatusUpdated']);
+            page('pagehide');
+            // Shown again, not from the cache: a page loaded anew, nothing of this one to reopen.
+            page('pageshow', false);
+            expect(opened()).toHaveLength(2);
+            page('pageshow', true);
+            expect(opened().slice(2).map(([u, o]) => [u, o.headers.Authorization])).toEqual([
+                [url, 'Bearer fake-token'],
+                [logUrl, 'Bearer fake-token'],
+            ]);
+        });
 
         test('a 401 with a newer token stored opens the stream again with it', () => {
             localStorageMock.getItem.mockReturnValue('new-token');
