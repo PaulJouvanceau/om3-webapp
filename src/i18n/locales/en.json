@@ -650,7 +650,7 @@
       "beatingOf_one": "{{beating}} of {{count}} beating",
       "beatingOf_other": "{{beating}} of {{count}} beating",
       "legend": {
-        "direction": "→ the way the beats go: from the sender its tx, then past the gap into the receiver its rx",
+        "direction": "Arrows point from sender to receiver: the sender's half of a line is what it sends (tx), the receiver's half what it receives (rx)",
         "up": "all beating",
         "warn": "some beating",
         "down": "none beating"

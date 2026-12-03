@@ -650,7 +650,7 @@
       "beatingOf_one": "{{beating}} actif sur {{count}}",
       "beatingOf_other": "{{beating}} actifs sur {{count}}",
       "legend": {
-        "direction": "→ sens des émissions : du tx de l'émetteur, par-delà l'espace, au rx du récepteur",
+        "direction": "Les flèches vont de l'émetteur au récepteur : la moitié d'une ligne côté émetteur est ce qu'il envoie (tx), celle côté récepteur ce qu'il reçoit (rx)",
         "up": "tous actifs",
         "warn": "certains actifs",
         "down": "aucun actif"
