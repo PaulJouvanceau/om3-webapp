@@ -1743,6 +1743,11 @@
       "title": "Journaux",
       "close": "Fermer les journaux",
       "resize": "Redimensionner le panneau"
+    },
+    "datastore": {
+      "heading": "Datastore",
+      "registry": "Registre",
+      "store": "Dépôt"
     }
   },
   "createObject": {
@@ -1868,7 +1873,9 @@
       "secrets": "Secrets",
       "users": "Utilisateurs",
       "namespaces": "Namespaces",
-      "any": "Tous"
+      "any": "Tous",
+      "registries": "Registres",
+      "stores": "Dépôts"
     },
     "columns": {
       "object": "Objet",
@@ -1880,7 +1887,12 @@
       "up": "Démarrées",
       "size": "Taille",
       "used": "Utilisé",
-      "usedOf": "Espace utilisé par {{name}}"
+      "usedOf": "Espace utilisé par {{name}}",
+      "share": "Partagé avec",
+      "server": "Serveur",
+      "username": "Utilisateur",
+      "storeType": "Type",
+      "url": "URL"
     },
     "filters": {
       "show": "Afficher les filtres",
@@ -1950,7 +1962,10 @@
     "openNamespaceConfig": "Ouvrir la configuration de {{namespace}}",
     "count_one": "{{count}} objet",
     "count_other": "{{count}} objets",
-    "clearSelection": "Désélectionner"
+    "clearSelection": "Désélectionner",
+    "share": {
+      "all": "Tous les namespaces"
+    }
   },
   "pools": {
     "columns": {
@@ -2186,7 +2201,9 @@
       "network": "Réseaux",
       "namespace": "Namespaces",
       "instance": "Instances",
-      "resource": "Ressources"
+      "resource": "Ressources",
+      "registry": "Registres",
+      "store": "Dépôts"
     }
   },
   "statusBoard": {
@@ -2381,7 +2398,9 @@
         "network": "Réseau",
         "namespace": "Namespace",
         "instance": "Instance",
-        "resource": "Ressource"
+        "resource": "Ressource",
+        "registry": "Registre",
+        "store": "Dépôt"
       }
     },
     "moreOf": "Voir plus de {{kinds}}"
@@ -3187,7 +3206,8 @@
     "source": {
       "cluster": "De la configuration du cluster",
       "sec": "Déclaré par le secret",
-      "secNamed": "Déclaré par le secret {{sec}}"
+      "secNamed": "Déclaré par le secret {{sec}}",
+      "object": "L'objet dépôt"
     },
     "facts": {
       "type": "Type",
@@ -3281,7 +3301,8 @@
       "byCluster": "Par cluster",
       "cluster": "Cluster",
       "objectsFailed": "Impossible de lire ses objets : {{message}}",
-      "figuresComputed": "Chiffres calculés {{age}}"
+      "figuresComputed": "Chiffres calculés {{age}}",
+      "ofObject": "Configuré dans son objet dépôt :"
     },
     "snapshots": {
       "caption": "Instantanés du dépôt {{name}}",
@@ -3335,7 +3356,8 @@
     "open": "Ouvrir le dépôt {{name}}",
     "card": {
       "cluster": "configuration du cluster",
-      "sec": "secret {{sec}}"
+      "sec": "secret {{sec}}",
+      "object": "objet {{path}}"
     },
     "check": {
       "failed": "Injoignable lors de la dernière tentative : {{message}}",

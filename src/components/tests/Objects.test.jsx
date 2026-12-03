@@ -841,10 +841,32 @@ describe('Objects Component', () => {
                 `?list=${tab}`, {isWideScreen: true, isMobile: false});
             await waitForLoad();
             const table = screen.getByRole('table', {name: 'Objects'});
-            expect(within(table).getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim())).toEqual(['', 'Object', 'Keys', 'Size']);
+            expect(within(table).getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim())).toEqual(['', 'Object', 'Keys', 'Size', 'Shared with']);
             for (const row of objectRows()) {
-                expect(within(row).getAllByRole('cell')).toHaveLength(4);
+                expect(within(row).getAllByRole('cell')).toHaveLength(5);
             }
+        });
+
+        test('list=registries: the server and the user of each, then its keys and its share, as the daemon publishes them; no read of the keys', async () => {
+            const registries = {
+                ...mixed,
+                objectStatus: {
+                    ...mixed.objectStatus,
+                    'test-ns/registry/hub': {
+                        datastore: {keys: 1, size: 190, share: ['*']},
+                        registry: {server: 'registry.example.com:5000', username: 'puller'},
+                    },
+                },
+            };
+            setup(registries, '?list=registries', {isWideScreen: true, isMobile: false});
+            await waitForLoad();
+            const table = screen.getByRole('table', {name: 'Objects'});
+            expect(within(table).getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim()))
+                .toEqual(['', 'Object', 'Server', 'Username', 'Keys', 'Size', 'Shared with']);
+            expect(objectRows()).toHaveLength(1);
+            expect(rowCells(objectRow('test-ns/registry/hub')).map((c) => c.textContent).slice(2))
+                .toEqual(['registry.example.com:5000', 'puller', '1', '190 B', 'All namespaces']);
+            expect(global.fetch.mock.calls.filter(([url]) => String(url).endsWith('/data/keys'))).toHaveLength(0);
         });
 
         test('the keys of each configuration shown: how many, and their size as stored; the cluster object has none', async () => {
@@ -862,9 +884,10 @@ describe('Objects Component', () => {
             render(<MemoryRouter><Objects/></MemoryRouter>);
             await waitForLoad();
             const cells = (name) => rowCells(objectRow(name)).map((c) => c.textContent);
-            await waitFor(() => expect(cells('test-ns/cfg/conf1').slice(2)).toEqual(['2', '2 KiB']));
+            // From a daemon publishing no summary of the keys: read, one row at a time.
+            await waitFor(() => expect(cells('test-ns/cfg/conf1').slice(2, 4)).toEqual(['2', '2 KiB']));
             // The cluster object is no store of keys: a dash, after a refused read.
-            await waitFor(() => expect(cells('cluster').slice(2)).toEqual(['–', '–']));
+            await waitFor(() => expect(cells('cluster').slice(2, 4)).toEqual(['–', '–']));
             // Read once per configuration of the object, whatever the renders.
             const reads = () => global.fetch.mock.calls.filter(([url]) => url.endsWith('/cfg/conf1/data/keys')).length;
             expect(reads()).toBe(1);

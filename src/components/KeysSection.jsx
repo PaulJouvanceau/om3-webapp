@@ -343,6 +343,9 @@ const KeyFormDialog = ({
     );
 };
 
+/** The kinds whose keys are encrypted, as a sec's: masked, revealed on demand. */
+const SECRET_KINDS = ["sec", "usr", "registry", "store"];
+
 /** The checkbox selecting all the keys: mixed when some of them only are checked. */
 const SelectAll = ({all, some, onChange, label}) => {
     const box = useRef(null);
@@ -365,8 +368,9 @@ const SelectAll = ({all, some, onChange, label}) => {
 const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKeyClosed}) => {
     const {t} = useTranslation();
     const {kind} = parseObjectPath(decodedObjectName);
-    // A usr key, a password or a private key, is masked as a sec one.
-    const isSecret = kind === "sec" || kind === "usr";
+    // A usr key, a password or a private key, is masked as a sec one; those of a
+    // registry or a store, encrypted as a sec's, too.
+    const isSecret = SECRET_KINDS.includes(kind);
     const showKeys = KEY_KINDS.includes(kind);
 
     const [keys, setKeys] = useState([]);

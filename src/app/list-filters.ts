@@ -80,7 +80,7 @@ const LABEL = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,62}(=[A-Za-z0-9._/:@-]{0,127})?$/;
 /** Words searched: a part of a name, short and with no space. */
 const SEARCHED = /^[A-Za-z0-9._/:@#-]{1,64}$/;
 /** The kinds of objects, which the kind filter of All offers. */
-const KINDS = ["svc", "vol", "cfg", "sec", "usr", "ccfg", "nscfg"];
+const KINDS = ["svc", "vol", "cfg", "sec", "usr", "registry", "store", "ccfg", "nscfg"];
 /** The states of a resource, as om says them. */
 const RESOURCE_STATES = ["up", "down", "warn", "stdby up", "stdby down", "n/a", "undef"];
 /** Past them, the values chosen of a field of open values are given by their count. */
@@ -102,6 +102,7 @@ export const LISTS: Readonly<Record<ListName, ListRule>> = {
       configs: "configs",
       secrets: "secrets",
       users: "users",
+      registries: "registries",
     },
     fields: {
       ...Object.fromEntries(

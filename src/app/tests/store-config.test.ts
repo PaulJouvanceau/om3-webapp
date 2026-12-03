@@ -8,6 +8,9 @@ describe("store config", () => {
   test("where a store is declared, from its reference", () => {
     expect(storeSource("tar1")).toEqual({ kind: "cluster", name: "tar1" });
     expect(storeSource("from test/sec/stores store#tar2")).toEqual({ kind: "sec", sec: "test/sec/stores", name: "tar2" });
+    // A store object, by its path; of the root namespace, without it.
+    expect(storeSource("usecases/store/demo")).toEqual({ kind: "object", path: "usecases/store/demo", name: "demo" });
+    expect(storeSource("store/demo")).toEqual({ kind: "object", path: "store/demo", name: "demo" });
   });
 
   test("the reference of a store of GET /api/store: store, or ref from a daemon before v3.0.0-rc73", () => {

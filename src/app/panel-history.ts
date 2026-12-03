@@ -29,7 +29,7 @@ export function sectionOf(age: number): HistorySection {
  * The types of record, in the order the history groups them by type: the nodes,
  * the object kinds as om3 lists them, the instances, the resources, then the networks and the namespaces.
  */
-const TYPES = ["node", "svc", "vol", "cfg", "sec", "usr", "nscfg", "ccfg", "instance", "resource", "network", "namespace"] as const;
+const TYPES = ["node", "svc", "vol", "cfg", "sec", "usr", "registry", "store", "nscfg", "ccfg", "instance", "resource", "network", "namespace"] as const;
 
 export type HistoryType = (typeof TYPES)[number];
 

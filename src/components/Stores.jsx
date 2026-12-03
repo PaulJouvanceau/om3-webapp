@@ -88,7 +88,9 @@ function StoreCard({store, selected, onOpen}) {
             {/* Its foot, the same on every card: where it is declared, then whom it serves. */}
             <span className="mt-auto flex min-w-0 flex-col gap-1 border-t border-line pt-2 text-data text-ink-muted">
                 <span className="truncate">
-                    {source.kind === "cluster" ? t("stores.card.cluster") : t("stores.card.sec", {sec: source.sec})}
+                    {source.kind === "cluster" ? t("stores.card.cluster")
+                        : source.kind === "object" ? t("stores.card.object", {path: source.path})
+                        : t("stores.card.sec", {sec: source.sec})}
                 </span>
                 <span className="flex min-w-0 flex-wrap gap-1">
                     {share.length === 0 ? <span>{t("stores.none")}</span> : share.map((ns) => (

@@ -72,13 +72,16 @@ export const OBJECT_ACTIONS = [
 ];
 
 /** Kinds holding keys, on all the nodes: no status, nothing to start or place. */
-export const KEY_KINDS = ["cfg", "sec", "usr"];
+export const KEY_KINDS = ["cfg", "sec", "usr", "registry", "store"];
 
 /**
- * What `om sec`, `om cfg` and `om usr` do to the object as a whole, as the webapp
- * offers it: a secret is deleted, not purged.
+ * What `om sec`, `om cfg`, `om usr`, `om registry` and `om store` do to the object
+ * as a whole, as the webapp offers it: a secret is deleted, not purged.
  */
-const KEY_KIND_ACTIONS = {cfg: ["delete", "purge"], sec: ["delete"], usr: ["delete", "purge"]};
+const KEY_KIND_ACTIONS = {
+    cfg: ["delete", "purge"], sec: ["delete"], usr: ["delete", "purge"],
+    registry: ["delete", "purge"], store: ["delete", "purge"],
+};
 
 /** Whether the action `name` is offered on an object of the key `kind`. */
 export const isKeyKindAction = (kind, name) => (KEY_KIND_ACTIONS[kind] ?? []).includes(name);

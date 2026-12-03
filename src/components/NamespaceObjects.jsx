@@ -12,16 +12,19 @@ import {Checkbox} from "../ui/components/Field";
 import {MenuButton} from "../ui/components/MenuButton";
 import {BoltIcon} from "../ui/icons";
 import {useObjectBulkActions} from "./useObjectBulkActions";
-import {KeyCells, ObjectStatusCell, PropertyCells} from "./ObjectCells";
+import {DatastoreCells, ObjectStatusCell, PropertyCells, datastoreColumnsOf} from "./ObjectCells";
 import {menuColumns, menuFilter} from "../app/action-menu";
 
 /**
  * The kinds a namespace panel lists, a tab each, as the Objects page splits them:
- * the services, the volumes, the configurations and the secrets. No users: they
- * are the cluster's, not a namespace's. The namespace configuration is the tab of
+ * the services, the volumes, the configurations, the secrets, the image registries
+ * and the backup stores. No users: they are the cluster's, not a namespace's. The namespace configuration is the tab of
  * its own (NamespaceConfig), not a configuration of the list.
  */
-export const NAMESPACE_LISTS = ["services", "volumes", "configs", "secrets"];
+export const NAMESPACE_LISTS = ["services", "volumes", "configs", "secrets", "registries", "stores"];
+
+/** The lists of the kinds few namespaces hold: their tab only once there is one. */
+const OPTIONAL_LISTS = ["registries", "stores"];
 
 /** The lists of the objects that run, whose tabs raise an alert. */
 const ACTOR_LISTS = ["services", "volumes"];
@@ -45,13 +48,14 @@ export function useNamespaceObjects(namespace) {
 
 /**
  * The tabs of the kinds, after the usage and the claims: each its count, the
- * services and volumes the alert of the menu too, their objects only.
+ * services and volumes the alert of the menu too, their objects only. No tab of
+ * the registries nor the stores of a namespace holding none.
  */
 export function useNamespaceObjectTabs(namespace) {
     const {t, i18n} = useTranslation();
     const {lists, status} = useNamespaceObjects(namespace);
     const instanceMonitor = useEventStore(selectInstanceMonitor);
-    return useMemo(() => NAMESPACE_LISTS.map((list) => {
+    return useMemo(() => NAMESPACE_LISTS.filter((list) => !OPTIONAL_LISTS.includes(list) || lists[list].length > 0).map((list) => {
         // The instance monitors of a vol, for its children: one nothing uses, down, no alert.
         const monitorsOf = (path) => parseObjectPath(path).kind !== "vol" ? [] : Object.entries(instanceMonitor ?? {})
             .filter(([key]) => key.endsWith(`:${path}`))
@@ -96,7 +100,7 @@ export function NamespaceObjects({namespace, list}) {
     const toggle = (path) => (e) => setPicked((prev) => (e.target.checked ? [...prev, path] : prev.filter((p) => p !== path)));
     const allSelected = paths.length > 0 && selected.length === paths.length;
     const columns = keys
-        ? [t("objects.columns.object"), t("objects.columns.keys"), t("objects.columns.keysSize")]
+        ? [t("objects.columns.object"), ...datastoreColumnsOf(list).map((column) => t(`objects.columns.${column}`))]
         : [t("objects.columns.object"), t("objects.columns.orchestrate"), t("objects.columns.topology"), t("common.status")];
 
     return (
@@ -151,7 +155,7 @@ export function NamespaceObjects({namespace, list}) {
                             <Cell className="whitespace-nowrap">
                             <CrossLink kind="object" id={path}>{parseObjectPath(path).name}</CrossLink>
                         </Cell>
-                            {keys ? <KeyCells objectName={path}/> : (
+                            {keys ? <DatastoreCells objectName={path} columns={datastoreColumnsOf(list)}/> : (
                                 <>
                                     <PropertyCells objectName={path}/>
                                     <ObjectStatusCell objectName={path}/>

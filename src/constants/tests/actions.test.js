@@ -71,4 +71,9 @@ describe('objectActionsFor the key kinds', () => {
         expect(names('usr')).toEqual(['delete', 'purge']);
         expect(names('svc')).toContain('purge');
     });
+
+    test('a registry and a store, as om registry and om store: deleted or purged, nothing started', () => {
+        expect(names('registry')).toEqual(['delete', 'purge']);
+        expect(names('store')).toEqual(['delete', 'purge']);
+    });
 });

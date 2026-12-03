@@ -1743,6 +1743,11 @@
       "title": "Logs",
       "close": "Close logs",
       "resize": "Resize drawer"
+    },
+    "datastore": {
+      "heading": "Datastore",
+      "registry": "Registry",
+      "store": "Store"
     }
   },
   "createObject": {
@@ -1868,7 +1873,9 @@
       "secrets": "Secrets",
       "users": "Users",
       "namespaces": "Namespaces",
-      "any": "All"
+      "any": "All",
+      "registries": "Registries",
+      "stores": "Stores"
     },
     "columns": {
       "object": "Object",
@@ -1880,7 +1887,12 @@
       "up": "Up",
       "size": "Size",
       "used": "Used",
-      "usedOf": "Space used by {{name}}"
+      "usedOf": "Space used by {{name}}",
+      "share": "Shared with",
+      "server": "Server",
+      "username": "Username",
+      "storeType": "Type",
+      "url": "URL"
     },
     "filters": {
       "show": "Show filters",
@@ -1950,7 +1962,10 @@
     "openNamespaceConfig": "Open the configuration of {{namespace}}",
     "count_one": "{{count}} object",
     "count_other": "{{count}} objects",
-    "clearSelection": "Clear"
+    "clearSelection": "Clear",
+    "share": {
+      "all": "All namespaces"
+    }
   },
   "pools": {
     "columns": {
@@ -2186,7 +2201,9 @@
       "network": "Networks",
       "namespace": "Namespaces",
       "instance": "Instances",
-      "resource": "Resources"
+      "resource": "Resources",
+      "registry": "Registries",
+      "store": "Stores"
     }
   },
   "statusBoard": {
@@ -2381,7 +2398,9 @@
         "network": "Network",
         "namespace": "Namespace",
         "instance": "Instance",
-        "resource": "Resource"
+        "resource": "Resource",
+        "registry": "Registry",
+        "store": "Store"
       }
     },
     "moreOf": "Show more {{kinds}}"
@@ -3187,7 +3206,8 @@
     "source": {
       "cluster": "Of the cluster configuration",
       "sec": "Declared by the secret",
-      "secNamed": "Declared by the secret {{sec}}"
+      "secNamed": "Declared by the secret {{sec}}",
+      "object": "The store object"
     },
     "facts": {
       "type": "Type",
@@ -3281,7 +3301,8 @@
       "byCluster": "By cluster",
       "cluster": "Cluster",
       "objectsFailed": "Could not read its objects: {{message}}",
-      "figuresComputed": "Figures computed {{age}}"
+      "figuresComputed": "Figures computed {{age}}",
+      "ofObject": "Configured in its store object:"
     },
     "snapshots": {
       "caption": "Snapshots of the store {{name}}",
@@ -3335,7 +3356,8 @@
     "open": "Open the store {{name}}",
     "card": {
       "cluster": "cluster configuration",
-      "sec": "secret {{sec}}"
+      "sec": "secret {{sec}}",
+      "object": "object {{path}}"
     },
     "check": {
       "failed": "Not reached at its last attempt: {{message}}",

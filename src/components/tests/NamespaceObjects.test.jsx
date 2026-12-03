@@ -11,7 +11,9 @@ const entryName = (item) => (item.getAttribute('aria-labelledby')
     : item.textContent);
 
 vi.mock('../../hooks/useKeyStats', () => ({
-    useKeyStats: (path) => (path === 'prod/cfg/app' ? {count: 2, size: 2048} : undefined),
+    useKeyStats: (path) => (path === 'prod/cfg/app' ? {count: 2, size: 2048}
+        : path === 'prod/registry/hub' ? {count: 1, size: 190} : undefined),
+    useDatastore: (path) => (path === 'prod/registry/hub' ? {keys: 1, size: 190, share: ['dev', 'test']} : undefined),
 }));
 
 const OBJECTS = {
@@ -67,8 +69,9 @@ describe('NamespaceObjects', () => {
 
     test('the configurations: name, keys and their size', () => {
         renderList('configs');
-        expect(headers()).toEqual(['Object', 'Keys', 'Size']);
-        expect(rows().map(texts)).toEqual([['app', '2', '2 KiB']]);
+        expect(headers()).toEqual(['Object', 'Keys', 'Size', 'Shared with']);
+        // Shared with no namespace but its own: a dash.
+        expect(rows().map(texts)).toEqual([['app', '2', '2 KiB', '–']]);
         // Each title over its values: both aligned left, the number of keys read as such.
         const titles = within(screen.getByRole('table')).getAllByRole('columnheader').slice(1);
         const cells = within(rows()[0]).getAllByRole('cell').slice(1);
@@ -78,6 +81,33 @@ describe('NamespaceObjects', () => {
             expect(cells[i]).toHaveClass('text-left');
             expect(cells[i]).not.toHaveClass('text-right');
         }
+    });
+
+    test('the registries and the stores a tab only in a namespace holding some', () => {
+        useEventStore.setState({objectStatus: {
+            ...structuredClone(OBJECTS),
+            'prod/registry/hub': {registry: {server: 'registry.example.com:5000', username: 'puller'}},
+            'prod/store/backup': {store: {type: 'tar', url: '/srv/backup'}},
+        }});
+        render(<Tabs namespace="prod"/>);
+        expect(screen.getAllByRole('listitem').map((li) => li.textContent))
+            .toEqual(['Services2!', 'Volumes1', 'Configs1', 'Secrets1', 'Registries1', 'Stores1']);
+    });
+
+    test('a registry: its server and user, then its keys and the namespaces it is shared with', () => {
+        useEventStore.setState({objectStatus: {
+            'prod/registry/hub': {registry: {server: 'registry.example.com:5000', username: 'puller'}},
+        }});
+        renderList('registries');
+        expect(headers()).toEqual(['Object', 'Server', 'Username', 'Keys', 'Size', 'Shared with']);
+        expect(rows().map(texts)).toEqual([['hub', 'registry.example.com:5000', 'puller', '1', '190 B', 'dev, test']]);
+    });
+
+    test('a store: its type and its url, a store of no keys nor share dashes', () => {
+        useEventStore.setState({objectStatus: {'prod/store/backup': {store: {type: 'tar', url: '/srv/backup'}}}});
+        renderList('stores');
+        expect(headers()).toEqual(['Object', 'Type', 'URL', 'Keys', 'Size', 'Shared with']);
+        expect(rows().map(texts)).toEqual([['backup', 'tar', '/srv/backup', '–', '–', '–']]);
     });
 
     test('the name of an object a badge opening it over the view; the row opens nothing', () => {
