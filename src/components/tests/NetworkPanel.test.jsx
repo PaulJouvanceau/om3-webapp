@@ -127,6 +127,11 @@ describe('the network panel', () => {
         expect(document.querySelector('[data-usage-ring]')).toHaveAttribute('data-usage-ring', 'down');
     });
 
+    test('one address of 65,536 used: less than the smallest share shown, not none', () => {
+        render(<UsageRing used={1} size={65536} free={65535} label="u"/>);
+        expect(screen.getByRole('group', {name: 'u'})).toHaveTextContent(/^<0\.1%/);
+    });
+
     test('the sketch: the range over the nodes, a box a node with its subnet, routed between them, its objects under each opening their panel', async () => {
         renderIn(<NetworkOverview name="backend3"/>);
         // Every node of the cluster, n3 holding no address too.

@@ -151,3 +151,14 @@ export function formatPercent(value: number, locale: string, digits = 1, fixed =
     maximumFractionDigits: digits,
   }).format(value / 100);
 }
+
+/**
+ * A usage percent, as `formatPercent`, but a share used too small to show at
+ * `digits` decimals said as less than the smallest it shows ("<0.1%"), not as
+ * none: 1 address of 65,536 used is not "0.0%".
+ */
+export function formatUsagePercent(value: number, locale: string, digits = 1, fixed = true): string {
+  const least = 10 ** -digits;
+  if (value > 0 && value < least / 2) return `<${formatPercent(least, locale, digits, fixed)}`;
+  return formatPercent(value, locale, digits, fixed);
+}

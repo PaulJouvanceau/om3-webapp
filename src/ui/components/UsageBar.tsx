@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { cn } from "../cn";
-import { formatPercent } from "../lib/format";
+import { formatUsagePercent } from "../lib/format";
 
 export type UsageState = "up" | "warn" | "down";
 
@@ -71,7 +71,7 @@ export function UsageBar({
   const tone = state ?? usageState(shown);
   return (
     <span className={cn("inline-flex items-center gap-2 whitespace-nowrap", className)}>
-      {showValue && <span data-usage-value="" className={slot}>{text ?? formatPercent(value, i18n.language, digits)}</span>}
+      {showValue && <span data-usage-value="" className={slot}>{text ?? formatUsagePercent(value, i18n.language, digits)}</span>}
       <span
         role="progressbar"
         aria-label={label}
