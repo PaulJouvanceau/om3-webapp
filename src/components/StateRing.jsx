@@ -1,6 +1,7 @@
 import React, {useState} from "react";
 import {useHref, useNavigate} from "react-router-dom";
 import {useRoomWidth} from "../ui/lib/room-width";
+import {TOUCH_QUERY, useMediaQuery} from "../ui/lib/media";
 
 const RING_RADIUS = 52;
 const ROUND = 2 * Math.PI * RING_RADIUS;
@@ -16,6 +17,12 @@ const LABEL_GAP = 11;
  */
 const LABEL_SIZE = 8;
 const LABEL_READ = 11.5;
+/**
+ * For a finger, the least height of the target of a label opening a page, in pixels,
+ * as WCAG 2.2 asks: the labels of a side that far apart at least, their targets not
+ * overlapping.
+ */
+const TOUCH_TARGET = 24;
 /** How far to a side the middle of an arc stands for its label to leave from it (the sine of its angle). */
 const SIDEWAYS = 0.6;
 /** Where a label's line leaves the ring, outside its stroke, and where it turns along the label. */
@@ -197,12 +204,15 @@ export function StateRing({parts, total = parts.reduce((sum, [, count]) => sum +
     // Its labels read on a phone: as large in the drawing as its shrinking asks.
     const [box, room] = useRoomWidth();
     const size = room ? Math.max(LABEL_SIZE, (LABEL_READ * width) / room) : LABEL_SIZE;
+    // For a finger, a label's target 24px high: its height in the drawing, as it is shrunk.
+    const touch = useMediaQuery(TOUCH_QUERY);
+    const hit = touch ? (TOUCH_TARGET * width) / (room ?? width) : 0;
     // A label too long for its side wrapped on two lines (labelLines), not run over the ring.
     const line = size + 1;
     const labels = labelled
         ? placeLabels(
             arcs.filter((a) => a.label).map((a) => ({...a, lines: labelLines(a.label.word, a.count, size)})),
-            cx, 60, 120, Math.max(LABEL_GAP, size + 3), line,
+            cx, 60, 120, Math.max(LABEL_GAP, size + 3, hit), line,
         )
         : [];
     // The part of a page pointed at, by its arc or its label: its arc thicker, its label underlined.
@@ -281,9 +291,24 @@ export function StateRing({parts, total = parts.reduce((sum, [, count]) => sum +
                                     </text>
                                 </g>
                             );
-                            return l.label.to
-                                ? <LabelLink key={l.part} to={l.label.to} title={l.label.title} onPoint={point(l.part)}>{drawn}</LabelLink>
-                                : <React.Fragment key={l.part}>{drawn}</React.Fragment>;
+                            if (!l.label.to) return <React.Fragment key={l.part}>{drawn}</React.Fragment>;
+                            // Its target the whole of its place, not its letters alone: from its line up,
+                            // its text, 24px for a finger; a little under its line. The labels of a side
+                            // that far apart (hit), their targets not overlapping.
+                            const target = Math.max(hit, l.lines.length * line + 2);
+                            return (
+                                <LabelLink key={l.part} to={l.label.to} title={l.label.title} onPoint={point(l.part)}>
+                                    <rect
+                                        data-label-target={l.part}
+                                        x={Math.min(l.x2, end)}
+                                        y={l.y + 3 - target}
+                                        width={Math.abs(end - l.x2)}
+                                        height={target}
+                                        fill="transparent"
+                                    />
+                                    {drawn}
+                                </LabelLink>
+                            );
                         })}
                     </g>
                 )}

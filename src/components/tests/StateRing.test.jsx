@@ -44,6 +44,46 @@ describe('StateRing labels', () => {
     });
 });
 
+describe('StateRing targets for a finger', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        delete window.matchMedia;
+    });
+
+    // Three labels of pages on the right side of the ring, the first three parts of four.
+    const LINKED = ['warn', 'down', 'ok'].map((part, i) => [part, 1, `stroke-${part}`, {word: part, to: `/x?s=${part}`, title: part}]);
+    const parts = [...LINKED, ['n/a', 9, 'stroke-na']];
+    /** The targets of the labels, drawn `width` pixels wide, the pointer a finger or not. */
+    const targets = (width, coarse) => {
+        window.matchMedia = vi.fn((query) => ({matches: coarse && query === '(pointer: coarse)', addEventListener() {}, removeEventListener() {}}));
+        vi.stubGlobal('ResizeObserver', class {
+            observe() {}
+            disconnect() {}
+        });
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({width});
+        const {container} = render(<MemoryRouter><StateRing parts={parts}/></MemoryRouter>);
+        return [...container.querySelectorAll('[data-label-target]')]
+            .map((rect) => ({y: Number(rect.getAttribute('y')), height: Number(rect.getAttribute('height'))}))
+            .sort((a, b) => a.y - b.y);
+    };
+
+    test('a finger on a phone: each label a target 24px high, none overlapping the next', () => {
+        const width = 256;
+        const shown = targets(width, true);
+        expect(shown).toHaveLength(3);
+        // 24px of the screen, in the units of the drawing 248 wide shown 256px wide.
+        for (const t of shown) expect(t.height * (width / 248)).toBeGreaterThanOrEqual(24 - 1e-9);
+        for (let i = 1; i < shown.length; i += 1) expect(shown[i].y).toBeGreaterThanOrEqual(shown[i - 1].y + shown[i - 1].height - 1e-9);
+    });
+
+    test('a mouse: the labels as close as their text, each its target the height of its text', () => {
+        const shown = targets(256, false);
+        expect(shown).toHaveLength(3);
+        for (const t of shown) expect(t.height * (256 / 248)).toBeLessThan(24);
+    });
+});
+
 describe('StateRing links', () => {
     test('tapped elsewhere than a link of its own, the ring lets it through to the link under it', () => {
         const {container} = render(<MemoryRouter><StateRing parts={PARTS}/></MemoryRouter>);

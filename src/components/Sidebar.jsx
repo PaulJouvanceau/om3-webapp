@@ -185,7 +185,7 @@ function NavSection({section, alerts, onNavigate, assistant}) {
                         to={section.to}
                         onClick={onNavigate}
                         aria-current={current ? "page" : undefined}
-                        className={cn(TITLE, "group flex items-center gap-0.5 rounded-(--radius-control) hover:text-ink", current && CURRENT)}
+                        className={cn(TITLE, "group flex items-center gap-0.5 rounded-(--radius-control) hover:text-ink pointer-coarse:min-h-6", current && CURRENT)}
                     >
                         {t(section.labelKey)}
                         {/* A caret after its name: a page it opens, not a heading alone (the help's), even
