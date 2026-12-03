@@ -184,18 +184,20 @@ describe("SlideOver", () => {
   test("opened and closed, the focus moved without a scroll: the page is not shifted to reveal the panel sliding in", async () => {
     const user = userEvent.setup();
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    // The elements focus was called on: the instances of the spied method.
+    const focused = () => focus.mock.instances as unknown as HTMLElement[];
     try {
       render(<Harness />);
       await user.click(screen.getByRole("button", { name: "Open node" }));
       const panel = screen.getByRole("dialog", { name: "node-1" });
-      expect(focus.mock.instances.filter((el) => el === panel).length).toBeGreaterThan(0);
-      for (const [i, el] of focus.mock.instances.entries()) {
+      expect(focused().filter((el) => el === panel).length).toBeGreaterThan(0);
+      for (const [i, el] of focused().entries()) {
         if (el === panel) expect(focus.mock.calls[i][0]).toEqual({ preventScroll: true });
       }
       focus.mockClear();
       await user.keyboard("{Escape}");
       const opener = screen.getByRole("button", { name: "Open node" });
-      const back = focus.mock.instances.findIndex((el) => el === opener);
+      const back = focused().findIndex((el) => el === opener);
       expect(back).toBeGreaterThanOrEqual(0);
       expect(focus.mock.calls[back][0]).toEqual({ preventScroll: true });
     } finally {

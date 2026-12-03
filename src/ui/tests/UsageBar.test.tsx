@@ -43,7 +43,7 @@ describe("UsageBar", () => {
   });
 
   test("writes the value and draws the bar beside it, in its state colour", () => {
-    render(<UsageBar value={63.47} label="Usage" title="3/5" />);
+    render(<UsageBar value={63.47} label="Usage" />);
     expect(screen.getByText("63.5%")).toBeInTheDocument();
     const bar = screen.getByRole("progressbar", { name: "Usage" });
     expect(bar).toHaveAttribute("aria-valuenow", "63.5");

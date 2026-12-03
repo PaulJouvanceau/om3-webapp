@@ -137,10 +137,12 @@ describe("ObjectIcon", () => {
     kind: "text-icon-tag",
     pool: "text-icon-disk",
     store: "text-icon-disk",
+    array: "text-icon-disk",
     heartbeat: "text-icon-network",
     config: "text-icon-network",
     secret: "text-icon-dashboard",
     account: "text-icon-dashboard",
+    registry: "text-icon-dashboard",
   };
 
   test.each(Object.entries(TINTS) as [ObjectKind, string][])(

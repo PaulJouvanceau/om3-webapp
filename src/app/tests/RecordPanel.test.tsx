@@ -101,7 +101,7 @@ describe("record panels", () => {
     const panel = screen.getByRole("dialog", { name: "lo" });
     expect(within(panel).queryByRole("button", { name: /^Actions: / })).not.toBeInTheDocument();
     act(() => {
-      useActionTracker.setState({ tracked: [], revealed: 0 });
+      useActionTracker.setState({ tracked: [] });
     });
   });
 

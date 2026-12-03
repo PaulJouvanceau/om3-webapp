@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { hasTimestamp, NotProvisionedMark, RpoBreachedMark, StoppedMark } from "../components/StateMarks";
@@ -22,7 +23,7 @@ describe("StoppedMark", () => {
   });
 
   test("draws the pause bars, not the stop square a gray down is drawn with", () => {
-    const glyph = (el: JSX.Element) => render(el).container.querySelector("svg")?.innerHTML;
+    const glyph = (el: ReactElement) => render(el).container.querySelector("svg")?.innerHTML;
     const mark = render(<StoppedMark />).container.querySelector("svg")?.innerHTML;
     expect(mark).toBe(glyph(<PauseIcon />));
     expect(mark).not.toBe(glyph(<StopIcon />));
@@ -42,8 +43,8 @@ describe("RpoBreachedMark", () => {
 });
 
 describe("NotProvisionedMark", () => {
-  test("a P in a red pill, named, its tooltip the label or the title given", () => {
-    render(<NotProvisionedMark label="Instance on node n1 is not provisioned" title="not provisioned" />);
+  test("a P in a red pill, named by its label", () => {
+    render(<NotProvisionedMark label="Instance on node n1 is not provisioned" />);
     const mark = screen.getByRole("img", { name: "Instance on node n1 is not provisioned" });
     expect(mark).toHaveTextContent(/^P$/);
     expect(mark).toHaveClass("border-state-down", "text-state-down");

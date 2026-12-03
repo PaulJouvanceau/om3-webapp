@@ -4,7 +4,8 @@
     "lib": ["DOM", "DOM.Iterable", "ESNext"],
     "allowJs": true, // Enable support for JavaScript (.js and .jsx)
     "jsx": "react-jsx", // Support React's JSX transform
-    "moduleResolution": "node",
+    "module": "ESNext",
+    "moduleResolution": "bundler", // As Vite resolves them: the "exports" of a package, its types with them
     "strict": true, // Enforces strict type checking
     "esModuleInterop": true,
     "resolveJsonModule": true,
