@@ -687,6 +687,8 @@ describe('ConfigSection Component', () => {
             expect(await screen.findByText('Secret values are shown as ********.')).toBeInTheDocument();
             const show = screen.getByRole('button', {name: 'Show secrets'});
             expect(show).toHaveAttribute('aria-pressed', 'false');
+            // Disabled while the file is read: clicked once it is.
+            await waitFor(() => expect(show).toBeEnabled());
 
             await act(() => user.click(show));
             await waitFor(() => expect(configFileGets().at(-1)[0]).toContain('redact-secrets=false'));
@@ -757,6 +759,9 @@ describe('ConfigSection Component', () => {
         test('masks the shown secrets again on their own after 10 seconds', async () => {
             renderConfig({configDialogOpen: true});
             const show = await screen.findByRole('button', {name: 'Show secrets'});
+            // Disabled while the file is read: a click then shows nothing, as a slow
+            // machine lets it happen. The file read, before the clock is frozen.
+            await waitFor(() => expect(show).toBeEnabled());
             vi.useFakeTimers();
             try {
                 fireEvent.click(show);
@@ -782,6 +787,8 @@ describe('ConfigSection Component', () => {
         test('hides the secrets again each time the dialog opens', async () => {
             const {rerender} = renderConfig({configDialogOpen: true});
             const show = await screen.findByRole('button', {name: 'Show secrets'});
+            // Disabled while the file is read: clicked once it is.
+            await waitFor(() => expect(show).toBeEnabled());
             await act(() => user.click(show));
             await waitFor(() => expect(configFileGets().at(-1)[0]).toContain('redact-secrets=false'));
 
