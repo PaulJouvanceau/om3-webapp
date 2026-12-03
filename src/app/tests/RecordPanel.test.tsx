@@ -128,7 +128,7 @@ describe("record panels", () => {
     const title = screen.getByRole("heading", { name: "ns1/svc/web" });
     expect(title).toHaveAttribute("title", "ns1/svc/web");
     expect(title).toHaveTextContent(/^ns1\/svc\/web$/);
-    const [namespace, kind, name] = [...title.children];
+    const [namespace, kind, name] = [...title.querySelectorAll("span")];
     // The namespace given up first, the name only once nothing of the namespace is left.
     expect(namespace).toHaveTextContent(/^ns1$/);
     expect(namespace).toHaveClass("truncate", "shrink-[1000]", "min-w-[1.5em]");
@@ -139,6 +139,18 @@ describe("record panels", () => {
     expect(name).toHaveTextContent(/^web$/);
     expect(name).toHaveClass("truncate");
     expect(name).not.toHaveClass("shrink-[1000]");
+  });
+
+  test("on a phone, the title on two lines rather than cut: after its kind, a name longer than a line cut where it must, two lines at most", () => {
+    renderView();
+    fireEvent.click(screen.getByRole("button", { name: "web" }));
+    const title = screen.getByRole("heading", { name: "ns1/svc/web" });
+    expect(title).toHaveClass("max-md:line-clamp-2", "max-md:[overflow-wrap:anywhere]");
+    // Each part wraps there, not cut to its own "…".
+    for (const part of title.querySelectorAll("span")) expect(part).toHaveClass("max-md:whitespace-normal");
+    // The line broken after the kind: "ns1/svc/", then "web".
+    const kind = title.querySelectorAll("span")[1];
+    expect(kind.nextElementSibling?.tagName).toBe("WBR");
   });
 
   test("a value without an id stays plain text", () => {
