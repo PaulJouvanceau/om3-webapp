@@ -295,6 +295,28 @@ describe('the skills of the assistant, asked with /', () => {
         expect(list()).toBeNull();
     });
 
+    test('the procedure chosen for the next message, gone from the list read again, is taken off and said so', async () => {
+        let refuse;
+        mocks.client.run.mockImplementationOnce(() => new Promise((_ok, ko) => {
+            refuse = () => ko(new AiAgentError('invalid_skill', 'The agent refused the name of this procedure. Choose it again in the list.'));
+        }));
+        await renderReady();
+        fireEvent.change(box(), {target: {value: '/node-m'}});
+        fireEvent.keyDown(box(), {key: 'Enter'});
+        fireEvent.change(box(), {target: {value: 'go'}});
+        fireEvent.keyDown(box(), {key: 'Enter'});
+        await waitFor(() => expect(mocks.client.run).toHaveBeenCalledTimes(1));
+        // While it runs, another procedure chosen for the next message.
+        fireEvent.change(box(), {target: {value: '/morning'}});
+        fireEvent.keyDown(box(), {key: 'Enter'});
+        expect(tag('morning-check')).toBeInTheDocument();
+        mocks.client.listSkills.mockResolvedValue(skills.filter((skill) => skill.name !== 'morning-check'));
+        await act(async () => refuse());
+        await waitFor(() => expect(mocks.client.listSkills).toHaveBeenCalledTimes(2));
+        expect(await screen.findByText('The procedure “morning-check” is no longer available to you: it was removed from your message.')).toBeInTheDocument();
+        expect(tag('morning-check')).toBeNull();
+    });
+
     test('an agent that serves no skill, or a list that cannot be read or is empty, lists none', async () => {
         mocks.client.getCapabilities.mockResolvedValue({feedback: false, models: false, skills: false});
         const view = render(<AiChat/>, {wrapper: ChatWrapper});

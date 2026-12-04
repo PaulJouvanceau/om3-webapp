@@ -3,7 +3,7 @@ import {act, render, screen, fireEvent, waitFor, within} from '@testing-library/
 import '@testing-library/jest-dom';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
 import {MemoryRouter, useLocation} from 'react-router-dom';
-import {StoreConfig, StoreOverview, StoreSnapshots} from '../StorePanel';
+import {StoreConfig, StoreOverview, StoreSnapshots, StoreSourceText} from '../StorePanel';
 import {StoreWizard} from '../StoreWizard';
 import KEYWORDS from '../../app/tests/store-keywords.fixture.json';
 
@@ -490,4 +490,74 @@ describe('the store panel', () => {
             SORTED.splice(0, SORTED.length, ...[...SNAPSHOTS].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
         }
     }, 60_000);
+
+    describe('what could not be read or done', () => {
+        /** The default daemon, but for what `fail` answers. */
+        const answering = (fail) => {
+            const daemon = global.fetch.getMockImplementation();
+            global.fetch.mockImplementation(async (url, options = {}) => fail(String(url), options) ?? daemon(url, options));
+        };
+        const refused = (detail, status = 500) => new Response(JSON.stringify({detail}), {status, headers: {'Content-Type': 'application/json'}});
+
+        test('the snapshots not read: said, no row', async () => {
+            answering((u) => (u.startsWith('/api/store/snapshot') ? refused('store offline') : undefined));
+            renderIn(<StoreSnapshots name="tar1"/>);
+            expect(await screen.findByText(/Could not read the snapshots: .*store offline/)).toBeInTheDocument();
+            expect(document.querySelectorAll('[data-snapshot]')).toHaveLength(0);
+        });
+
+        test('the objects of a store not read: said under its objects, its figures kept', async () => {
+            answering((u) => (u.startsWith('/api/store/object') ? refused('index locked') : undefined));
+            renderIn(<StoreOverview name="tar1"/>);
+            expect(await screen.findByText(/Could not read its objects: .*index locked/)).toBeInTheDocument();
+            expect(screen.getByRole('region', {name: 'Store'})).toBeInTheDocument();
+        });
+
+        test('a deletion failing on the way: said in the dialog, the snapshot kept and selected', async () => {
+            answering((u, options) => {
+                if (options.method === 'DELETE') throw new Error('network down');
+                return undefined;
+            });
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            fireEvent.click(within(table).getByRole('checkbox', {name: 'Select the snapshot s3 of ns/svc/web'}));
+            fireEvent.click(within(screen.getByRole('toolbar', {name: 'Selected snapshots'})).getByRole('button', {name: 'Delete 1 snapshot'}));
+            const dialog = screen.getByRole('dialog', {name: 'Delete 1 snapshot?'});
+            fireEvent.click(within(dialog).getByRole('button', {name: 'Delete 1 snapshot'}));
+            await waitFor(() => expect(dialog).toHaveTextContent(/s3: network down/));
+            expect(table.querySelector('[data-snapshot=s3]')).not.toBeNull();
+        });
+
+        test('around a date the daemon cannot answer for: neither neighbour said, the date cleared shows them all again', async () => {
+            answering((u) => (/[?&]limit=1(&|$)/.test(u) ? refused('timeout') : undefined));
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            const when = screen.getByRole('region', {name: 'When'});
+            fireEvent.change(within(when).getByLabelText('Around'), {target: {value: '2026-10-20T00:00'}});
+            await waitFor(() => expect(when.querySelector('[data-around]')).toHaveTextContent('None before · none after'));
+            // The date cleared: no neighbour said, every snapshot again.
+            fireEvent.change(within(when).getByLabelText('Around'), {target: {value: ''}});
+            await waitFor(() => expect(when.querySelector('[data-around]')).toBeNull());
+            await waitFor(() => expect(table.querySelectorAll('[data-snapshot]')).toHaveLength(3));
+            expect(within(when).getByRole('button', {name: 'All'})).toHaveAttribute('aria-pressed', 'true');
+        });
+    });
+
+    test('a store declared by a store object: said so, the object a click away, its configuration there', () => {
+        renderIn(<StoreSourceText source={{kind: 'object', path: 'ns1/store/s3'}}/>);
+        expect(screen.getByText('The store object')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'ns1/store/s3'}));
+        expect(decodeURIComponent(screen.getByTestId('search').textContent)).toContain('peek=object:ns1/store/s3');
+    });
+
+    test('the configuration of a store object: configured in it, opened on its configuration', () => {
+        mockGrants.value = {root: null};
+        renderIn(<StoreConfig name="ns1/store/s3"/>);
+        expect(screen.getByText(/Configured in its store object:/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'ns1/store/s3'}));
+        const search = decodeURIComponent(screen.getByTestId('search').textContent);
+        expect(search).toContain('peek=object:ns1/store/s3');
+        expect(search).toContain('config');
+        expect(screen.queryByRole('button', {name: /Edit the configuration/})).toBeNull();
+    });
 });

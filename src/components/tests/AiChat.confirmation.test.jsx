@@ -225,4 +225,47 @@ describe('the confirmation card', () => {
         expect(name).toHaveProperty('tagName', 'CODE');
         expect(name).toHaveClass('font-semibold');
     });
+
+    test('says the warnings of the preview, in the tone of a warning', async () => {
+        const card = await reload(pendingConfirmation({
+            preview: {summary: {text: 'Stop', key: 'stop_instance', params: {path: 'test/svc/web', node: 'dev5n1'}}, warnings: ['web is frozen on dev5n1', 'a resource is standby']},
+        }));
+        const warning = within(card).getByText('web is frozen on dev5n1');
+        expect(warning).toHaveClass('text-state-warn');
+        expect(within(card).getByText('a resource is standby')).toHaveClass('text-state-warn');
+    });
+
+    test('says a call without arguments takes none', async () => {
+        const card = await reload(pendingConfirmation({tool: {name: 'list_nodes_frozen', title: 'Freeze all', destructive: false}, arguments: {}}));
+        expect(within(card).getByText('No arguments.')).toBeInTheDocument();
+        expect(within(card).queryByText('Arguments of the call')).toBeNull();
+    });
+
+    test('Enter in the form of the arguments approves with the changes, not while they are invalid', async () => {
+        const card = await reload(pendingConfirmation({
+            tool: {name: 'scale_object', title: 'Scale object', destructive: true},
+            arguments: {path: 'web', count: 2},
+            editable: true,
+            input_schema: {
+                type: 'object',
+                properties: {path: {type: 'string', minLength: 1}, count: {type: 'integer', minimum: 1}},
+                required: ['path'],
+            },
+        }));
+        mocks.client.run.mockResolvedValue({type: 'RUN_FINISHED', outcome: 'success', turnId: 'turn-1', tokens: null});
+        fireEvent.click(within(card).getByRole('button', {name: 'Edit'}));
+        const form = within(card).getByRole('form', {name: 'Arguments of the action'});
+        fireEvent.change(within(form).getByRole('textbox', {name: /count/}), {target: {value: '0'}});
+        fireEvent.submit(form);
+        expect(mocks.client.run).not.toHaveBeenCalled();
+        fireEvent.change(within(form).getByRole('textbox', {name: /count/}), {target: {value: '3'}});
+        fireEvent.submit(form);
+        await waitFor(() =>
+            expect(mocks.client.run).toHaveBeenCalledWith(
+                'existing',
+                expect.objectContaining({resume: {interruptId: 'confirmation-1', approved: true, editedArgs: {path: 'web', count: 3}}}),
+                expect.anything()
+            )
+        );
+    });
 });

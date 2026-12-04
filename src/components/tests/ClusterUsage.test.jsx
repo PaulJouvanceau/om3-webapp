@@ -101,4 +101,17 @@ describe('ClusterUsage', () => {
         view();
         expect(screen.getByText('The usage of the whole nodes is not shown to your grants.')).toBeInTheDocument();
     });
+
+    test('a node not read beside those told: the tree of the others, the one not read named under it', () => {
+        readings.current = {
+            ...TOLD,
+            usage: {n1: TOLD.usage.n1},
+            totals: {n1: TOLD.totals.n1},
+            namespaces: {n1: TOLD.namespaces.n1},
+            errors: {n2: 'HTTP 500'},
+        };
+        view();
+        expect(lines()[0]).toEqual(['opensvc.slice', '1 cpu', '4 GiB']);
+        expect(screen.getByText('Not read: n2')).toBeInTheDocument();
+    });
 });

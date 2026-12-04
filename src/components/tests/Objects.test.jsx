@@ -435,6 +435,14 @@ describe('Objects Component', () => {
             .toEqual(['Open the instance of test-ns/svc/test1 on node1', 'Open the instance of test-ns/svc/test1 on node2']);
     });
 
+    test('the state of an instance in its node cell opens the panel of that instance, not the object\'s', async () => {
+        setup({}, '', {isWideScreen: true, isMobile: false});
+        await waitForLoad();
+        fireEvent.click(within(objectRow('test-ns/svc/test1')).getByRole('button', {name: 'Open the instance of test-ns/svc/test1 on node2'}));
+        await waitFor(() => expect(screen.getByTestId('router-search')).toHaveTextContent('peek=instance:test-ns/svc/test1@node2'));
+        expect(screen.getByTestId('router-search')).not.toHaveTextContent('peek=object:');
+    });
+
     describe('object property columns', () => {
         const propertyState = {
             objectStatus: {
@@ -2212,6 +2220,23 @@ describe('Objects Component', () => {
             expect(name).not.toHaveAttribute('colspan');
             expect(name.nextElementSibling).toHaveAttribute('colspan', String(rowCells(objectRows()[0]).length - 2));
             fireEvent.click(within(line).getByRole('rowheader'));
+            await waitFor(() => expect(screen.getByTestId('router-search')).toHaveTextContent('peek=namespace:prod&peektab=config'));
+        });
+
+        test('a namespace line from the keyboard: Enter opens its configuration, Space selects its objects, another key nothing', async () => {
+            setup({objectStatus: {
+                'prod/svc/web': {avail: 'up'}, 'prod/svc/api': {avail: 'up'}, 'dev/svc/x': {avail: 'up'},
+            }, objectInstanceStatus: {}}, '', {isWideScreen: true, isMobile: false});
+            await waitForLoad();
+            const line = namespaceRows()[1];
+            fireEvent.keyDown(line, {key: 'a'});
+            // A key on what the line holds, its checkbox, is that one's.
+            fireEvent.keyDown(within(line).getByRole('checkbox'), {key: 'Enter'});
+            expect(screen.getByTestId('router-search')).not.toHaveTextContent('peek=');
+            expect(screen.queryByText(/selected/)).toBeNull();
+            fireEvent.keyDown(line, {key: ' '});
+            expect(screen.getByText('2 selected')).toBeInTheDocument();
+            fireEvent.keyDown(line, {key: 'Enter'});
             await waitFor(() => expect(screen.getByTestId('router-search')).toHaveTextContent('peek=namespace:prod&peektab=config'));
         });
 

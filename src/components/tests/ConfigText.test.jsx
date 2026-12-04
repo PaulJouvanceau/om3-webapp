@@ -29,6 +29,11 @@ describe('findKeyword', () => {
         expect(find('DEFAULT', 'nodes')).toBe('The nodes.');
         expect(find('env', 'FOO')).toBeNull();
     });
+
+    test('of a driver type not given, every candidate typed: the first listed', () => {
+        expect(find('fs#1', 'mnt_opt')).toBe('ext4 options.');
+        expect(find('fs#1', 'mnt_opt', 'btrfs')).toBe('ext4 options.');
+    });
 });
 
 // As the daemon answers a keyword asked by section and option, the driver of the section resolved.

@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { setHistoryGrouping, typeOf, usePanelHistory } from "../panel-history";
+import { setHistoryGrouping, typeOf, useHistoryGrouping, usePanelHistory } from "../panel-history";
 import { reloadRecordHistory, useRecordHistory } from "../record-history";
 
 beforeEach(() => {
@@ -68,5 +68,53 @@ describe("usePanelHistory", () => {
       result.current.clear();
     });
     expect(result.current.entries).toEqual([]);
+  });
+});
+
+describe("the grouping of the history, and its sections in time", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  test("remembered in the browser, read back at load", async () => {
+    const { result } = renderHook(() => useHistoryGrouping());
+    act(() => result.current.set("kind"));
+    expect(result.current.value).toBe("kind");
+    expect(localStorage.getItem("om3.panelHistory.grouping")).toBe("kind");
+    vi.resetModules();
+    const fresh = await import("../panel-history");
+    expect(renderHook(() => fresh.useHistoryGrouping()).result.current.value).toBe("kind");
+  });
+
+  test("a storage that refuses the choice still groups so until a reload", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage refused");
+    });
+    const { result } = renderHook(() => useHistoryGrouping());
+    act(() => result.current.set("kind"));
+    expect(result.current.value).toBe("kind");
+    expect(localStorage.getItem("om3.panelHistory.grouping")).not.toBe("kind");
+  });
+
+  test("a storage that cannot be read groups by time", async () => {
+    localStorage.setItem("om3.panelHistory.grouping", "kind");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("storage refused");
+    });
+    vi.resetModules();
+    const fresh = await import("../panel-history");
+    expect(renderHook(() => fresh.useHistoryGrouping()).result.current.value).toBe("time");
+  });
+
+  test("a record shown ages from a section to the next while the history is on screen", () => {
+    vi.useFakeTimers();
+    show(["node", "n1"]);
+    const { result } = renderHook(() => usePanelHistory(""));
+    expect(result.current.entries[0]?.section).toBe("now");
+    act(() => {
+      vi.advanceTimersByTime(6 * 60 * 1000);
+    });
+    expect(result.current.entries[0]?.section).toBe("hour");
   });
 });

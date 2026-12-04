@@ -35,3 +35,20 @@ FzAKBggqhkjOPQQDAgNJADBGAiEAqxR349mYGvbtsOXGgQAYgisVYPkZSGsV7vK8
 Wrj40VkCIQCT6/BKztfB9BwtlWvrsi0dzjLtxI0kGtGcSZR0cgzGTw==
 -----END CERTIFICATE-----
 `;
+
+/**
+ * An Ed25519 certificate, self-signed, its common name a BMPString (日本), its
+ * extensions odd: an alternative IP address of 8 bytes, a key usage that is not a
+ * BIT STRING, and an extension of an unknown OID (1.2.3.4).
+ */
+export const ODD_PEM = `-----BEGIN CERTIFICATE-----
+MIIBUjCCAQSgAwIBAgIUdfkNKygYr5EEp9MRG7Axrq7s6WQwBQYDK2VwMCExEDAO
+BgNVBAoTB09wZW5TVkMxDTALBgNVBAMeBGXlZywwIBcNMjYxMjA0MDgyNDAwWhgP
+MjEyNjExMTAwODI0MDBaMCExEDAOBgNVBAoTB09wZW5TVkMxDTALBgNVBAMeBGXl
+ZywwKjAFBgMrZXADIQB8GwOVKcPXHnSqOlmtcOpsTZcNr8nMytVZk6lKWDt/76NM
+MEowEwYDVR0RBAwwCocICgAAAP8AAAAwCQYDVR0PBAIFADAJBgMqAwQEAgUAMB0G
+A1UdDgQWBBSZijptphWpHZ3+/KNZpiugPhDAVjAFBgMrZXADQQAyJ2c1yj62uW2i
+LU1VOTzwo2MQKfCD6zxOglnMIJqi685e0j5+af9lHpYJBtYBqdynyBS1sKXGiZBY
+5yWEm5oD
+-----END CERTIFICATE-----
+`;

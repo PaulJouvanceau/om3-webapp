@@ -87,6 +87,23 @@ describe("rows on demand", () => {
     expect(options[0].root).toBe(document.getElementById("page"));
   });
 
+  test("nothing scrolling the rows: watched from the viewport", () => {
+    const options: IntersectionObserverInit[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(_: unknown, init: IntersectionObserverInit) {
+          options.push(init);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    scrolling(() => false);
+    render(<List total={250} order="a" />);
+    expect(options[0].root).toBeNull();
+  });
+
   test("asked for with its button; what the list holds changed, the first ones again", () => {
     const { rerender } = render(<List total={250} order="a" />);
     fireEvent.click(screen.getByRole("button", { name: "Show 100 more" }));

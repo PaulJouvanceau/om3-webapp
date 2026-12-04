@@ -87,6 +87,13 @@ describe('ConfigValidation', () => {
         expect(screen.queryByText(/changed since it was validated/)).toBeNull();
     });
 
+    test('the node not reached: the reason of the failure said', async () => {
+        global.fetch = vi.fn(() => Promise.reject(new Error('connection refused')));
+        render(<Validation/>);
+        await run();
+        expect(screen.getByText('The configuration could not be validated: connection refused')).toBeInTheDocument();
+    });
+
     test('another address, the result of the last one gone', async () => {
         answer(200, {kind: 'ConfigAlertList', items: []});
         const {rerender} = render(<Validation/>);

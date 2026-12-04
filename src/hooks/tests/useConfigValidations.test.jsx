@@ -171,4 +171,44 @@ describe("useConfigValidations", () => {
         await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
         expect(theirs.result.current.size).toBe(0);
     });
+    test("the storage of the tab unreadable: taken for none kept, validated again", async () => {
+        sessionStorage.setItem("om3-webapp.configValidations", "{not json");
+        const fetch = vi.spyOn(global, "fetch").mockImplementation(answers);
+        const {result} = renderHook(() => useConfigValidations(names, {instances, configs}));
+        expect(result.current.size).toBe(0);
+        await waitFor(() => expect(result.current).toEqual(expected));
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    test("no storage of the tab: the results kept for the tab's life only, not asked again meanwhile", async () => {
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+            throw new Error("QuotaExceededError");
+        });
+        const fetch = vi.spyOn(global, "fetch").mockImplementation(answers);
+        const first = renderHook(() => useConfigValidations(names, {instances, configs}));
+        await waitFor(() => expect(first.result.current).toEqual(expected));
+        // The save attempted, refused, nothing thrown.
+        await waitFor(() => expect(Storage.prototype.setItem).toHaveBeenCalled());
+        expect(sessionStorage.getItem("om3-webapp.configValidations")).toBeNull();
+        first.unmount();
+        const again = renderHook(() => useConfigValidations(names, {instances, configs}));
+        expect(again.result.current).toEqual(expected);
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    test("forgotten, the storage of the tab refusing it: nothing thrown, what the tab kept read back", async () => {
+        const fetch = vi.spyOn(global, "fetch").mockImplementation(answers);
+        const first = renderHook(() => useConfigValidations(names, {instances, configs}));
+        await waitFor(() => expect(first.result.current).toEqual(expected));
+        await waitFor(() => expect(sessionStorage.getItem("om3-webapp.configValidations")).toContain("ns/svc/a"));
+        first.unmount();
+        vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+            throw new Error("SecurityError");
+        });
+        expect(() => resetConfigValidations()).not.toThrow();
+        const again = renderHook(() => useConfigValidations(names, {instances, configs}));
+        expect(again.result.current).toEqual(expected);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        vi.mocked(Storage.prototype.removeItem).mockRestore();
+    });
 });

@@ -116,5 +116,59 @@ describe("ConsoleDisplay", () => {
         expect(client.disconnected).toBe(true);
         expect(client.channel.closed).toBe(true);
     });
-});
 
+    test("without a session token, says so and asks no ticket", async () => {
+        localStorage.removeItem("authToken");
+        render(<ConsoleDisplay target={TARGET}/>);
+        expect(await screen.findByText("Auth token not found.")).toBeInTheDocument();
+        expect(requestConsoleTicket).not.toHaveBeenCalled();
+        expect(clients).toHaveLength(0);
+    });
+
+    test("a ticket refused is said, no display opened", async () => {
+        requestConsoleTicket.mockRejectedValue(new Error("403 forbidden"));
+        render(<ConsoleDisplay target={TARGET}/>);
+        expect(await screen.findByText("Failed to open console: 403 forbidden")).toBeInTheDocument();
+        expect(clients).toHaveLength(0);
+        expect(screen.getByRole("button", {name: "Send Ctrl+Alt+Del"})).toBeDisabled();
+    });
+
+    test("closed before its ticket came: no display opened, nothing said of a refusal after", async () => {
+        let grant;
+        let refuse;
+        requestConsoleTicket
+            .mockReturnValueOnce(new Promise((resolve) => {
+                grant = resolve;
+            }))
+            .mockReturnValueOnce(new Promise((resolve, reject) => {
+                refuse = reject;
+            }));
+        const statuses = [];
+        const first = render(<ConsoleDisplay target={TARGET} onStatus={(status) => statuses.push(status)}/>);
+        await waitFor(() => expect(requestConsoleTicket).toHaveBeenCalledTimes(1));
+        first.unmount();
+        await act(async () => grant({ticket: "late", port: 1216}));
+        expect(clients).toHaveLength(0);
+
+        const second = render(<ConsoleDisplay target={TARGET} onStatus={(status) => statuses.push(status)}/>);
+        await waitFor(() => expect(requestConsoleTicket).toHaveBeenCalledTimes(2));
+        second.unmount();
+        await act(async () => refuse(new Error("too late")));
+        expect(statuses).not.toContain("failed");
+    });
+
+    test("closing ends the socket even when the client already went, and says nothing of its close", async () => {
+        const statuses = [];
+        const {unmount} = render(<ConsoleDisplay target={TARGET} onStatus={(status) => statuses.push(status)}/>);
+        await waitFor(() => expect(clients).toHaveLength(1));
+        const client = clients[0];
+        client.disconnect = () => {
+            throw new Error("already disconnected");
+        };
+        expect(() => unmount()).not.toThrow();
+        expect(client.channel.closed).toBe(true);
+        client.channel.dispatchEvent(new CloseEvent("close", {reason: "gone"}));
+        expect(statuses).not.toContain("failed");
+        expect(statuses).not.toContain("ended");
+    });
+});

@@ -48,6 +48,11 @@ describe("peek steps", () => {
     expect(stepIcon({ kind: "object", id: "ns1/svc/web" })).toBe("service");
     expect(stepIcon({ kind: "object", id: "vol/data" })).toBe("disk");
     expect(stepIcon({ kind: "network", id: "lo" })).toBe("network");
+    expect(stepIcon({ kind: "array", id: "a1" })).toBe("array");
+  });
+
+  test("a record of a kind not known shows the icon of a service", () => {
+    expect(stepIcon({ kind: "unknown", id: "x" })).toBe("service");
   });
 
   test("a record is named by its id", () => {

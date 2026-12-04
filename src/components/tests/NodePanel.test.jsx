@@ -681,6 +681,70 @@ describe('NodeDetailPanel', () => {
         expect(requests.filter((r) => r.method === 'PUT')).toEqual([]);
     });
 
+    test('a frozen node says so in its monitor, with how long ago', () => {
+        useEventStore.setState({nodeStatus: {dev3n1: {frozen_at: '2026-10-10T12:00:00Z'}}});
+        renderPanel();
+        const monitor = within(panel()).getByRole('region', {name: 'Monitor'});
+        // The snowflake, said to screen readers, then since when.
+        expect(monitor).toHaveTextContent(/Frozenfrozen/);
+        expect(monitor).not.toHaveTextContent('FrozenNo');
+        expect(monitor.querySelector('time[datetime="2026-10-10T12:00:00.000Z"]')).not.toBeNull();
+    });
+
+    test('the file as stored not read: no editor, why said', async () => {
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        global.fetch.mockImplementationOnce(async () => new Response(JSON.stringify({detail: 'file locked'}), {status: 500}));
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        expect(await within(panel()).findByRole('alert')).toHaveTextContent('file locked');
+        expect(within(panel()).queryByRole('textbox', {name: 'Node configuration file'})).toBeNull();
+    });
+
+    test('an edit cancelled leaves the file as it was, nothing written', async () => {
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        const editor = await within(panel()).findByRole('textbox', {name: 'Node configuration file'});
+        fireEvent.change(editor, {target: {value: 'garbage'}});
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Cancel'}));
+        expect(within(panel()).queryByRole('textbox', {name: 'Node configuration file'})).toBeNull();
+        expect(within(panel()).getByLabelText('Node configuration file')).toHaveTextContent('env = TST');
+        expect(requests.filter((r) => r.method === 'PUT')).toEqual([]);
+    });
+
+    test('a write refused keeps the editor open, says why there and in the actions tray', async () => {
+        const answer = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (options.method === 'PUT'
+            ? new Response(JSON.stringify({detail: 'syntax error'}), {status: 400})
+            : answer(url, options)));
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        const editor = await within(panel()).findByRole('textbox', {name: 'Node configuration file'});
+        fireEvent.change(editor, {target: {value: `${CONFIG}bad\n`}});
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Save'}));
+        expect(await within(panel()).findByRole('alert')).toHaveTextContent('Failed to update config: syntax error');
+        expect(within(panel()).getByRole('textbox', {name: 'Node configuration file'})).toHaveValue(`${CONFIG}bad\n`);
+        expect(trayEntries()).toEqual([['Update the configuration', 'dev3n1', 'refused', expect.stringMatching(/syntax error/)]]);
+    });
+
+    test('a write that fails on the way keeps the editor open, the error said there and in the actions tray', async () => {
+        const answer = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => {
+            if (options.method === 'PUT') throw new Error('network down');
+            return answer(url, options);
+        });
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        const editor = await within(panel()).findByRole('textbox', {name: 'Node configuration file'});
+        fireEvent.change(editor, {target: {value: `${CONFIG}x = 1\n`}});
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Save'}));
+        expect(await within(panel()).findByRole('alert')).toHaveTextContent('Failed to update config: network down');
+        expect(trayEntries()).toEqual([['Update the configuration', 'dev3n1', 'refused', 'network down']]);
+        expect(within(panel()).getByRole('button', {name: 'Save'})).toBeEnabled();
+    });
+
     test('its schedules, its drivers and capabilities filtered, its logs', async () => {
         renderPanel('?peek=node:dev3n1&peektab=schedules');
         const schedules = await within(panel()).findByRole('table', {name: 'Schedules'});
@@ -753,6 +817,50 @@ describe('NodeDetailPanel', () => {
         })));
         await waitFor(() => expect(reads()).toBe(2));
         expect(within(panel()).getByRole('button', {name: 'Rescan'})).toBeEnabled();
+    });
+
+    describe('a capabilities scan not followed', () => {
+        const scanAnswering = (respond) => {
+            const answer = global.fetch.getMockImplementation();
+            global.fetch.mockImplementation(async (url, options = {}) => {
+                if (options.method !== 'POST' || !url.endsWith('/action/scan/capabilities')) return answer(url, options);
+                requests.push({method: 'POST', url, body: options.body});
+                return respond();
+            });
+        };
+        const scans = () => useActionTracker.getState().tracked.map((e) => [e.action, e.subject, e.state, e.error ?? null]);
+        const capabilityReads = () => requests.filter((r) => r.method === 'GET' && r.url.endsWith('/capabilities')).length;
+        const rescan = async () => {
+            renderPanel('?peek=node:dev3n1&peektab=drivers');
+            await within(panel()).findByRole('table', {name: 'Drivers'});
+            expect(capabilityReads()).toBe(1);
+            fireEvent.click(within(panel()).getByRole('button', {name: 'Rescan'}));
+        };
+
+        test('refused: said in the actions tray, the button free again, nothing read again', async () => {
+            scanAnswering(() => new Response(JSON.stringify({detail: 'scan busy'}), {status: 409}));
+            await rescan();
+            await waitFor(() => expect(scans()).toEqual([['capabilities', 'dev3n1', 'refused', expect.stringMatching(/scan busy/)]]));
+            expect(within(panel()).getByRole('button', {name: 'Rescan'})).toBeEnabled();
+            expect(capabilityReads()).toBe(1);
+        });
+
+        test('done before the daemon answered, no execution to follow: the capabilities read again at once', async () => {
+            scanAnswering(() => new Response(JSON.stringify({}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            await rescan();
+            await waitFor(() => expect(capabilityReads()).toBe(2));
+            expect(within(panel()).getByRole('button', {name: 'Rescan'})).toBeEnabled();
+        });
+
+        test('failed on the way: said in the actions tray, the button free again', async () => {
+            scanAnswering(() => {
+                throw new Error('network down');
+            });
+            await rescan();
+            await waitFor(() => expect(scans()).toEqual([['capabilities', 'dev3n1', 'refused', 'network down']]));
+            expect(within(panel()).getByRole('button', {name: 'Rescan'})).toBeEnabled();
+            expect(capabilityReads()).toBe(1);
+        });
     });
 
     test('its events, read for the node alone, in a tab', async () => {
@@ -997,6 +1105,43 @@ describe('NodeDetailPanel', () => {
             fireEvent.click(chip('Overview'));
             expect(screen.getByTestId('location')).not.toHaveTextContent('view=');
             expect(await within(panel()).findByRole('table', {name: 'Components'})).toBeInTheDocument();
+        });
+
+        test('the executions filtered by what they run, from the first page', async () => {
+            await openDaemon();
+            fireEvent.click(chip('Executions'));
+            const execs = await within(panel()).findByRole('table', {name: 'Executions'});
+            const total = api['daemon/exec'].items.length;
+            expect(within(execs).getAllByRole('row').slice(1)).toHaveLength(Math.min(total, 50));
+            fireEvent.change(within(panel()).getByLabelText('Filter executions'), {target: {value: 'system/svc/vip'}});
+            const kept = within(execs).getAllByRole('row').slice(1);
+            expect(kept.length).toBeGreaterThan(0);
+            expect(kept.length).toBeLessThan(total);
+            for (const row of kept) expect(row).toHaveTextContent('system/svc/vip');
+        });
+
+        test('a component that tells nothing beyond its state: an empty detail', async () => {
+            delete api['cluster/status'].cluster.node.dev3n1.daemon.daemondata.queue_size;
+            await openDaemon();
+            const components = within(panel()).getByRole('table', {name: 'Components'});
+            const row = within(components).getByRole('row', {name: /^Daemon data/});
+            expect(row).toHaveTextContent('running');
+            expect(row).not.toHaveTextContent(/queue/);
+            // The others still say theirs.
+            expect(within(components).getByRole('row', {name: /^Scheduler/})).toHaveTextContent('max 10');
+        });
+
+        test('a request failing on the way is said in the actions tray, with the error', async () => {
+            await openDaemon();
+            global.fetch.mockImplementationOnce(async () => {
+                throw new Error('network down');
+            });
+            fireEvent.click(within(panel()).getByRole('button', {name: 'Actions on the listener api.inet'}));
+            fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', {name: 'Restart'}));
+            confirm();
+            await waitFor(() => expect(trayEntries()).toEqual([
+                ['Restart', 'the api.inet listener of dev3n1', 'refused', 'network down'],
+            ]));
         });
 
         test('the audit on a view of its own, for root, nothing asked of the daemon until started', async () => {

@@ -6,6 +6,7 @@ import {VolumeFiles, fileOrigin} from "../VolumeFiles.jsx";
 import {withEnding} from "../VolumeFileDialog.jsx";
 import {deleteFile, downloadFile, filesUrl, isFileExists, listFiles, makeDirectory, readFileHead, uploadFile, uploadUrl} from "../../services/volume-files.js";
 import useEventStore from "../../hooks/useEventStore.js";
+import {LEAF_PEM} from "../../utils/tests/certificates.fixture";
 
 vi.mock("../../services/volume-files.js", async (importOriginal) => ({
     ...(await importOriginal()),
@@ -244,6 +245,19 @@ describe("VolumeFiles", () => {
             await userEvent.type(within(dialog).getByRole("textbox", {name: "Name"}), "old{Enter}");
             await waitFor(() => expect(makeDirectory).toHaveBeenCalledWith(PATH, "n1", "old", "isos"));
             await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        });
+
+        test("a directory the node refuses to create: its reason said in the dialog, kept open", async () => {
+            up({n1: "up"});
+            makeDirectory.mockRejectedValue(new Error("permission denied"));
+            render(<VolumeFiles path={PATH}/>);
+            await screen.findByText("zz.img");
+            await userEvent.click(screen.getByRole("button", {name: "New directory"}));
+            const dialog = screen.getByRole("dialog", {name: /New directory/});
+            await userEvent.type(within(dialog).getByRole("textbox", {name: "Name"}), "new{Enter}");
+            expect(await within(dialog).findByText("permission denied")).toBeInTheDocument();
+            expect(makeDirectory).toHaveBeenCalledWith(PATH, "n1", "new", "");
+            expect(screen.getByRole("dialog", {name: /New directory/})).toBeInTheDocument();
         });
 
         test("deleting a directory says only an empty one goes; a link, not what it points to", async () => {
@@ -488,6 +502,16 @@ describe("VolumeFiles", () => {
             expect(screen.getByRole("dialog", {name: "Delete logo.png?"})).toHaveTextContent("It was uploaded here.");
         });
 
+        test("a certificate decoded on demand, its content shown back", async () => {
+            const dialog = await open("haproxy.cfg", {blob: text(LEAF_PEM), total: LEAF_PEM.length, partial: false});
+            await within(dialog).findByDisplayValue(/BEGIN CERTIFICATE/);
+            await userEvent.click(within(dialog).getByRole("button", {name: "Decode certificate"}));
+            expect(within(dialog).getByRole("region", {name: "Certificate"})).toHaveTextContent("O=OpenSVC, CN=web.example.com");
+            expect(within(dialog).queryByRole("textbox", {name: "File content"})).toBeNull();
+            await userEvent.click(within(dialog).getByRole("button", {name: "Show content"}));
+            expect(within(dialog).getByRole("textbox", {name: "File content"})).toHaveValue(LEAF_PEM);
+        });
+
         test("what refuses the read is said, the certificate of the console port included", async () => {
             readFileHead.mockRejectedValue(Object.assign(new Error("the console port could not be reached"), {certificateUrl: "https://n1:1216/"}));
             up({n1: "up"});
@@ -659,6 +683,28 @@ describe("VolumeFiles", () => {
         expect(screen.getByText("focal.qcow2")).toBeInTheDocument();
         expect(screen.queryByText(/node down/)).toBeNull();
         expect(screen.getByTestId("where")).toHaveTextContent("view=isos");
+    });
+
+    test("a listing refused says why, no file listed", async () => {
+        // No change nor tick yet: the first read alone, not a quiet one besides.
+        live.store.setState({config: 0, ticks: 0});
+        up({n1: "up"});
+        listFiles.mockRejectedValue(new Error("volume not available"));
+        render(<VolumeFiles path={PATH}/>);
+        expect(await screen.findByText(/volume not available/)).toBeInTheDocument();
+        expect(screen.queryByText("noble.qcow2")).toBeNull();
+    });
+
+    test("a delete refused says why, the dialog closed", async () => {
+        up({n1: "up"});
+        deleteFile.mockRejectedValue(new Error("directory not empty"));
+        render(<VolumeFiles path={PATH}/>);
+        await screen.findByText("noble.qcow2");
+        await userEvent.click(screen.getByRole("button", {name: "Delete noble.qcow2"}));
+        await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Delete"}));
+        expect(await screen.findByText(/directory not empty/)).toBeInTheDocument();
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(screen.getByText("noble.qcow2")).toBeInTheDocument();
     });
 
     test("a volume up nowhere says so", () => {

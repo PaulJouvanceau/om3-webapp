@@ -11,10 +11,13 @@ vi.mock('../ObjectDetails', () => ({
     ),
 }));
 // The board is tested on its own: here, what a click on the value of a resource on a node opens.
-vi.mock('../ObjectStatus', () => ({default: ({path, openCell}) => (
+vi.mock('../ObjectStatus', () => ({default: ({path, openCell, linkNode, linkResource, onOrchestrationLogs}) => (
     <div data-testid="object-status">
         {path}
         <button type="button" onClick={() => openCell('fs#1', 'n2')}>fs#1 on n2</button>
+        <span data-testid="node-link">{linkNode('node1')}</span>
+        <span data-testid="resource-link">{linkResource('fs#1')}</span>
+        <button type="button" onClick={() => onOrchestrationLogs('0cbb5d5e')}>orchestration logs</button>
     </div>
 )}));
 vi.mock('../ObjectConfig', () => ({default: ({path}) => <div data-testid="object-config">{path}</div>}));
@@ -38,12 +41,16 @@ vi.mock('../NetworkDetails', () => ({default: ({name}) => <div data-testid="netw
 vi.mock('../StorePanel', () => ({
     StoreOverview: ({name}) => <div data-testid="store-overview">{name}</div>,
     StoreSnapshots: ({name}) => <div data-testid="store-snapshots">{name}</div>,
-    StoreConfig: ({name}) => <div data-testid="store-config">{name}</div>,
+    StoreConfig: ({name, onDeleted}) => <div data-testid="store-config">{name}<button onClick={() => onDeleted(name)}>delete store</button></div>,
+}));
+vi.mock('../ArrayPanel', () => ({
+    ArrayOverview: ({name}) => <div data-testid="array-overview">{name}</div>,
+    ArrayConfig: ({name, onDeleted}) => <div data-testid="array-config">{name}<button onClick={() => onDeleted(name)}>delete array</button></div>,
 }));
 vi.mock('../PoolPanel', () => ({
     PoolOverview: ({name}) => <div data-testid="pool-overview">{name}</div>,
     PoolVolumes: ({name}) => <div data-testid="pool-volumes">{name}</div>,
-    PoolConfig: ({name}) => <div data-testid="pool-config">{name}</div>,
+    PoolConfig: ({name, onDeleted}) => <div data-testid="pool-config">{name}<button onClick={() => onDeleted(name)}>delete pool</button></div>,
 }));
 vi.mock('../NetworkPanel', () => ({
     NetworkOverview: ({name}) => <div data-testid="network-overview">{name}</div>,
@@ -53,6 +60,10 @@ vi.mock('../NamespacePanel', () => ({
     NamespaceUsage: ({namespace}) => <div data-testid="namespace-usage">{namespace}</div>,
     NamespaceConfig: ({namespace}) => <div data-testid="namespace-config">{namespace}</div>,
 }));
+vi.mock('../NamespaceObjects', async (importOriginal) => ({
+    ...(await importOriginal()),
+    NamespaceObjects: ({namespace, list}) => <div data-testid="namespace-objects">{`${list} of ${namespace}`}</div>,
+}));
 vi.mock('../NamespaceClaims', () => ({
     NamespaceClaims: ({namespace}) => <div data-testid="namespace-claims">{namespace}</div>,
 }));
@@ -61,8 +72,8 @@ vi.mock('../EventLogger', () => ({
     EventLog: ({objectName, namespace}) => <div data-testid="events">{objectName ? `events of ${objectName}` : `events in ${namespace}`}</div>,
 }));
 vi.mock('../LogsViewer', () => ({
-    default: ({nodenames = [], type, namespace, kind, instanceName}) => (
-        <div data-testid="logs">{`${type} ${namespace}/${kind}/${instanceName} on ${nodenames.join('+')}`}</div>
+    default: ({nodenames = [], type, namespace, kind, instanceName, filters = []}) => (
+        <div data-testid="logs">{`${type} ${namespace}/${kind}/${instanceName} on ${nodenames.join('+')}${filters.length ? ` where ${filters.join(', ')}` : ''}`}</div>
     ),
 }));
 /** The event store, as small as the panels need: a state, changed by the tests. */
@@ -347,5 +358,66 @@ describe('record panels', () => {
         fireEvent.click(screen.getAllByRole('button', {name: 'Close'})[0]);
         expect(screen.getByTestId('search')).toHaveTextContent('?kind=svc');
         expect(openDialogs()).toHaveLength(0);
+    });
+
+    test('on the status board of an object, a node is its instance, a resource its panel', () => {
+        renderPeek('/nodes?peek=object:ns1/svc/web');
+        const panel = screen.getByRole('dialog', {name: 'ns1/svc/web'});
+        fireEvent.click(within(within(panel).getByTestId('node-link')).getByRole('button'));
+        expect(screen.getByTestId('search')).toHaveTextContent('peek=instance:ns1/svc/web@node1');
+    });
+
+    test('on the status board of the cluster, a node is the node itself', () => {
+        renderPeek('/nodes?peek=object:cluster');
+        const panel = screen.getByRole('dialog', {name: 'cluster'});
+        fireEvent.click(within(within(panel).getByTestId('node-link')).getByRole('button', {name: 'node1'}));
+        expect(screen.getByTestId('search')).toHaveTextContent('peek=node:node1');
+    });
+
+    test('a resource on the status board opens its panel, of the object on all its nodes', () => {
+        renderPeek('/nodes?peek=object:ns1/svc/web');
+        const panel = screen.getByRole('dialog', {name: 'ns1/svc/web'});
+        fireEvent.click(within(within(panel).getByTestId('resource-link')).getByRole('button', {name: 'fs#1'}));
+        expect(screen.getByTestId('search')).toHaveTextContent('peek=resource:ns1/svc/web:fs#1');
+        expect(screen.getByTestId('search')).not.toHaveTextContent('@');
+    });
+
+    test('the logs of an orchestration asked from the board: the logs tab, of that orchestration', () => {
+        renderPeek('/nodes?peek=object:ns1/svc/web');
+        const panel = screen.getByRole('dialog', {name: 'ns1/svc/web'});
+        fireEvent.click(within(panel).getByRole('button', {name: 'orchestration logs'}));
+        expect(screen.getByTestId('search')).toHaveTextContent('peektab=logs');
+        expect(within(panel).getByTestId('logs')).toHaveTextContent(/where ORCHESTRATION_ID=0cbb5d5e$/);
+    });
+
+    test('an array opens on its overview, its configuration on a tab; deleted there, its panel closed', () => {
+        renderPeek('/objects?peek=array:pure1');
+        const panel = screen.getByRole('dialog', {name: 'pure1'});
+        expect(within(panel).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Configuration']);
+        expect(within(panel).getByTestId('array-overview')).toHaveTextContent('pure1');
+        fireEvent.click(within(panel).getByRole('tab', {name: 'Configuration'}));
+        fireEvent.click(within(within(panel).getByTestId('array-config')).getByRole('button', {name: 'delete array'}));
+        expect(screen.getByTestId('search')).not.toHaveTextContent('peek=');
+    });
+
+    test('a pool deleted from its configuration tab: its panel closed', () => {
+        renderPeek('/objects?peek=pool:tank&peektab=config');
+        const panel = screen.getByRole('dialog', {name: 'tank'});
+        fireEvent.click(within(within(panel).getByTestId('pool-config')).getByRole('button', {name: 'delete pool'}));
+        expect(screen.getByTestId('search')).not.toHaveTextContent('peek=');
+    });
+
+    test('a store deleted from its configuration tab: its panel closed', () => {
+        renderPeek('/objects?peek=store:tar1&peektab=config');
+        const panel = screen.getByRole('dialog', {name: 'tar1'});
+        fireEvent.click(within(within(panel).getByTestId('store-config')).getByRole('button', {name: 'delete store'}));
+        expect(screen.getByTestId('search')).not.toHaveTextContent('peek=');
+    });
+
+    test('a namespace lists its objects of a kind on the tab of that kind', () => {
+        renderPeek('/objects?peek=namespace:ns1&peektab=volumes');
+        const panel = screen.getByRole('dialog', {name: 'ns1'});
+        expect(within(panel).getByTestId('namespace-objects')).toHaveTextContent('volumes of ns1');
+        expect(within(panel).queryByTestId('namespace-usage')).toBeNull();
     });
 });

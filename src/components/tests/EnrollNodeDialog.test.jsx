@@ -80,4 +80,16 @@ describe('EnrollNodeDialog', () => {
         expect(onClose).not.toHaveBeenCalled();
         expect(tray()[0]).toMatchObject({state: 'refused', error: expect.stringContaining('HTTP 409')});
     });
+
+    test('failing on the way: the error said in the dialog and the tray, the dialog kept, enroll offered again', async () => {
+        global.fetch = vi.fn().mockRejectedValue(new Error('network down'));
+        const onClose = vi.fn();
+        render(<EnrollNodeDialog open onClose={onClose}/>);
+        fill();
+        fireEvent.click(screen.getByRole('button', {name: 'Enroll'}));
+        expect(await screen.findByText(/Enrollment refused: network down/)).toBeInTheDocument();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(tray()[0]).toMatchObject({state: 'refused', error: 'network down'});
+        expect(screen.getByRole('button', {name: 'Enroll'})).toBeEnabled();
+    });
 });

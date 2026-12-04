@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { BrowserRouter } from "react-router-dom";
 import "../../i18n";
@@ -137,5 +137,43 @@ describe("the Back and Forward buttons of a panel", () => {
       expect(within(panel()).getByText("the resource")).toBeInTheDocument();
       expect(within(panel()).getByRole("button", { name: "Forward" })).toBeDisabled();
     });
+  });
+});
+
+describe("the panels' history, at the start of the history and without a storage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("no Back from the first entry of the history, nor from a record shown since its start", () => {
+    observePanelEntry(0, entry("A"), true);
+    expect(backTarget()).toBeNull();
+    observePanelEntry(1, entry("A"), true);
+    expect(backTarget()).toBeNull();
+  });
+
+  test("a storage that refuses the entries keeps them for the page", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage refused");
+    });
+    observePanelEntry(0, entry("A"), true);
+    observePanelEntry(1, entry("B"), true);
+    expect(backTarget()).toBe(0);
+  });
+
+  test("entries stored unreadable: the history starts afresh at load", async () => {
+    sessionStorage.setItem("om3.panelNav", "{broken");
+    vi.resetModules();
+    const fresh = await import("../panel-nav");
+    fresh.observePanelEntry(1, entry("B"), false);
+    expect(fresh.backTarget()).toBeNull();
+  });
+
+  test("entries stored are read back at load", async () => {
+    sessionStorage.setItem("om3.panelNav", JSON.stringify({ 0: entry("A") }));
+    vi.resetModules();
+    const fresh = await import("../panel-nav");
+    fresh.observePanelEntry(1, entry("B"), false);
+    expect(fresh.backTarget()).toBe(0);
   });
 });

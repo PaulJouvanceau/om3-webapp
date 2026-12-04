@@ -237,6 +237,30 @@ describe('logger', () => {
             vi.resetModules();
         });
 
+        test('keeps the traces when reading process.env throws, as in development', async () => {
+            const realProcess = globalThis.process;
+            const throwing = new Proxy(realProcess, {
+                get(target, key) {
+                    if (key === 'env') throw new Error('env not readable');
+                    const value = Reflect.get(target, key);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                },
+            });
+            vi.resetModules();
+            vi.stubGlobal('process', throwing);
+            let loggerUnreadable;
+            try {
+                loggerUnreadable = (await import('../logger')).default;
+            } finally {
+                vi.unstubAllGlobals();
+                vi.resetModules();
+            }
+            const spy = vi.spyOn(console, 'log').mockImplementation(() => {
+            });
+            loggerUnreadable.log('still traced');
+            expect(spy).toHaveBeenCalledWith('still traced');
+        });
+
         test('handles missing process.env.NODE_ENV', async () => {
             const originalNodeEnv = process.env.NODE_ENV;
             delete process.env.NODE_ENV;

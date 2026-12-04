@@ -122,6 +122,13 @@ describe('the pool panel', () => {
         expect(decodeURIComponent(screen.getByTestId('search').textContent)).toContain('peek=instance:ns/svc/db@n2');
     });
 
+    test('a pool no volume is made of: said so, no row', async () => {
+        renderIn(<PoolVolumes name="shm"/>);
+        const table = await screen.findByRole('table', {name: 'Volumes of the pool shm'});
+        await waitFor(() => expect(table).toHaveTextContent('No volume.'));
+        expect(table.querySelector('[data-volume]')).toBeNull();
+    });
+
     test('the configuration: its section; root edits it, written as the keys changed', async () => {
         const {unmount} = renderIn(<PoolConfig name="drbdz"/>);
         expect(await screen.findByLabelText('Configuration of the pool drbdz')).toHaveTextContent('[pool#drbdz] type = drbd vg = data');

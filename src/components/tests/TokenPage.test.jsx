@@ -106,6 +106,30 @@ describe('TokenPage', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Create token'}));
         expect(await screen.findByText(/No token: .*no grant matching role/)).toBeInTheDocument();
     });
+
+    test('a node out of reach: the error of the request said, no token shown', async () => {
+        global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+        localStorage.setItem('refreshToken', 'r');
+        show();
+        fireEvent.click(screen.getByRole('button', {name: 'Create token'}));
+        expect(await screen.findByText(/No token: Failed to fetch/)).toBeInTheDocument();
+        expect(screen.queryByRole('textbox', {name: 'Token'})).toBeNull();
+        expect(screen.getByRole('button', {name: 'Create token'})).toBeEnabled();
+    });
+
+    test('storage refused: no session read, the username and password asked', () => {
+        const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            show();
+            expect(screen.getByLabelText('Username')).toBeInTheDocument();
+            expect(screen.getByLabelText('Password')).toBeInTheDocument();
+            expect(screen.getByRole('button', {name: 'Create token'})).toBeDisabled();
+        } finally {
+            spy.mockRestore();
+        }
+    });
 });
 
 describe('tokenPageUrl', () => {

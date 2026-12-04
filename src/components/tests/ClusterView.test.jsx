@@ -172,6 +172,46 @@ describe('ClusterView', () => {
         expect(card('opensvc').querySelector('[data-share=cpu]')).toBeNull();
     });
 
+    test('the hosts told twice: what opensvc uses of the cpu the hosts use, on how many cpus', async () => {
+        // Each reading a second of cpu more for opensvc, four for the host, a second apart.
+        let reads = 0;
+        const page = () => {
+            reads += 1;
+            return [
+                `opensvc_pg_collected_at_seconds{collection="walk"} ${1000 + reads}`,
+                'opensvc_pg_cgroup_exists{namespace="",path="",scope="opensvc"} 1',
+                `opensvc_pg_cgroup_cpu_usage_usec{namespace="",path="",scope="opensvc"} ${reads * 1000000}`,
+                'opensvc_pg_cgroup_memory_current_bytes{namespace="",path="",scope="opensvc"} 1073741824',
+                'opensvc_pg_cgroup_cpu_cpus{namespace="",path="",scope="host"} 4',
+                `opensvc_pg_cgroup_cpu_usage_usec{namespace="",path="",scope="host"} ${reads * 4000000}`,
+                'opensvc_pg_cgroup_memory_current_bytes{namespace="",path="",scope="host"} 4294967296',
+                'opensvc_pg_cgroup_memory_max_bytes{namespace="",path="",scope="host"} 8589934592',
+            ].join('\n');
+        };
+        const answer = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url) => (/\/metrics\/pg$/.test(String(url)) ? new Response(page(), {status: 200}) : answer(url)));
+        render(<ClusterView/>, {wrapper: MemoryRouter});
+        await waitFor(() => expect(card('opensvc').querySelector('[data-share=cpu]')).not.toBeNull(), {timeout: 5000});
+        expect(card('opensvc').querySelector('[data-share=cpu]')).toHaveTextContent(/^\d+% of the .* the hosts use, on 8 CPUs$/);
+    });
+
+    test('a node whose usage could not be read: named under those that were', async () => {
+        const answer = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url) => (String(url) === '/api/node/name/n2/metrics/pg' ? new Response('', {status: 500}) : answer(url)));
+        render(<ClusterView/>, {wrapper: MemoryRouter});
+        await waitFor(() => expect(card('opensvc')).toHaveTextContent('Not read: n2'));
+        expect(card('opensvc')).toHaveTextContent(/over 1 of 2 node/);
+    });
+
+    test('the states not read yet: the nodes and the objects said being read, no ring', () => {
+        useMenuState.setState({ready: false});
+        render(<ClusterView/>, {wrapper: MemoryRouter});
+        for (const id of ['nodes', 'objects']) {
+            expect(card(id)).toHaveTextContent('Reading…');
+            expect(card(id).querySelector('svg [data-arc]')).toBeNull();
+        }
+    });
+
     test('the whole of the nodes not shown to the grants: said', async () => {
         pgTold = false;
         render(<ClusterView/>, {wrapper: MemoryRouter});

@@ -75,6 +75,14 @@ describe('the keywords evaluated', () => {
         expect(screen.queryByRole('table')).toBeNull();
     });
 
+    test('the daemon not reached: the reason said, no table, evaluating again possible', async () => {
+        global.fetch = vi.fn(() => Promise.reject(new Error('Failed to fetch')));
+        render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={[]}/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch');
+        expect(screen.queryByRole('table')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Evaluate'})).toBeEnabled();
+    });
+
     test('the nodes not known: the node typed', async () => {
         render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={[]}/>);
         expect(screen.getByRole('textbox', {name: 'Evaluate as'})).toBeInTheDocument();

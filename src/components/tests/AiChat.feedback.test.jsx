@@ -101,6 +101,44 @@ describe('AI chatbot feedback', () => {
         fireEvent.click(turn.getByRole('button', {name: 'Edit'}));
         expect(within(turn.getByRole('form', {name: 'Feedback details'})).getByRole('checkbox', {name: 'Missing information'})).toBeChecked();
     });
+    test('a reason ticked then unticked is not sent; Needs improvement again folds the form', async () => {
+        await resume();
+        const turn = within(answer('There are 484 nodes.'));
+        const improve = () => turn.getByRole('button', {name: /Needs improvement/});
+        fireEvent.click(improve());
+        expect(improve()).toHaveAttribute('aria-expanded', 'true');
+        // Pressed again while telling more: the form folded, nothing sent.
+        fireEvent.click(improve());
+        expect(turn.queryByRole('form', {name: 'Feedback details'})).toBeNull();
+        expect(improve()).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(improve());
+        const form = within(turn.getByRole('form', {name: 'Feedback details'}));
+        fireEvent.click(form.getByRole('checkbox', {name: 'Missing information'}));
+        fireEvent.click(form.getByRole('checkbox', {name: 'Missing information'}));
+        expect(form.getByRole('checkbox', {name: 'Missing information'})).not.toBeChecked();
+        fireEvent.click(form.getByRole('button', {name: 'Send'}));
+        await waitFor(() =>
+            expect(mocks.client.setFeedback).toHaveBeenCalledWith('existing', 'turn-1', {rating: 'down', reasons: [], expected: ''}, expect.any(Object))
+        );
+        await waitFor(() => expect(improve()).toHaveAttribute('aria-pressed', 'true'));
+        expect(mocks.client.deleteFeedback).not.toHaveBeenCalled();
+    });
+    test('withdraws a negative rating when Needs improvement is pressed again', async () => {
+        mocks.client.getMessages.mockResolvedValue({
+            messages: [
+                message('turn-1:1', 'user', 'How many nodes?'),
+                message('turn-1:2', 'assistant', 'There are 484 nodes.', {feedback: {rating: 'down', reasons: ['missing_information'], expected: 'More'}}),
+            ],
+            next_cursor: '',
+        });
+        await resume();
+        const turn = within(answer('There are 484 nodes.'));
+        expect(turn.getByRole('button', {name: /Needs improvement/})).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(turn.getByRole('button', {name: /Needs improvement/}));
+        await waitFor(() => expect(mocks.client.deleteFeedback).toHaveBeenCalledWith('existing', 'turn-1', expect.any(Object)));
+        await waitFor(() => expect(turn.getByRole('button', {name: /Needs improvement/})).toHaveAttribute('aria-pressed', 'false'));
+        expect(turn.queryByRole('form', {name: 'Feedback details'})).toBeNull();
+    });
     test('refuses an expectation over 1000 characters and cancels without sending', async () => {
         await resume();
         const turn = within(answer('There are 484 nodes.'));

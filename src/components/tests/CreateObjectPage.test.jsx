@@ -114,4 +114,28 @@ describe('CreateObjectPage', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
         expect(where()).toBe('/objects');
     });
+    test('no storage in the tab: a draft all the same; cancelled, to the objects, where it was opened from not known', async () => {
+        const refused = () => {
+            throw new DOMException('The operation is insecure.', 'SecurityError');
+        };
+        vi.stubGlobal('sessionStorage', {getItem: vi.fn(refused), setItem: vi.fn(refused), removeItem: vi.fn(refused), clear: () => {}});
+        try {
+            render(
+                <MemoryRouter initialEntries={[{pathname: '/create', search: '?kind=svc&ns=test-ns', state: {from: '/objects?list=volumes'}}]}>
+                    <Routes>
+                        <Route path="/create" element={<CreateObjectPage/>}/>
+                        <Route path="*" element={null}/>
+                    </Routes>
+                    <Where/>
+                </MemoryRouter>
+            );
+            await waitFor(() => expect(where()).toMatch(/[?&]draft=\w+/));
+            expect(sessionStorage.setItem).toHaveBeenCalledWith(expect.stringMatching(/^om3-webapp\.create\.\w+\.from$/), '/objects?list=volumes');
+            fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+            expect(where()).toBe('/objects');
+            expect(sessionStorage.removeItem).toHaveBeenCalled();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
 });

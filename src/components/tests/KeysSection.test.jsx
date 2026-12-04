@@ -1627,6 +1627,33 @@ describe('KeysSection keyboard', () => {
     });
 });
 
+describe('KeysSection, the browser reading its own way', () => {
+    test('a file with bytes of its own read from them, a text one loaded in place', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        const file = new File(['ignored'], 'app.conf', {type: 'text/plain'});
+        // A browser giving a File its arrayBuffer, which jsdom does not.
+        file.arrayBuffer = vi.fn(async () => encodeText('port = 80\n').buffer);
+        await act(async () => {
+            await user.upload(within(dialog).getByTestId('key-file-input'), file);
+        });
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('port = 80\n'));
+        expect(file.arrayBuffer).toHaveBeenCalled();
+    });
+
+    test('a key answered with no blob of its own: read from its text', async () => {
+        mockFetch({keys: [{name: 'k', node: 'n', size: 5}], methods: {
+            GET: (url) => (url.includes('/data/key?')
+                ? Promise.resolve({ok: true, text: () => Promise.resolve('hello')})
+                : undefined),
+        }});
+        await renderAndWait('root/cfg/cfg1', 1);
+        const view = await openDialog('view', 'k');
+        expect(await within(view).findByDisplayValue('hello')).toBeInTheDocument();
+    });
+});
+
 describe('KeysSection certificate', () => {
     test('a sec: its certificate created or renewed from the menu of its keys; written, its keys read again', async () => {
         mockFetch({keys: [{name: 'certificate', node: 'node1', size: 1200}]});

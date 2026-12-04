@@ -1,10 +1,11 @@
 import React from 'react';
-import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {act, fireEvent, render, renderHook, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {axe} from 'vitest-axe';
-import AiChat, {groupConversations} from '../AiChat.jsx';
+import AiChat, {groupConversations, useConversationsOpen} from '../AiChat.jsx';
 import {MemoryRouter} from 'react-router-dom';
 import {AiChatProvider} from '../../context/AiChatProvider.jsx';
+import {MAX_PROMPT_BYTES} from '../AiComposer.jsx';
 
 // The provider reads the page under the dock: the application mounts it in its
 // router. The page of the assistant has none under it.
@@ -388,6 +389,36 @@ describe('AI chatbot page', () => {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(mocks.client.deleteConversation).toHaveBeenCalledWith('new', expect.any(Object));
         expect(screen.queryByRole('button', {name: 'Rename the conversation'})).not.toBeInTheDocument();
+    });
+    test('the deletion dialog closed by Escape deletes nothing; while it deletes, Escape leaves it', async () => {
+        let finish;
+        mocks.client.deleteConversation.mockImplementationOnce(() => new Promise((resolve) => {
+            finish = resolve;
+        }));
+        await renderReady();
+        fireEvent.click(screen.getByRole('button', {name: 'Delete Previous diagnostic'}));
+        fireEvent.keyDown(screen.getByRole('dialog'), {key: 'Escape'});
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(mocks.client.deleteConversation).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', {name: 'Delete Previous diagnostic'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Confirm deletion'}));
+        await waitFor(() => expect(mocks.client.deleteConversation).toHaveBeenCalledTimes(1));
+        fireEvent.keyDown(screen.getByRole('dialog'), {key: 'Escape'});
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        await act(async () => finish());
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+    test('refuses a prompt over 32 KiB, said in place of the hint', async () => {
+        await renderReady();
+        const input = screen.getByRole('textbox', {name: 'Message'});
+        fireEvent.change(input, {target: {value: 'é'.repeat(MAX_PROMPT_BYTES / 2 + 1)}});
+        expect(screen.getByText('The prompt must not exceed 32 KiB.')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Send'})).toBeDisabled();
+        fireEvent.keyDown(input, {key: 'Enter'});
+        expect(mocks.client.run).not.toHaveBeenCalled();
+        fireEvent.change(input, {target: {value: 'é'.repeat(MAX_PROMPT_BYTES / 2)}});
+        expect(screen.queryByText('The prompt must not exceed 32 KiB.')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Send'})).toBeEnabled();
     });
     // As in oc3: one conversation at a time, no button to delete them all.
     test('offers no deletion of every conversation at once', async () => {
@@ -781,5 +812,37 @@ describe('AI chatbot page', () => {
             fireEvent.click(toggle('Hide conversations'));
             expect((await axe(container)).violations).toHaveLength(0);
         });
+    });
+});
+
+describe('useConversationsOpen', () => {
+    beforeEach(() => {
+        localStorage.removeItem('om3.ai.conversations');
+    });
+
+    test('open when the storage cannot be read', () => {
+        const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            const {result} = renderHook(() => useConversationsOpen());
+            expect(result.current[0]).toBe(true);
+        } finally {
+            read.mockRestore();
+        }
+    });
+
+    test('folded all the same when the choice cannot be remembered', () => {
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('quota');
+        });
+        try {
+            const {result} = renderHook(() => useConversationsOpen());
+            act(() => result.current[1]());
+            expect(result.current[0]).toBe(false);
+            expect(localStorage.getItem('om3.ai.conversations')).toBeNull();
+        } finally {
+            write.mockRestore();
+        }
     });
 });

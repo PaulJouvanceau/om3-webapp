@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
-import { compareVersions, latestRelease, releaseOf } from "../release-check";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { compareVersions, latestRelease, releaseCheckEnabled, releaseOf, setReleaseCheck, useReleaseCheck } from "../release-check";
 
 describe("compareVersions", () => {
   test("orders the release candidates by their number, not as text", () => {
@@ -36,5 +37,63 @@ describe("latestRelease", () => {
     expect(latestRelease({ message: "API rate limit exceeded" })).toBe("");
     expect(latestRelease([])).toBe("");
     expect(latestRelease([{}])).toBe("");
+  });
+});
+
+describe("compareVersions, pre-releases in words and numbers", () => {
+  test("a numbered pre-release before a named one, named ones in alphabetical order", () => {
+    expect(compareVersions("1.0.0-1", "1.0.0-rc")).toBe(-1);
+    expect(compareVersions("1.0.0-rc", "1.0.0-1")).toBe(1);
+    expect(compareVersions("1.0.0-alpha", "1.0.0-beta")).toBe(-1);
+    expect(compareVersions("1.0.0-beta", "1.0.0-alpha")).toBe(1);
+  });
+});
+
+describe("the opt-in to the release check", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  test("off when the storage cannot be read", () => {
+    localStorage.setItem("om3.releaseCheck", "on");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    expect(releaseCheckEnabled()).toBe(false);
+  });
+
+  test("still tells its listeners when the storage refuses the change", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    const { result } = renderHook(() => useReleaseCheck());
+    expect(() => act(() => setReleaseCheck(true))).not.toThrow();
+    expect(result.current).toBe(false);
+  });
+
+  test("follows a change made in another tab, and only of its own key", () => {
+    const { result } = renderHook(() => useReleaseCheck());
+    expect(result.current).toBe(false);
+    localStorage.setItem("om3.releaseCheck", "on");
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "other" }));
+    });
+    expect(result.current).toBe(false);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "om3.releaseCheck" }));
+    });
+    expect(result.current).toBe(true);
+  });
+
+  test("turned off, forgets the release told before", () => {
+    localStorage.setItem("appVersion", "1.0.0");
+    localStorage.setItem("appVersionTime", "1");
+    setReleaseCheck(true);
+    expect(releaseCheckEnabled()).toBe(true);
+    setReleaseCheck(false);
+    expect(releaseCheckEnabled()).toBe(false);
+    expect(localStorage.getItem("appVersion")).toBeNull();
+    expect(localStorage.getItem("appVersionTime")).toBeNull();
   });
 });

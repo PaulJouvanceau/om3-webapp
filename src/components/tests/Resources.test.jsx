@@ -409,6 +409,45 @@ describe('Resources', () => {
             }
         });
 
+        test('the page resized: laid out again from the whole table; resized to the same width, left as it is', async () => {
+            // Every observer of the page told it was resized, as a browser tells them.
+            const observers = new Set();
+            const resized = () => observers.forEach((callback) => callback());
+            vi.stubGlobal('ResizeObserver', class {
+                constructor(callback) {
+                    this.callback = callback;
+                }
+
+                observe() {
+                    observers.add(this.callback);
+                }
+
+                disconnect() {
+                    observers.delete(this.callback);
+                }
+            });
+            let width = 2000;
+            const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => width);
+            const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+            try {
+                const {unmount} = renderView();
+                await waitFor(() => expect(rows()).toHaveLength(4));
+                expect(headers()).toEqual(['Object', 'Resource', 'Status']);
+                act(() => resized());
+                expect(headers()).toEqual(['Object', 'Resource', 'Status']);
+                width = 500;
+                client.mockReturnValue(1600);
+                act(() => resized());
+                expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Type', 'Status', 'Flags', 'Label']);
+                unmount();
+                expect(observers.size).toBe(0);
+            } finally {
+                scroll.mockRestore();
+                client.mockRestore();
+                vi.unstubAllGlobals();
+            }
+        });
+
         test('room enough, the whole table', async () => {
             renderView();
             await waitFor(() => expect(rows()).toHaveLength(4));

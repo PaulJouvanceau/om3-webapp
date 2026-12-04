@@ -353,6 +353,14 @@ describe('InstanceDetailPanel', () => {
         expect(within(table).getByRole('row', {name: /pid/})).toHaveTextContent('pid42');
     });
 
+    test('its usage tab: the cgroup of the instance read on its node alone', async () => {
+        render(<MemoryRouter><InstanceDetailPanel id="prod/svc/web@n2" tab="usage" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
+        const panel = screen.getByRole('dialog', {name: 'prod/svc/web @ n2'});
+        expect(within(panel).getByRole('tab', {name: 'Usage'})).toHaveAttribute('aria-selected', 'true');
+        await waitFor(() => expect(global.fetch.mock.calls.map(([url]) => url)).toContain('/api/node/name/n2/metrics/pg?path=prod%2Fsvc%2Fweb'));
+        expect(within(panel).queryByTestId('instance-status')).toBeNull();
+    });
+
     test('its logs tab: the logs of the instance on its node alone', () => {
         render(<MemoryRouter><InstanceDetailPanel id="prod/svc/web@n1" tab="logs" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
         expect(screen.getByTestId('logs')).toHaveTextContent(/^prod\/svc\/web on n1$/);

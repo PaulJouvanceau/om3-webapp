@@ -1033,4 +1033,94 @@ describe('LogsViewer', () => {
             expect(global.fetch.mock.calls.length).toBe(before);
         });
     });
+
+    describe('Edge paths', () => {
+        const clusterOf = (nodes) => ({ok: true, status: 200, json: () => Promise.resolve({cluster: {config: {nodes}}})});
+
+        test('retrying an instance log without instance name says it is required again, nothing read', async () => {
+            mockSuccessfulFetch([]);
+            renderComponent({type: 'instance', instanceName: ' '});
+            await screen.findByText('Instance name is required for instance logs');
+            fireEvent.click(screen.getByRole('button', {name: 'Retry'}));
+            expect(await screen.findByText('Instance name is required for instance logs')).toBeInTheDocument();
+            expect(global.fetch.mock.calls.filter(([url]) => String(url).includes('/log'))).toHaveLength(0);
+        });
+
+        test('paused while a chunk is on its way: the chunk dropped, the stream released', async () => {
+            let deliver;
+            const releaseLock = vi.fn();
+            const reader = {
+                read: vi.fn()
+                    .mockImplementationOnce(() => new Promise((resolve) => {
+                        deliver = resolve;
+                    }))
+                    .mockImplementation(() => new Promise(() => {})),
+                releaseLock,
+            };
+            global.fetch = vi.fn(() => Promise.resolve({ok: true, status: 200, body: {getReader: () => reader}}));
+            renderComponent();
+            await screen.findByText('Connected');
+            fireEvent.click(screen.getByRole('button', {name: /pause/i}));
+            await screen.findByRole('button', {name: /resume/i});
+            const late = {__REALTIME_TIMESTAMP: String(Date.now() * 1000), MESSAGE: 'arrived after the pause'};
+            await act(async () => deliver({value: new TextEncoder().encode(`data: ${JSON.stringify(late)}\n\n`), done: false}));
+            expect(releaseLock).toHaveBeenCalled();
+            expect(screen.queryByText('arrived after the pause')).not.toBeInTheDocument();
+        });
+
+        test('older lines that cannot be read: said, the lines shown kept', async () => {
+            const ts = Date.now() * 1000;
+            global.fetch = vi.fn((url) => Promise.resolve(url.includes('follow=false')
+                ? {ok: false, status: 503}
+                : {ok: true, status: 200, body: new MockReadableStream([`data: ${JSON.stringify({__REALTIME_TIMESTAMP: String(ts), MESSAGE: 'recent'})}\n\n`], 0)}));
+            renderComponent();
+            await screen.findByText('recent');
+            fireEvent.click(screen.getByRole('button', {name: 'Load older lines'}));
+            expect(await screen.findByText('Failed to fetch logs: HTTP error! status: 503')).toBeInTheDocument();
+            expect(screen.getByText('recent')).toBeInTheDocument();
+            expect(screen.getByRole('button', {name: 'Load older lines'})).toBeEnabled();
+        });
+
+        test('each node that went wrong said on its own line', async () => {
+            global.fetch = vi.fn((url) => Promise.resolve(url.startsWith('/api/cluster/status')
+                ? clusterOf(['n1', 'n2'])
+                : {ok: false, status: url.includes('/n1/') ? 500 : 502}));
+            render(<LogsViewer nodenames={['n1', 'n2']}/>);
+            const first = await screen.findByText('n1: HTTP error! status: 500');
+            const second = await screen.findByText('n2: HTTP error! status: 502');
+            expect(first.tagName).toBe('LI');
+            expect(second.tagName).toBe('LI');
+            expect(first.closest('ul')).toBe(second.closest('ul'));
+        });
+
+        test('a line picked while another is being scrolled to: only the last one scrolled to', async () => {
+            vi.useFakeTimers({shouldAdvanceTime: true});
+            try {
+                const ts = Date.now() * 1000;
+                mockSuccessfulFetch(Array.from({length: 5}, (_, i) => ({__REALTIME_TIMESTAMP: ts + i * 1000, MESSAGE: `Line ${i + 1}`})));
+                renderComponent();
+                await screen.findByText('Line 5');
+                const container = findLogsContainer();
+                container.scrollTo = vi.fn();
+                const search = screen.getByPlaceholderText('Search logs...');
+
+                fireEvent.change(search, {target: {value: 'Line 2'}});
+                fireEvent.click(await screen.findByText('Line 2'));
+                // Another picked before the first is scrolled to.
+                fireEvent.change(search, {target: {value: 'Line 4'}});
+                fireEvent.click(await screen.findByText('Line 4'));
+                act(() => {
+                    vi.advanceTimersByTime(100);
+                });
+                expect(container.scrollTo).toHaveBeenCalledTimes(1);
+                act(() => {
+                    vi.advanceTimersByTime(0);
+                });
+                expect(screen.getByText('Line 4').closest('.log-line')).toHaveClass('bg-accent-soft');
+                expect(screen.getByText('Line 2').closest('.log-line')).not.toHaveClass('bg-accent-soft');
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+    });
 });

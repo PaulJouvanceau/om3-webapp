@@ -1,5 +1,5 @@
 import {decodeCertificate, decodePemCertificates, fingerprint, formatName, hasPemCertificate} from '../x509';
-import {CA_PEM, LEAF_PEM} from './certificates.fixture';
+import {CA_PEM, LEAF_PEM, ODD_PEM} from './certificates.fixture';
 
 const PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE KEY-----\n';
 
@@ -52,6 +52,19 @@ describe('x509', () => {
         expect(broken.error).toEqual(expect.any(String));
         expect(ca.subject.at(-1).value).toBe('Test CA');
         expect(() => decodeCertificate(new Uint8Array([0x02, 0x01, 0x00]))).toThrow();
+    });
+
+    test('an Ed25519 certificate: its key named alone, a BMPString name read, odd extensions told or left out', () => {
+        const [odd] = decodePemCertificates(ODD_PEM);
+        expect(odd.publicKey).toEqual({algorithm: 'Ed25519'});
+        expect(odd.signatureAlgorithm).toBe('Ed25519');
+        expect(formatName(odd.subject)).toBe('O=OpenSVC, CN=日本');
+        // An address neither IPv4 nor IPv6 in hex, as its bytes.
+        expect(odd.extensions.subjectAltName).toEqual(['IP Address:0a:00:00:00:ff:00:00:00']);
+        // A key usage not a BIT STRING left out, an extension unknown ignored; the others still read.
+        expect(odd.extensions.keyUsage).toBeUndefined();
+        expect(Object.keys(odd.extensions)).toEqual(['subjectAltName', 'subjectKeyId']);
+        expect(odd.extensions.subjectKeyId).toBe('99:8A:3A:6D:A6:15:A9:1D:9D:FE:FC:A3:59:A6:2B:A0:3E:10:C0:56');
     });
 
     test('the fingerprints are those of openssl', async () => {

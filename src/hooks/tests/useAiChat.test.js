@@ -3,7 +3,7 @@ import {act, renderHook, waitFor} from '@testing-library/react';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import useAiChat from '../useAiChat.js';
 import {AiAgentError} from '../../services/ai-agent.js';
-import {replayRun} from '../../services/tests/agui-fixtures.js';
+import {replayEvents, replayRun, runFinished, runStarted} from '../../services/tests/agui-fixtures.js';
 
 const existing = {id: 'existing', title: 'Previous diagnostic'};
 const created = {id: 'new', title: 'Untitled conversation'};
@@ -741,6 +741,46 @@ describe('useAiChat', () => {
                 },
             ]);
             expect(result.current.messages).toHaveLength(4);
+        });
+        it('after a reload, a decision the agent cannot take yet leaves the thread as it was, the action waiting', async () => {
+            client.getConversationState.mockResolvedValue({conversation: existing, confirmation});
+            client.getMessages.mockResolvedValue({messages: saved, next_cursor: ''});
+            const {result} = await setup();
+            await act(async () => {
+                await result.current.resumeConversation('existing');
+            });
+            client.run.mockRejectedValueOnce(new AiAgentError('http_error', 'Agent busy. Try again later.', 503));
+            await act(async () => {
+                await result.current.approve();
+            });
+            expect(result.current.confirmation).toMatchObject({id: 'confirmation-1', assistantId: null});
+            expect(result.current.messages.map((message) => message.id)).toEqual(['turn-1:1', 'turn-1:2']);
+            expect(result.current.error).toBe('Agent busy. Try again later.');
+        });
+        it('after a reload, the result of the call approved is a step of the answer, named after the call', async () => {
+            client.getConversationState.mockResolvedValue({conversation: existing, confirmation});
+            client.getMessages.mockResolvedValue({messages: saved, next_cursor: ''});
+            client.run.mockImplementationOnce(replayEvents([
+                runStarted,
+                {type: 'TOOL_CALL_RESULT', messageId: 'call-7-result', toolCallId: 'call-7', role: 'tool', content: JSON.stringify({content: [], structuredContent: {ok: true}})},
+                {type: 'TEXT_MESSAGE_START', messageId: 'turn-c:4', role: 'assistant'},
+                {type: 'TEXT_MESSAGE_CONTENT', messageId: 'turn-c:4', delta: 'Applied.'},
+                {type: 'TEXT_MESSAGE_END', messageId: 'turn-c:4'},
+                runFinished({result: {turnId: 'turn-c'}}),
+            ]));
+            const {result} = await setup();
+            await act(async () => {
+                await result.current.resumeConversation('existing');
+            });
+            await act(async () => {
+                await result.current.approve();
+            });
+            expect(result.current.messages.at(-1)).toMatchObject({
+                role: 'assistant',
+                status: 'completed',
+                text: 'Applied.',
+                steps: [{id: 'call-7', tool: 'update_object_config', status: 'completed'}],
+            });
         });
         it('reports an expired confirmation and frees the conversation', async () => {
             suspendTurn();

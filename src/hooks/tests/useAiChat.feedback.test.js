@@ -232,4 +232,29 @@ describe('useAiChat feedback', () => {
         });
         expect(result.current.ratings).toEqual({});
     });
+
+    it('a rating saved after the session changed is not applied to the chat of the new one', async () => {
+        let store;
+        // An agent answering although the request was cancelled.
+        client.setFeedback.mockImplementationOnce((_id, _turnId, feedback) => new Promise((ok) => {
+            store = () => ok({reasons: [], expected: '', ...feedback});
+        }));
+        const {result, rerender} = await setup();
+        await act(async () => {
+            await result.current.resumeConversation('existing');
+        });
+        let rated;
+        act(() => {
+            rated = result.current.rate('turn-1', {rating: 'up'});
+        });
+        expect(result.current.ratings['turn-1'].pending).toBe(true);
+        rerender({client, ready: true, scope: 'other-user:cluster'});
+        await waitFor(() => expect(result.current.pending).toBe(''));
+        await act(async () => {
+            store();
+            await rated;
+        });
+        expect(result.current.conversation).toBeNull();
+        expect(result.current.ratings).toEqual({});
+    });
 });

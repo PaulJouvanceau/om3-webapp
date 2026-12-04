@@ -40,4 +40,24 @@ describe("loadSearchIndex", () => {
         const {failed} = await loadSearchIndex();
         expect(failed).toEqual(["object", "namespace"]);
     });
+
+    test("the nodes or the networks not read: said so, the objects searched all the same", async () => {
+        const byUrl = answers(["ns1/svc/web"]);
+        global.fetch = vi.fn((url) => {
+            const path = decodeURIComponent(url);
+            if (path === "/api/cluster/status?selector=cluster" || path === "/api/network") {
+                return Promise.reject(new Error("network down"));
+            }
+            return Promise.resolve({
+                ok: true,
+                status: 200,
+                headers: {get: (key) => (key === "content-type" ? "application/json" : null)},
+                json: () => Promise.resolve(byUrl[path]),
+                text: () => Promise.resolve(JSON.stringify(byUrl[path])),
+            });
+        });
+        const {entries, failed} = await loadSearchIndex();
+        expect(failed).toEqual(["node", "network"]);
+        expect(entries.map((e) => e.id)).toEqual(["ns1/svc/web", "ns1"]);
+    });
 });

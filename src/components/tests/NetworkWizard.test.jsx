@@ -168,4 +168,21 @@ describe('NetworkWizard', () => {
         expect(onSaved).not.toHaveBeenCalled();
         expect(screen.getByRole('button', {name: 'Add the network'})).toBeEnabled();
     });
+    test('a write not sent, the daemon not reached: the failure said, the wizard kept open to try again', async () => {
+        global.fetch.mockImplementation(async (url) => {
+            if (String(url).endsWith('/config/keywords')) {
+                return new Response(JSON.stringify({items: KEYWORDS}), {status: 200, headers: {'Content-Type': 'application/json'}});
+            }
+            throw new Error('Failed to fetch');
+        });
+        const {onSaved} = renderWizard();
+        fireEvent.change(await screen.findByRole('textbox', {name: 'Name'}), {target: {value: 'b2'}});
+        next();
+        fireEvent.change(screen.getByRole('textbox', {name: 'network (required)'}), {target: {value: '10.50.0.0/16'}});
+        next();
+        fireEvent.click(screen.getByRole('button', {name: 'Add the network'}));
+        expect(await screen.findByText('Not added: Failed to fetch')).toBeInTheDocument();
+        expect(onSaved).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', {name: 'Add the network'})).toBeEnabled();
+    });
 });

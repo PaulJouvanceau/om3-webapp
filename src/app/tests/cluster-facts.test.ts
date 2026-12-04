@@ -62,4 +62,8 @@ describe("clusterFacts", () => {
     expect(collectorHost("http://oc3.dev.svc:8080/feed")).toBe("oc3.dev.svc:8080");
     expect(collectorHost(undefined)).toBeUndefined();
   });
+
+  test("a collector address that is no URL, shown as it is", () => {
+    expect(collectorHost("//oc3 dev")).toBe("//oc3 dev");
+  });
 });

@@ -1,0 +1,405 @@
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import ConfigSection from '../ConfigSection';
+import {clearKeywordsCache} from '../ConfigText';
+import {clearDesignerCache} from '../ObjectDesigner';
+import {clearGrants} from '../../hooks/useGrants';
+import {useActionTracker} from '../../app/action-tracker';
+import {clearConfigStamps} from '../../app/config-stamps';
+import {clearEditDrafts} from '../../app/edit-drafts';
+import useEventStore from '../../hooks/useEventStore.js';
+
+/*
+ * The configuration of an object: read, shown, edited, uploaded and designed, as
+ * the daemon answers or fails to; its writes in the actions tray.
+ */
+
+const OBJ = '/api/object/path/ns1/svc/web';
+const STORED = '[DEFAULT]\nnodes = *\n\n[fs#1]\ntype = flag\n';
+const json = (status, body) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
+
+let requests;
+// Answers of their own, by `METHOD path` (the query left out): a function of the url.
+let routes;
+// The file as stored, as the daemon reads it.
+let stored;
+
+beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('authToken', 'tok');
+    clearGrants();
+    clearKeywordsCache();
+    clearDesignerCache();
+    clearConfigStamps();
+    clearEditDrafts();
+    useActionTracker.setState({tracked: [], revealed: 0});
+    useEventStore.setState({objectStatus: {}, objectInstanceStatus: {}});
+    requests = [];
+    routes = {};
+    stored = STORED;
+    global.fetch = vi.fn((url, options = {}) => {
+        const method = options.method ?? 'GET';
+        requests.push({method, url, body: options.body});
+        const own = routes[`${method} ${url.split('?')[0]}`];
+        if (own) return own(url);
+        if (url.includes('/auth/whoami')) return Promise.resolve(json(200, {grant: {root: null}}));
+        if (url.includes('/config/validate')) return Promise.resolve(json(200, {items: []}));
+        if (method === 'GET' && url.includes('/config/file')) {
+            return Promise.resolve(new Response(stored, {status: 200, headers: {'OM-Last-Modified': '2026-10-23T10:00:00Z'}}));
+        }
+        if (method === 'GET' && url.includes('/config/keywords')) return Promise.resolve(json(200, {items: [
+            {option: 'nodes', section: 'DEFAULT', text: 'The nodes', converter: 'string'},
+        ]}));
+        if (method === 'GET') return Promise.resolve(json(200, {items: []}));
+        return Promise.resolve(new Response(null, {status: 204, headers: {'OM-Last-Modified': '2026-10-23T10:00:00Z'}}));
+    });
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+});
+
+const reads = () => requests.filter((r) => r.method === 'GET' && r.url.includes('/config/file'));
+const writes = () => requests.filter((r) => r.method !== 'GET' && !r.url.includes('/config/validate'));
+const tray = () => useActionTracker.getState().tracked.map((e) => [e.label, e.state, e.error ?? null]);
+const failing = () => Promise.reject(new TypeError('Failed to fetch'));
+
+const props = (over = {}) => ({
+    decodedObjectName: 'ns1/svc/web',
+    configNode: 'n1',
+    setConfigNode: vi.fn(),
+    openSnackbar: vi.fn(),
+    configDialogOpen: true,
+    setConfigDialogOpen: vi.fn(),
+    inline: true,
+    ...over,
+});
+const renderConfig = (over) => {
+    const p = props(over);
+    return {...render(<ConfigSection {...p}/>), props: p};
+};
+const shown = () => screen.findByRole('group', {name: 'Configuration file'});
+const designDialog = () => screen.queryAllByRole('dialog').find((d) => within(d).queryByRole('heading', {name: 'Configuration design'}));
+const openDesign = async (user) => {
+    await act(() => user.click(screen.getByRole('button', {name: 'Design the configuration'})));
+    await screen.findByRole('navigation', {name: 'Sections'});
+    return designDialog();
+};
+const changeNodes = (dialog, value) => fireEvent.change(within(dialog).getByRole('textbox', {name: 'Value of nodes'}), {target: {value}});
+
+describe('ConfigSection: the file read', () => {
+    test('refused: why said, no file shown', async () => {
+        routes[`GET ${OBJ}/config/file`] = () => Promise.resolve(json(500, {detail: 'boom'}));
+        renderConfig();
+        expect(await screen.findByText('Failed to fetch config: HTTP 500')).toBeInTheDocument();
+        expect(screen.queryByRole('group', {name: 'Configuration file'})).toBeNull();
+    });
+
+    test('not reached: why said', async () => {
+        routes[`GET ${OBJ}/config/file`] = failing;
+        renderConfig();
+        expect(await screen.findByText('Failed to fetch config: Failed to fetch')).toBeInTheDocument();
+    });
+
+    test('no node to read it from: said so, nothing read', async () => {
+        renderConfig({configNode: null});
+        expect(screen.getByText('No instance selected to view configuration.')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Edit configuration file'})).toBeDisabled();
+        expect(reads()).toEqual([]);
+    });
+
+    test('a section of the file asked, absent from it: said so', async () => {
+        renderConfig({section: 'app#1'});
+        expect(await screen.findByText('No section [app#1] in the configuration.')).toBeInTheDocument();
+        // A section alone: no upload nor design of the whole file.
+        expect(screen.queryByRole('button', {name: 'Upload new configuration file'})).toBeNull();
+    });
+
+    test('read again when the trigger moves', async () => {
+        const {rerender, props: p} = renderConfig();
+        await shown();
+        expect(reads()).toHaveLength(1);
+        rerender(<ConfigSection {...p} configRefreshTrigger={1}/>);
+        await waitFor(() => expect(reads()).toHaveLength(2));
+    });
+
+    test('the secrets shown read in clear, masked again on their own; hidden at once', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        expect(screen.getByText('Secret values are shown as ********.')).toBeInTheDocument();
+        await act(() => user.click(screen.getByRole('button', {name: 'Show secrets'})));
+        await waitFor(() => expect(reads().at(-1).url).toBe(`${OBJ}/config/file?redact-secrets=false`));
+        expect(await screen.findByText(/^Secrets masked again in/)).toBeInTheDocument();
+        await act(() => user.click(screen.getByRole('button', {name: 'Hide secrets'})));
+        await waitFor(() => expect(reads().at(-1).url).toBe(`${OBJ}/config/file?redact-secrets=true`));
+        expect(await screen.findByText('Secret values are shown as ********.')).toBeInTheDocument();
+    });
+});
+
+describe('ConfigSection: in a dialog of its own', () => {
+    test('a button opens it; Close closes it', async () => {
+        const user = userEvent.setup();
+        const setConfigDialogOpen = vi.fn();
+        const {rerender, props: p} = renderConfig({inline: false, configDialogOpen: false, setConfigDialogOpen});
+        expect(screen.queryByRole('dialog')).toBeNull();
+        await act(() => user.click(screen.getByRole('button', {name: 'View configuration'})));
+        expect(setConfigDialogOpen).toHaveBeenLastCalledWith(true);
+        rerender(<ConfigSection {...p} configDialogOpen/>);
+        const dialog = await screen.findByRole('dialog', {name: 'Configuration'});
+        expect(await within(dialog).findByRole('group', {name: 'Configuration file'})).toBeInTheDocument();
+        // The footer's, the last: the title bar has one of its own.
+        await act(() => user.click(within(dialog).getAllByRole('button', {name: 'Close'}).at(-1)));
+        expect(setConfigDialogOpen).toHaveBeenLastCalledWith(false);
+    });
+});
+
+describe('ConfigSection: the file edited', () => {
+    const startEditing = async (user) => {
+        await shown();
+        await act(() => user.click(screen.getByRole('button', {name: 'Edit configuration file'})));
+        return screen.findByRole('textbox', {name: 'Configuration file'});
+    };
+    const edit = async (user) => {
+        fireEvent.change(await startEditing(user), {target: {value: `${STORED}#\n`}});
+    };
+    const save = (user) => act(() => user.click(screen.getByRole('button', {name: 'Save'})));
+
+    test('the file not read for the edit: why said, no editor', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        routes[`GET ${OBJ}/config/file`] = (url) => (url.endsWith('redact-secrets=false') ? failing() : Promise.resolve(new Response(stored)));
+        await act(() => user.click(screen.getByRole('button', {name: 'Edit configuration file'})));
+        expect(await screen.findByText('Failed to fetch config: Failed to fetch')).toBeInTheDocument();
+        expect(screen.queryByRole('textbox', {name: 'Configuration file'})).toBeNull();
+    });
+
+    test('cancelled: back to the file shown, nothing written', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await edit(user);
+        await act(() => user.click(screen.getByRole('button', {name: 'Cancel'})));
+        expect(screen.queryByRole('textbox', {name: 'Configuration file'})).toBeNull();
+        expect(await shown()).toBeInTheDocument();
+        expect(writes()).toEqual([]);
+    });
+
+    test('the session ended: said, nothing written', async () => {
+        const user = userEvent.setup();
+        const {props: p} = renderConfig();
+        await edit(user);
+        localStorage.removeItem('authToken');
+        await save(user);
+        expect(p.openSnackbar).toHaveBeenCalledWith('Auth token not found.', 'error');
+        expect(writes()).toEqual([]);
+    });
+
+    test('changed by someone else since it started: nothing written, started over on demand', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await edit(user);
+        stored = `${STORED}[fs#2]\ntype = flag\n`;
+        await save(user);
+        expect(await screen.findByText(/changed by someone else since you started editing/)).toBeInTheDocument();
+        expect(writes()).toEqual([]);
+        await act(() => user.click(screen.getByRole('button', {name: 'Start over from the current file'})));
+        await waitFor(() => expect(screen.getByRole('textbox', {name: 'Configuration file'})).toHaveValue(stored));
+        expect(screen.queryByText(/changed by someone else/)).toBeNull();
+    });
+
+    test('written by someone else between the check and the write (412): said as a conflict, refused in the tray', async () => {
+        const user = userEvent.setup();
+        routes[`PUT ${OBJ}/config/file`] = () => Promise.resolve(json(412, {title: 'Precondition Failed', detail: 'modified since'}));
+        renderConfig();
+        await edit(user);
+        await save(user);
+        expect(await screen.findByText(/changed by someone else since you started editing/)).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Start over from the current file'})).toBeInTheDocument();
+        expect(tray()).toEqual([['Update the configuration', 'refused', expect.stringContaining('HTTP 412 modified since')]]);
+    });
+
+    test('refused with no detail: the status said', async () => {
+        const user = userEvent.setup();
+        routes[`PUT ${OBJ}/config/file`] = () => Promise.resolve(new Response('not json', {status: 500}));
+        renderConfig();
+        await edit(user);
+        await save(user);
+        expect(await screen.findByText('Failed to update config: HTTP 500')).toBeInTheDocument();
+        expect(tray()).toEqual([['Update the configuration', 'refused', expect.stringContaining('HTTP 500')]]);
+    });
+
+    test('the write not reaching the daemon: said, the edit kept', async () => {
+        const user = userEvent.setup();
+        routes[`PUT ${OBJ}/config/file`] = failing;
+        renderConfig();
+        await edit(user);
+        await save(user);
+        expect(await screen.findByText('Failed to update config: Failed to fetch')).toBeInTheDocument();
+        expect(screen.getByRole('textbox', {name: 'Configuration file'})).toHaveValue(`${STORED}#\n`);
+        expect(tray()).toEqual([['Update the configuration', 'refused', expect.stringContaining('Failed to fetch')]]);
+    });
+});
+
+describe('ConfigSection: an object with no configuration yet', () => {
+    test('said so; the first edit starts empty and creates it, with an id', async () => {
+        const user = userEvent.setup();
+        renderConfig({absent: true, configNode: null});
+        expect(screen.getByText('No configuration yet: it is created with the first change written.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Show secrets'})).toBeNull();
+        await act(() => user.click(screen.getByRole('button', {name: 'Edit configuration file'})));
+        const editor = await screen.findByRole('textbox', {name: 'Configuration file'});
+        expect(editor).toHaveValue('');
+        fireEvent.change(editor, {target: {value: '[DEFAULT]\nnodes = *\n'}});
+        await act(() => user.click(screen.getByRole('button', {name: 'Save'})));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(writes()[0]).toMatchObject({method: 'POST', url: `${OBJ}/config/file?wait=30s`});
+        expect(writes()[0].body).toMatch(/^\[DEFAULT\]\nid = [0-9a-f-]{36}\nnodes = \*\n/);
+        // Nothing read to check it against: none there.
+        expect(reads()).toEqual([]);
+    });
+
+    test('designed from the sections every design starts with, created with the keywords set', async () => {
+        const user = userEvent.setup();
+        renderConfig({absent: true, configNode: null});
+        const dialog = await openDesign(user);
+        await act(() => user.click(within(within(dialog).getByRole('group', {name: 'Edit as'})).getByRole('button', {name: 'Text'})));
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'Configuration'}), {target: {value: '[DEFAULT]\nnodes = n1\n'}});
+        await act(() => user.click(within(dialog).getByRole('button', {name: /^Apply \d+ changes?$/})));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(writes()[0].method).toBe('POST');
+        expect(decodeURIComponent(writes()[0].url)).toMatch(new RegExp(`^${OBJ}/config/file\\?set=DEFAULT\\.nodes=n1.*&wait=30s$`));
+        expect(writes()[0].body).toMatch(/^\[DEFAULT\]\nid = [0-9a-f-]{36}\n/);
+        await waitFor(() => expect(tray()).toEqual([['Create the configuration', 'succeeded', null]]));
+    });
+});
+
+describe('ConfigSection: a file uploaded', () => {
+    const upload = async (user) => {
+        await shown();
+        await act(() => user.click(screen.getByRole('button', {name: 'Upload new configuration file'})));
+        await act(() => user.upload(document.querySelector('#update-config-file-upload'), new File([STORED], 'web.conf')));
+        expect(screen.getByText('web.conf')).toBeInTheDocument();
+    };
+
+    test('cancelled: the dialog closed, nothing sent', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await upload(user);
+        await act(() => user.click(within(screen.getByRole('dialog', {name: 'Update configuration'})).getByRole('button', {name: 'Cancel'})));
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Update configuration'})).toBeNull());
+        expect(writes()).toEqual([]);
+    });
+
+    test('the session ended: said, nothing sent', async () => {
+        const user = userEvent.setup();
+        const {props: p} = renderConfig();
+        await upload(user);
+        localStorage.removeItem('authToken');
+        await act(() => user.click(screen.getByRole('button', {name: 'Update'})));
+        expect(p.openSnackbar).toHaveBeenCalledWith('Auth token not found.', 'error');
+        expect(writes()).toEqual([]);
+    });
+
+    test('not reaching the daemon: refused in the tray', async () => {
+        const user = userEvent.setup();
+        routes[`PUT ${OBJ}/config/file`] = failing;
+        renderConfig();
+        await upload(user);
+        await act(() => user.click(screen.getByRole('button', {name: 'Update'})));
+        await waitFor(() => expect(tray()).toEqual([['Update the configuration', 'refused', expect.stringContaining('Failed to fetch')]]));
+    });
+});
+
+describe('ConfigSection: the design', () => {
+    test('the file not read: why said in the dialog', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        routes[`GET ${OBJ}/config/file`] = (url) => (url.endsWith('redact-secrets=false') ? failing() : Promise.resolve(new Response(stored)));
+        await act(() => user.click(screen.getByRole('button', {name: 'Design the configuration'})));
+        const dialog = await screen.findByRole('dialog', {name: 'Configuration design'});
+        expect(await within(dialog).findByText('Failed to fetch config: Failed to fetch')).toBeInTheDocument();
+    });
+
+    test('as text: the design written out, read back as typed; comments said not kept', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        const dialog = await openDesign(user);
+        await act(() => user.click(within(within(dialog).getByRole('group', {name: 'Edit as'})).getByRole('button', {name: 'Text'})));
+        const text = within(dialog).getByRole('textbox', {name: 'Configuration'});
+        expect(text.value).toMatch(/^\[DEFAULT\]\nnodes = \*\n/);
+        fireEvent.change(text, {target: {value: '# mine\n[DEFAULT]\nnodes = n1 n2\n\n[fs#1]\ntype = flag\n'}});
+        expect(within(dialog).getByText(/Only the keyword changes are written/)).toBeInTheDocument();
+        expect(within(dialog).getByRole('region', {name: 'Changes'})).toHaveTextContent('Set nodes = n1 n2');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Apply 1 change'})));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(decodeURIComponent(writes()[0].url)).toBe(`${OBJ}/config?set=DEFAULT.nodes=n1 n2&wait=30s&if_unmodified_since=2026-10-23T10:00:00Z`);
+    });
+
+    test('cancelled: closed, nothing written', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        const dialog = await openDesign(user);
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Cancel'})));
+        await waitFor(() => expect(designDialog()).toBeUndefined());
+        expect(writes()).toEqual([]);
+    });
+
+    test('changed by someone else since it opened: nothing written, opened anew on demand', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        const dialog = await openDesign(user);
+        changeNodes(dialog, 'n1');
+        stored = '[DEFAULT]\nnodes = n9\n';
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Apply 1 change'})));
+        const alert = await within(dialog).findByText(/changed by someone else since the design opened/);
+        expect(writes()).toEqual([]);
+        expect(alert).toBeInTheDocument();
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Start over from the current file'})));
+        await waitFor(() => expect(within(designDialog()).getByRole('textbox', {name: 'Value of nodes'})).toHaveValue('n9'));
+        expect(within(designDialog()).queryByText(/changed by someone else/)).toBeNull();
+    });
+
+    test('written by someone else before the daemon wrote it (412): said as a conflict', async () => {
+        const user = userEvent.setup();
+        routes[`PATCH ${OBJ}/config`] = () => Promise.resolve(json(412, {title: 'Precondition Failed', detail: 'modified since'}));
+        renderConfig();
+        await shown();
+        const dialog = await openDesign(user);
+        changeNodes(dialog, 'n1');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Apply 1 change'})));
+        expect(await within(dialog).findByText(/changed by someone else since the design opened/)).toBeInTheDocument();
+        expect(within(dialog).getByRole('button', {name: 'Start over from the current file'})).toBeInTheDocument();
+    });
+
+    test('the session ended: said, nothing written', async () => {
+        const user = userEvent.setup();
+        const {props: p} = renderConfig();
+        await shown();
+        const dialog = await openDesign(user);
+        changeNodes(dialog, 'n1');
+        localStorage.removeItem('authToken');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Apply 1 change'})));
+        expect(p.openSnackbar).toHaveBeenCalledWith('Auth token not found.', 'error');
+        expect(writes()).toEqual([]);
+    });
+
+    test('not reaching the daemon: said in the dialog and the tray, the design kept', async () => {
+        const user = userEvent.setup();
+        routes[`PATCH ${OBJ}/config`] = failing;
+        renderConfig();
+        await shown();
+        const dialog = await openDesign(user);
+        changeNodes(dialog, 'n1');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Apply 1 change'})));
+        expect(await within(dialog).findByText('Failed to fetch')).toBeInTheDocument();
+        expect(tray()).toEqual([['Set nodes = n1', 'refused', expect.stringContaining('Failed to fetch')]]);
+        expect(within(dialog).getByRole('textbox', {name: 'Value of nodes'})).toHaveValue('n1');
+    });
+});

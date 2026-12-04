@@ -15,6 +15,7 @@ import useSidebarAlerts, {
 } from '../useSidebarAlerts';
 import {URL_NETWORK, URL_POOL} from '../../config/apiPath.js';
 import {endSession} from '../../app/session-end';
+import useEventStore from '../useEventStore.js';
 
 const {sources} = vi.hoisted(() => ({sources: []}));
 
@@ -343,6 +344,17 @@ describe('useSidebarAlerts', () => {
         });
         await flush();
         expect(useMenuState.getState().clusterConfig.ai).toEqual({});
+    });
+
+    test('the nodes out of the cluster configuration are forgotten by the event store', async () => {
+        useEventStore.setState({nodeStatus: {n1: {state: 'idle'}, gone: {state: 'idle'}}});
+        renderHook(() => useSidebarAlerts());
+        act(() => {
+            sources[0].emit('ClusterConfigUpdated', {cluster_config: {id: 'cluster-id', name: 'dev5', nodes: ['n1']}});
+        });
+        await flush();
+        expect(useEventStore.getState().clusterNodes).toEqual(['n1']);
+        expect(Object.keys(useEventStore.getState().nodeStatus)).toEqual(['n1']);
     });
 
     test('ignores an event whose data is not JSON', async () => {

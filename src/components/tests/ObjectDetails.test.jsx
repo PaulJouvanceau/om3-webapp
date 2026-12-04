@@ -860,6 +860,36 @@ describe('ObjectDetail Component', () => {
         });
     });
 
+    test('an instance action confirmed after its instance went: sent nothing', async () => {
+        setStoreState(buildState());
+        const {rerender} = renderSvc();
+        await waitForNode('node2');
+        await user.click(screen.getByRole('button', {name: /Node node2 actions/i}));
+        await user.click(getMenuItemByLabel('Start', screen.getByRole('menu', {name: 'Node node2 actions'})));
+        const dialog = await findActionDialog();
+
+        const state = buildState();
+        delete state.objectInstanceStatus['root/svc/svc1'].node2;
+        setStoreState(state);
+        rerenderSvc(rerender);
+        await waitFor(() => expect(screen.queryByText('node2')).not.toBeInTheDocument());
+
+        await confirmDialog(dialog);
+        await waitFor(() => expect(actionDialogs()).toHaveLength(0));
+        expect(global.fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({method: 'POST'}));
+    });
+
+    test('given where to open the logs of an instance, there they open: no drawer of its own', async () => {
+        const onOpenLogs = vi.fn();
+        mockUseParams.mockReturnValue({});
+        render(<MemoryRouter><ObjectDetail path="root/svc/svc1" onOpenLogs={onOpenLogs}/></MemoryRouter>);
+        await waitForNode('node1');
+        await user.click(screen.getByRole('button', {name: 'View logs for instance svc1 on node node1'}));
+        expect(onOpenLogs).toHaveBeenCalledWith('node1');
+        expect(screen.queryByTestId('logs-viewer')).not.toBeInTheDocument();
+        expect(logsPanel()).toHaveAttribute('inert');
+    });
+
     // ── Individual node actions ───────────────────────────────────────────
     test('individual node stop action', async () => {
         await renderReadySvc();

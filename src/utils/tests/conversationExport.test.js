@@ -63,6 +63,14 @@ describe('the export of a conversation', () => {
         expect(turns[0].answer).toMatchObject({text: 'First part.\n\nSecond part.', model_id: 'haiku'});
     });
 
+    test('keeps an answer whose prompt is not in the history as a turn without prompt', () => {
+        const orphan = answer('t0', 'Answer to an older page.');
+        const turns = turnsOf([orphan, prompt('t1', 'Why?'), answer('t1', 'Because.')]);
+        expect(turns).toHaveLength(2);
+        expect(turns[0]).toEqual({id: 't0', prompt: null, answer: orphan});
+        expect(turns[1]).toMatchObject({id: 't1', prompt: {text: 'Why?'}, answer: {text: 'Because.'}});
+    });
+
     test('writes the title, the cluster, the prompts, the answers and their steps', () => {
         const text = markdown([
             prompt('t1', 'Why is prod/svc/web down?'),

@@ -1243,6 +1243,24 @@ describe('EventLogger Component', () => {
             vi.useRealTimers();
         });
 
+        test('closed while dragged: the height waiting to be applied dropped with it', async () => {
+            vi.useFakeTimers();
+            const {unmount} = renderWithTheme(<EventLogger/>);
+            openDrawer();
+            act(() => vi.advanceTimersByTime(300));
+            const handle = screen.getByLabelText(/Resize handle/i);
+            act(() => fireEvent.mouseDown(handle, {clientY: 100}));
+            const before = vi.getTimerCount();
+            act(() => fireEvent.mouseMove(document, {clientY: 40}));
+            expect(vi.getTimerCount()).toBe(before + 1);
+            unmount();
+            expect(vi.getTimerCount()).toBeLessThanOrEqual(before);
+            document.body.style.userSelect = '';
+            document.body.style.touchAction = '';
+            document.body.style.overflow = '';
+            vi.useRealTimers();
+        });
+
         test('rapid successive mouse moves clear previous resize timeout', async () => {
             vi.useFakeTimers();
             renderWithTheme(<EventLogger/>);
@@ -1674,6 +1692,79 @@ describe('EventLog', () => {
             expect(screen.queryByRole('button', {name: 'Show older events'})).toBeNull();
             // Read from the top: not following.
             expect(screen.getByRole('button', {name: 'Follow'})).toBeInTheDocument();
+        });
+
+        test('a line opened and closed by Enter or Space, not by another key', async () => {
+            useEventLogStore.mockReturnValue(mockStore({eventLogs: [event('1', 1, 'ns1/svc/a')]}));
+            render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+            await waitFor(() => expect(lines()).toHaveLength(1));
+            const toggle = within(lines()[0]).getByRole('button');
+            fireEvent.keyDown(toggle, {key: 'a'});
+            expect(toggle).toHaveAttribute('aria-expanded', 'false');
+            fireEvent.keyDown(toggle, {key: 'Enter'});
+            expect(toggle).toHaveAttribute('aria-expanded', 'true');
+            fireEvent.keyDown(toggle, {key: ' '});
+            expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        });
+
+        test('a deletion badged with the object its raw event names, else with its own path', async () => {
+            useEventLogStore.mockReturnValue(mockStore({eventLogs: [
+                makeLog({id: '3', eventType: 'ObjectDeleted', timestamp: at(3), data: {_rawEvent: '{"labels":{"path":"ns1/svc/raw"}}'}}),
+                makeLog({id: '2', eventType: 'ObjectDeleted', timestamp: at(2), data: {path: 'ns1/svc/own', _rawEvent: 'not json'}}),
+                makeLog({id: '1', eventType: 'ObjectDeleted', timestamp: at(1), data: {path: 'ns1/svc/plain', _rawEvent: '{"other":1}'}}),
+            ]}));
+            render(<EventLog eventTypes={['ObjectDeleted']} label="Events"/>);
+            await waitFor(() => expect(lines()).toHaveLength(3));
+            expect(lines().map((line) => line.querySelector('[data-meta]')?.textContent)).toEqual(['ns1/svc/plain', 'ns1/svc/own', 'ns1/svc/raw']);
+        });
+
+        test('the events shown downloaded as JSON lines, oldest first, named after what is followed', async () => {
+            const store = mockStore({
+                connected: true,
+                eventLogs: [
+                    makeLog({id: '3', eventType: 'InstanceStatusUpdated', timestamp: at(3), data: {path: 'ns1/svc/a', node: 'n1'}}),
+                    makeLog({id: '2', eventType: 'ObjectStatusUpdated', timestamp: at(2), data: {path: 'ns1/svc/a'}}),
+                    makeLog({id: '1', eventType: 'InstanceStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a', node: 'n2'}}),
+                ],
+            });
+            useEventLogStore.mockImplementation((selector) => (typeof selector === 'function' ? selector(store) : store));
+            const blobs = [];
+            const saved = {createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL};
+            const revokeObjectURL = vi.fn();
+            Object.assign(URL, {createObjectURL: vi.fn((blob) => {
+                blobs.push(blob);
+                return 'blob:events';
+            }), revokeObjectURL});
+            let anchor;
+            const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+                anchor = {href: this.href, download: this.download};
+            });
+            try {
+                render(<EventLog eventTypes={OBJECT_EVENT_TYPES} objectName="ns1/svc/a" label="Events"/>);
+                await waitFor(() => expect(lines()).toHaveLength(3));
+                fireEvent.change(screen.getByPlaceholderText('Search events…'), {target: {value: 'instancestatus'}});
+                await waitFor(() => expect(lines()).toHaveLength(2));
+                fireEvent.click(screen.getByRole('button', {name: 'Download the events shown'}));
+                expect(click).toHaveBeenCalledTimes(1);
+                expect(anchor.href).toBe('blob:events');
+                expect(anchor.download).toMatch(/^ns1_svc_a-events-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.ndjson$/);
+                expect(blobs[0].type).toBe('application/x-ndjson');
+                const text = await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.readAsText(blobs[0]);
+                });
+                expect(text.split('\n')).toEqual([
+                    JSON.stringify({timestamp: at(1), type: 'InstanceStatusUpdated', data: {path: 'ns1/svc/a', node: 'n2'}}),
+                    JSON.stringify({timestamp: at(3), type: 'InstanceStatusUpdated', data: {path: 'ns1/svc/a', node: 'n1'}}),
+                    '',
+                ]);
+                expect(revokeObjectURL).toHaveBeenCalledWith('blob:events');
+            } finally {
+                click.mockRestore();
+                Object.assign(URL, saved);
+                useEventLogStore.mockReset();
+            }
         });
     });
 });

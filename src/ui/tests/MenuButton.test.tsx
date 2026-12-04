@@ -210,6 +210,28 @@ describe("MenuButton", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
+  test("a key other than the arrows, Enter and Space on the button opens nothing", async () => {
+    const { user, button } = setup();
+    button.focus();
+    await user.keyboard("x");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the page scrolled or the window resized closes the menu; its own list scrolled does not", async () => {
+    const { user, button } = setup();
+    await user.click(button);
+    const menu = screen.getByRole("menu");
+    fireEvent.scroll(menu);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.scroll(document);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await user.click(button);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent(window, new Event("resize"));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
   test("a disabled menu button does not open", async () => {
     const user = userEvent.setup();
     render(<MenuButton label="Actions" items={items()} disabled />);
@@ -284,6 +306,31 @@ describe("MenuButton", () => {
         expect(more).toHaveFocus();
       },
     );
+
+    test("ArrowUp and Home walk its entries back, wrapping around; another key leaves the focus", async () => {
+      const { user } = await openOnMore();
+      await user.keyboard("{ArrowRight}");
+      await waitFor(() => {
+        expect(screen.getByRole("menuitem", { name: "Freeze" })).toHaveFocus();
+      });
+      await user.keyboard("{ArrowUp}");
+      expect(screen.getByRole("menuitem", { name: "Thaw" })).toHaveFocus();
+      await user.keyboard("{Home}");
+      expect(screen.getByRole("menuitem", { name: "Freeze" })).toHaveFocus();
+      await user.keyboard("x");
+      expect(screen.getByRole("menuitem", { name: "Freeze" })).toHaveFocus();
+      expect(screen.getByRole("menu", { name: "More" })).toBeInTheDocument();
+    });
+
+    test("Tab leaves the whole menu, as from the top level", async () => {
+      const { user } = await openOnMore();
+      await user.keyboard("{ArrowRight}");
+      await waitFor(() => {
+        expect(screen.getByRole("menuitem", { name: "Freeze" })).toHaveFocus();
+      });
+      await user.keyboard("{Tab}");
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
 
     test("choosing a submenu entry calls it and closes the whole menu", async () => {
       const { user, button, handlers } = await openOnMore();
@@ -516,6 +563,20 @@ describe("MenuButton filter", () => {
     expect(field).not.toHaveFocus();
     await user.click(field);
     expect(field).toHaveFocus();
+  });
+
+  test("Home and End in the field move its caret, not the focus to the entries", async () => {
+    const user = userEvent.setup();
+    render(<MenuButton label="Actions" items={rich} filterable />);
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    const field = screen.getByRole("searchbox", { name: "Filter" });
+    await user.keyboard("stop");
+    await user.keyboard("{Home}");
+    expect(field).toHaveFocus();
+    expect((field as HTMLInputElement).selectionStart).toBe(0);
+    await user.keyboard("{End}");
+    expect(field).toHaveFocus();
+    expect((field as HTMLInputElement).selectionStart).toBe(4);
   });
 
   test("Down goes to the first entry kept, Up from it back to the field; Enter in the field chooses the first", async () => {

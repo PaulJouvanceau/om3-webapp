@@ -121,6 +121,20 @@ describe('NamespaceMetrics', () => {
         expect(paths()).toEqual(['prod/svc/web', 'prod/svc/db']);
     });
 
+    test('by object, from A first; the same column clicked again, reversed', async () => {
+        render(<NamespaceMetrics namespace="prod"/>);
+        await screen.findByRole('row', {name: /prod\/svc\/web/});
+        const header = () => screen.getByRole('columnheader', {name: /^Object/});
+        act(() => within(header()).getByRole('button').click());
+        expect(header()).toHaveAttribute('aria-sort', 'ascending');
+        expect(paths()).toEqual(['prod/svc/db', 'prod/svc/web']);
+        act(() => within(header()).getByRole('button').click());
+        expect(header()).toHaveAttribute('aria-sort', 'descending');
+        expect(paths()).toEqual(['prod/svc/web', 'prod/svc/db']);
+        act(() => within(header()).getByRole('button').click());
+        expect(paths()).toEqual(['prod/svc/db', 'prod/svc/web']);
+    });
+
     test('a node that could not be read is said, the others shown', async () => {
         pages.n2 = [new Error('HTTP 503')];
         render(<NamespaceMetrics namespace="prod"/>);

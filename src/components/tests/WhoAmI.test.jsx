@@ -252,6 +252,15 @@ describe('WhoAmI', () => {
         expect(global.fetch.mock.calls.some(([url]) => String(url).includes('github'))).toBe(false);
     });
 
+    test('the latest release said loading while GitHub has not answered, none told before', async () => {
+        setupMocks({appVersion: null});
+        const github = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation((url) => (String(url).includes('github') ? new Promise(() => {}) : github(url)));
+        renderComponent();
+        expect(await screen.findByText('vLoading...')).toBeInTheDocument();
+        expect(screen.queryByText('vUnknown')).toBeNull();
+    });
+
     describe('app version', () => {
         const versionCases = [
             {

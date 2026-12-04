@@ -227,6 +227,50 @@ describe('SecCertificate', () => {
         expect(global.fetch).toHaveBeenLastCalledWith(FORCE, expect.anything());
     });
 
+    test('the ca of the sec not reachable: said not read, the creation off', async () => {
+        daemon({routes: {[`GET ${CONFIG}`]: () => Promise.reject(new TypeError('Failed to fetch'))}});
+        show();
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', {name: 'Create'}));
+        const dialog = screen.getByRole('dialog', {name: `Create: ${PATH}`});
+        expect(await within(dialog).findByText(/could not be read/)).toBeInTheDocument();
+        expect(within(dialog).getByRole('button', {name: 'Create'})).toBeDisabled();
+    });
+
+    test('the ca write failing on the network: refused with its reason, no certificate asked', async () => {
+        daemon({routes: {[`PATCH ${CONFIG}?set=ca%3Dsystem%2Fsec%2Fca`]: () => Promise.reject(new TypeError('Failed to fetch'))}});
+        show();
+        const dialog = await askCreate();
+        fireEvent.click(clusterCa());
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Create'}));
+        await waitFor(() => expect(tray()[0]).toMatchObject({state: 'refused', label: 'Set ca = system/sec/ca', error: expect.stringContaining('Failed to fetch')}));
+        expect(calls('POST')).toEqual([]);
+    });
+
+    test('no session token: refused at once, nothing sent', async () => {
+        global.fetch = vi.fn();
+        show({keyNames: ['certificate']});
+        localStorage.removeItem('authToken');
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', {name: 'Renew'}));
+        await waitFor(() => expect(tray()[0]).toMatchObject({state: 'refused', label: 'Renew', error: expect.stringContaining('Auth token not found.')}));
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['timed out', Object.assign(new Error('aborted'), {name: 'AbortError'}), 'No answer within 300 s'],
+        ['failing on the network', new TypeError('Failed to fetch'), 'Failed to fetch'],
+    ])('renew %s: refused with what happened, the menu back', async (_, error, reason) => {
+        global.fetch = vi.fn().mockRejectedValue(error);
+        const onWritten = vi.fn();
+        show({keyNames: ['certificate'], onWritten});
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', {name: 'Renew'}));
+        await waitFor(() => expect(tray()[0]).toMatchObject({state: 'refused', label: 'Renew', error: expect.stringContaining(reason)}));
+        expect(await screen.findByRole('button', {name: 'Certificate'})).toBeInTheDocument();
+        expect(onWritten).not.toHaveBeenCalled();
+    });
+
     test('refused otherwise: the reason in the tray, no force offered', async () => {
         daemon({routes: {[`POST ${CREATE}`]: () => answer(403, {title: 'Forbidden', detail: 'not admin of system', status: 403})}});
         const onWritten = vi.fn();

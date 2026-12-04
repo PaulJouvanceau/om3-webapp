@@ -112,4 +112,20 @@ describe("theme", () => {
     applyPalette("standard");
     expect(document.documentElement.classList.contains("contrast")).toBe(false);
   });
+
+  test("a storage that refuses the choice: the theme and the palette still applied", () => {
+    const refused = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage refused");
+    });
+    try {
+      expect(() => applyTheme("dark")).not.toThrow();
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(() => applyPalette("contrast")).not.toThrow();
+      expect(document.documentElement.classList.contains("contrast")).toBe(true);
+    } finally {
+      refused.mockRestore();
+      applyTheme("light");
+      applyPalette("standard");
+    }
+  });
 });

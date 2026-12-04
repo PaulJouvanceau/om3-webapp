@@ -211,4 +211,33 @@ describe('the capacity of an object', () => {
             expect(within(caps()).getByLabelText('New value of pg_cpus')).toHaveValue('0-7');
         });
     });
+
+    test('a resize failing on the way: the form says why, as the tray does, the size kept', async () => {
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => {
+            if (options.method === 'POST') throw new Error('network down');
+            return read(url, options);
+        });
+        render(<ObjectCapacity path="ns1/vol/data"/>);
+        const size = section('Size');
+        fireEvent.change(within(size).getByLabelText('New size'), {target: {value: '+1g'}});
+        fireEvent.click(within(size).getByRole('button', {name: 'Resize'}));
+        expect(await within(size).findByText('network down')).toBeInTheDocument();
+        expect(within(size).getByLabelText('New size')).toHaveValue('+1g');
+        expect(mockTrackRefused).toHaveBeenCalledWith({action: 'resize', subject: 'ns1/vol/data', path: 'ns1/vol/data', reason: 'network down'});
+        expect(mockTrackResponse).not.toHaveBeenCalled();
+    });
+
+    test('the pg keywords not read: why said, an empty table of caps, the caps configured still applied on demand', async () => {
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (url.endsWith('/config/keywords')
+            ? new Response('{}', {status: 500})
+            : read(url, options)));
+        render(<ObjectCapacity path="ns1/svc/web"/>);
+        const caps = section('Process group caps');
+        expect(await within(caps).findByText('HTTP 500')).toBeInTheDocument();
+        const table = within(caps).getByRole('table', {name: 'Process group caps'});
+        expect(within(table).getAllByRole('row')).toHaveLength(1);
+        expect(within(caps).getByRole('button', {name: 'Apply the caps configured'})).toBeEnabled();
+    });
 });

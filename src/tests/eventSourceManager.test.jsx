@@ -1612,6 +1612,19 @@ describe('eventSourceManager', () => {
             expect(mockStore.removeObjects).toHaveBeenCalledWith(['root/svc/gone', 'root/svc/stale']);
         });
 
+        test('drops the monitors of the objects gone that wait to be applied', async () => {
+            const es = createES();
+            fire(getHandler(es, 'InstanceMonitorUpdated'), {node: 'n1', path: 'root/svc/gone', instance_monitor: {monitor: 'gone'}});
+            fire(getHandler(es, 'InstanceMonitorUpdated'), {node: 'n1', path: 'root/svc/kept', instance_monitor: {monitor: 'kept'}});
+            global.fetch = answer(['root/svc/kept']);
+            await eventSourceManager.reconcileObjects();
+            eventSourceManager.forceFlush();
+            expect(mockStore.setInstanceMonitors).toHaveBeenCalledTimes(1);
+            const applied = mockStore.setInstanceMonitors.mock.calls[0][0];
+            expect(applied).toHaveProperty(['n1:root/svc/kept'], {monitor: 'kept'});
+            expect(applied).not.toHaveProperty(['n1:root/svc/gone']);
+        });
+
         test('drops nothing when every object is listed', async () => {
             global.fetch = answer(['root/svc/kept', 'root/svc/gone', 'root/svc/stale']);
             await eventSourceManager.reconcileObjects();
@@ -1789,6 +1802,22 @@ describe('eventSourceManager', () => {
             releaseB();
             await settle();
             expect(mockEventSource.close).toHaveBeenCalled();
+        });
+
+        test('a claim made as the session ends opens no stream without a token', async () => {
+            const releaseList = eventSourceManager.retainEventReception('tok', ['ObjectStatusUpdated']);
+            await settle();
+            expect(openedUrls()).toHaveLength(1);
+            // Signed out before the claims of the render are applied: no token left.
+            const releasePanel = eventSourceManager.retainEventReception('tok', ['InstanceConfigUpdated'], 'ns1/svc/web');
+            eventSourceManager.closeEventSource();
+            localStorageMock.getItem.mockReturnValue(null);
+            await settle();
+            expect(openedUrls()).toHaveLength(1);
+            expect(console.error).toHaveBeenCalledWith('❌ No token provided for SSE!');
+            releasePanel();
+            releaseList();
+            await settle();
         });
 
         test('no token, no claim', async () => {

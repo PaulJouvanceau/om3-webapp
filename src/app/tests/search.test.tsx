@@ -48,6 +48,9 @@ describe("search", () => {
   test("an object shows the icon of its kind", () => {
     expect(hitIcon(index.entries[2]!)).toBe("secret");
     expect(hitIcon(index.entries[1]!)).toBe("service");
+    expect(hitIcon({ kind: "namespace", id: "system", label: "system", context: [] })).toBe("namespace");
+    expect(hitIcon({ kind: "node", id: "dev3n1", label: "dev3n1", context: [] })).toBe("node");
+    expect(hitIcon({ kind: "network", id: "default", label: "default", context: [] })).toBe("network");
   });
 });
 
@@ -354,5 +357,84 @@ describe("GlobalSearch, the records shown recently", () => {
     fireEvent.click(screen.getByRole("button", { name: "Nodes" }));
     expect(names()).toEqual([]);
     expect(screen.getByText("Nothing of this kind opened recently.")).toBeInTheDocument();
+  });
+});
+
+describe("GlobalSearch, the palette itself", () => {
+  const open = () => {
+    fireEvent.keyDown(document.body, { key: "/" });
+    return screen.getByRole("dialog", { name: "Search the cluster" });
+  };
+
+  test("closed by its cross, or by a click beside it; a click inside keeps it", () => {
+    renderSearch();
+    const dialog = open();
+    fireEvent.pointerDown(dialog);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByTestId("search-backdrop"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Close the search" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("the pointer over a result makes it the one Enter opens", async () => {
+    renderSearch();
+    open();
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "dns" } });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    const second = screen.getAllByRole("option")[1]!;
+    fireEvent.pointerMove(second);
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "false");
+    // Moving on the one active already changes nothing.
+    fireEvent.pointerMove(screen.getAllByRole("option")[1]!);
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByTestId("location")).toHaveTextContent("peek=object:system/svc/dns");
+  });
+
+  test("nothing matching: said so, with what was typed", async () => {
+    renderSearch();
+    open();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "zzz" } });
+    expect(await screen.findByText("Nothing matches “zzz”.")).toBeInTheDocument();
+  });
+
+  test("modal: Tab from its last control comes back to the field, Shift Tab from the field goes to the last", () => {
+    renderSearch();
+    const dialog = open();
+    const input = screen.getByRole("combobox");
+    const focusable = dialog.querySelectorAll<HTMLElement>("input, button:not([disabled]):not([tabindex='-1'])");
+    const last = focusable[focusable.length - 1]!;
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(input).toHaveFocus();
+    // From a control between them, Tab goes its own way.
+    const middle = focusable[1]!;
+    middle.focus();
+    expect(fireEvent.keyDown(middle, { key: "Tab" })).toBe(true);
+    expect(middle).toHaveFocus();
+  });
+
+  test("more of a kind than the few shown: a button shows them all, the field keeping the focus", async () => {
+    const many: SearchIndex = {
+      entries: Array.from({ length: 8 }, (_, i) => ({ kind: "object" as const, id: `ns1/svc/web${String(i)}`, label: `ns1/svc/web${String(i)}`, context: ["svc"] })),
+      failed: [],
+    };
+    renderSearch(vi.fn(() => Promise.resolve(many)));
+    open();
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "web" } });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(LIMIT_ALL));
+    const more = screen.getByRole("button", { name: "Show more objects" });
+    fireEvent.click(more);
+    expect(screen.getAllByRole("option")).toHaveLength(8);
+    expect(screen.getByRole("button", { name: "Objects" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Show more objects" })).not.toBeInTheDocument();
+    expect(input).toHaveFocus();
   });
 });

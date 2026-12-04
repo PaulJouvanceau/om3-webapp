@@ -258,4 +258,18 @@ describe("network sketch", () => {
       { key: "ports", value: "eno2.300 eno3.300!" },
     ]);
   });
+  test("a node of a lan that reported its setup: its device, then its gateway and vlan tag as configured", () => {
+    const reports = [{ name: "san", node: "n1", dev: "eth1" }];
+    const values = { "gateway@n1": "192.168.10.254", vlan_tag: "300", "vlan_tag@n1": "301" };
+    expect(nodeFacts({ name: "san", type: "lan", values, reports }, "n1")).toEqual([
+      { key: "dev", value: "eth1" },
+      { key: "gateway", value: "192.168.10.254" },
+      { key: "vlan_tag", value: "301" },
+    ]);
+  });
+
+  test("a node of a l2_bridge that reported nothing: its bridge, the network's name unless one is set", () => {
+    expect(nodeFacts({ name: "l2", type: "l2_bridge", values: {} }, "n1")).toEqual([{ key: "dev", value: "obr_l2" }]);
+    expect(nodeFacts({ name: "l2", type: "l2_bridge", values: { dev: "br0" } }, "n1")).toEqual([{ key: "dev", value: "br0" }]);
+  });
 });

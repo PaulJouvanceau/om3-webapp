@@ -298,6 +298,20 @@ describe('useSidebarOpen', () => {
         expect(reloaded.current[0]).toBe(false);
     });
 
+    test('folds even when the choice cannot be remembered', () => {
+        const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('quota');
+        });
+        try {
+            const {result} = renderHook(() => useSidebarOpen());
+            act(() => result.current[1]());
+            expect(result.current[0]).toBe(false);
+            expect(localStorage.getItem('om3.sidebar')).toBeNull();
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
     test('opens when storage is refused', () => {
         const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
             throw new Error('denied');
@@ -348,5 +362,17 @@ describe('Sidebar in French', () => {
         expect(links[0]).toHaveFocus();
         fireEvent.keyDown(links[0], {key: 'Escape'});
         expect(links[0]).not.toHaveFocus();
+    });
+
+    test('another key, or one held with a modifier, leaves the focus where it is', () => {
+        renderSidebar(true, '/nodes');
+        const menu = screen.getByRole('navigation', {name: 'Main'});
+        const links = within(menu).getAllByRole('link');
+        act(() => links[0].focus());
+        const pressed = fireEvent.keyDown(links[0], {key: 'x'});
+        expect(pressed).toBe(true);
+        expect(links[0]).toHaveFocus();
+        fireEvent.keyDown(links[0], {key: 'ArrowDown', ctrlKey: true});
+        expect(links[0]).toHaveFocus();
     });
 });

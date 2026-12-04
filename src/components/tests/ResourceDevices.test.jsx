@@ -246,4 +246,12 @@ describe('ResourceFiles', () => {
         expect(await screen.findByText('The file is not on n1.')).toBeInTheDocument();
         expect(screen.queryByRole('alert')).toBeNull();
     });
+
+    test('not read the first time: why said, as a failure', async () => {
+        global.fetch = vi.fn(() => json({title: 'Internal Server Error', detail: 'boom', status: 500}, 500));
+        render(<MemoryRouter><ResourceFiles path="prod/svc/web" rid="disk#1" nodes={['n1']}/></MemoryRouter>);
+        fireEvent.click(screen.getByRole('button', {name: `Show ${NAME} on n1`}));
+        expect(await screen.findByRole('alert')).toHaveTextContent(/Could not read the file: .*boom/);
+        expect(screen.queryByLabelText(`Content of ${NAME}`)).toBeNull();
+    });
 });

@@ -530,4 +530,18 @@ describe("getResponseErrorMessage", () => {
         const result = await getResponseErrorMessage(response);
         expect(result).toBeNull();
     });
+
+    test("reads the JSON of a response that has no text method", async () => {
+        const response = {json: async () => ({detail: "from json"})};
+        expect(await getResponseErrorMessage(response)).toBe("from json");
+    });
+
+    test("no message when the JSON of a response without text cannot be read", async () => {
+        const response = {
+            json: async () => {
+                throw new SyntaxError("Unexpected token");
+            },
+        };
+        expect(await getResponseErrorMessage(response)).toBeNull();
+    });
 });

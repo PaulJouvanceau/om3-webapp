@@ -39,4 +39,19 @@ describe("ShortcutsHelp", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "?" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  test("a click beside the list or its cross closes it; a click within it does not", () => {
+    render(<ShortcutsHelp />);
+    act(() => setShortcutsHelp(true));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.pointerDown(dialog);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    const backdrop = dialog.parentElement as HTMLElement;
+    fireEvent.pointerDown(backdrop);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    act(() => setShortcutsHelp(true));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });

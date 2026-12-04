@@ -163,4 +163,59 @@ describe('FilterPopover, taller than its room', () => {
         fireEvent.click(arrow);
         expect(box.scrollBy).toHaveBeenCalledWith({top: 400 - 2 * 28, behavior: 'smooth'});
     });
+
+    test('no smooth scroll in the browser: its arrow scrolls all the same, by as much', () => {
+        const {details, box} = open();
+        sized(box, {scrollHeight: 700, clientHeight: 400});
+        box.scrollBy = undefined;
+        act(() => {
+            details.open = true;
+            fireEvent(details, new Event('toggle'));
+        });
+        fireEvent.click(details.querySelector('[data-more-arrow="end"]'));
+        expect(box.scrollTop).toBe(400 - 2 * 28);
+    });
+
+    test('resized, its content or its values changing its size: measured again, kept on the screen; let go once closed', () => {
+        // Every observer told its box was resized, as a browser tells them.
+        const observers = new Set();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) {
+                this.callback = callback;
+            }
+
+            observe() {
+                observers.add(this.callback);
+            }
+
+            disconnect() {
+                observers.delete(this.callback);
+            }
+        });
+        onTestFinished(() => vi.unstubAllGlobals());
+        vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
+        const {container, unmount} = render(<FilterPopover {...facet([])}/>);
+        const details = container.querySelector('details');
+        const box = container.querySelector('[data-filter="Status"] [role="group"] > div');
+        const frame = details.querySelector('[role="group"]');
+        vi.spyOn(details, 'getBoundingClientRect').mockReturnValue({left: 16, top: 0});
+        Object.defineProperty(frame, 'offsetWidth', {configurable: true, value: 100});
+        sized(box, {scrollHeight: 400, clientHeight: 400});
+        act(() => {
+            details.open = true;
+            fireEvent(details, new Event('toggle'));
+        });
+        expect(box).not.toHaveAttribute('data-more-end');
+        expect(frame.style.left).toBe('0px');
+        expect(observers.size).toBe(2);
+        // More values than room now, and wider: faded at its bottom, moved left.
+        sized(box, {scrollHeight: 700, clientHeight: 400});
+        Object.defineProperty(frame, 'offsetWidth', {configurable: true, value: 380});
+        act(() => observers.forEach((callback) => callback()));
+        expect(box).toHaveAttribute('data-more-end');
+        expect(frame.style.left).toBe('0px');
+        expect(frame.style.maxWidth).toBe('358px');
+        unmount();
+        expect(observers.size).toBe(0);
+    });
 });

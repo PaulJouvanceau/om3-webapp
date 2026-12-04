@@ -30,7 +30,9 @@ vi.mock('../../hooks/useLiveChanges', async (importOriginal) => {
 });
 // The panel and the wizard, on their own tested elsewhere: here, what they are given.
 vi.mock('../RecordPanels', () => ({
-    StoreDetailPanel: ({name}) => (name ? <div data-testid="store-panel">{name}</div> : null),
+    StoreDetailPanel: ({name, onDeleted}) => (name ? (
+        <div data-testid="store-panel">{name}<button onClick={() => onDeleted(name)}>deleted</button></div>
+    ) : null),
 }));
 vi.mock('../StoreWizard', () => ({
     StoreWizard: ({onSaved, nodes}) => (
@@ -141,5 +143,55 @@ describe('Stores', () => {
         await waitFor(() => expect(requests.length).toBe(count + 1));
         expect(list.querySelectorAll('[data-store]')).toHaveLength(2);
         expect(screen.queryByText(/Could not read the stores/)).toBeNull();
+    });
+
+    test('a store with no free space said: what its snapshots hold, a dash when nothing', async () => {
+        items = [
+            {store: 'tar4', type: 'tar', url: '/srv/tar4', share: [], stats: {runs: 2, objects: 1, logical_bytes: 3 * GiB, clusters: []}},
+            {store: 'tar5', type: 'tar', url: '/srv/tar5', share: ['*'], stats: {runs: 0, objects: 0, logical_bytes: 0, clusters: []}},
+        ];
+        render(<Stores/>, {wrapper: MemoryRouter});
+        const list = await screen.findByRole('list', {name: 'Stores'});
+        const card = (name) => list.querySelector(`[data-store=${name}]`);
+        expect(card('tar4').querySelector('[data-figure=saved]')).toHaveTextContent('3 GiBsaved');
+        expect(card('tar4').querySelector('[data-figure=free]')).toBeNull();
+        expect(card('tar5').querySelector('[data-figure=saved]')).toHaveTextContent('–saved');
+        // Serving no namespace: said.
+        expect(card('tar4')).toHaveTextContent(/none$/);
+    });
+
+    test('the stores not read: why said, no card, read again on demand', async () => {
+        global.fetch.mockImplementation(async (url) => {
+            requests.push(String(url));
+            return new Response(JSON.stringify({detail: 'down'}), {status: 500, headers: {'Content-Type': 'application/json'}});
+        });
+        render(<Stores/>, {wrapper: MemoryRouter});
+        expect(await screen.findByText(/Could not read the stores: .*down/)).toBeInTheDocument();
+        expect(screen.getByRole('list', {name: 'Stores'}).querySelectorAll('[data-store]')).toHaveLength(0);
+        global.fetch.mockImplementation(async () => new Response(JSON.stringify({items}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+        fireEvent.click(screen.getByRole('button', {name: 'Retry'}));
+        await waitFor(() => expect(screen.getByRole('list', {name: 'Stores'}).querySelectorAll('[data-store]')).toHaveLength(3));
+        expect(screen.queryByText(/Could not read the stores/)).toBeNull();
+    });
+
+    test('the nodes not read: the wizard opened all the same, no node to ask a per-node key of', async () => {
+        mockGrants.value = {root: null};
+        const daemon = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url) => (String(url) === '/api/node'
+            ? new Response('down', {status: 500})
+            : daemon(url)));
+        render(<Stores/>, {wrapper: MemoryRouter});
+        fireEvent.click(await screen.findByRole('button', {name: 'Add store'}));
+        expect(await screen.findByRole('dialog', {name: 'New store'})).toHaveAttribute('data-nodes', '');
+    });
+
+    test('deleted from its panel: the panel closed, the list read until it is gone', async () => {
+        render(<Stores/>, {wrapper: MemoryRouter});
+        const list = await screen.findByRole('list', {name: 'Stores'});
+        fireEvent.click(within(list.querySelector('[data-store=tar1]')).getByRole('button', {name: 'Open the store tar1'}));
+        items = STORES.filter((s) => s.store !== 'tar1');
+        fireEvent.click(within(screen.getByTestId('store-panel')).getByRole('button', {name: 'deleted'}));
+        expect(screen.queryByTestId('store-panel')).toBeNull();
+        await waitFor(() => expect(list.querySelector('[data-store=tar1]')).toBeNull());
     });
 });

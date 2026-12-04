@@ -569,6 +569,26 @@ describe('NodesTable', () => {
             expect(actionPosts()[0][0]).toContain('/node-2/');
         });
 
+        test('a node not frozen in the selection is not unfrozen, the frozen ones are', async () => {
+            setStore({
+                nodeStatus: {
+                    ...createDefaultStore().nodeStatus,
+                    'node-2': {...createDefaultStore().nodeStatus['node-2'], frozen_at: '2023-01-01T00:00:00Z'},
+                },
+            });
+            global.fetch = vi.fn().mockResolvedValue({ok: true});
+            renderWithRouter(<NodesTable/>);
+            fireEvent.click(await screen.findByRole('checkbox', {name: 'select node-2'}));
+            await actOnFirstNode('Unfreeze');
+            fireEvent.click(screen.getByRole('button', {name: 'Confirm'}));
+            await waitFor(() => expect(tray()).toEqual([
+                ['unfreeze', 'node-2', 'succeeded', null],
+                ['unfreeze', 'node-1', 'refused', 'not frozen'],
+            ]));
+            expect(actionPosts()).toHaveLength(1);
+            expect(actionPosts()[0][0]).toContain('/node-2/');
+        });
+
         test('handles HTTP error response', async () => {
             global.fetch = vi.fn().mockResolvedValue({ok: false, status: 500});
             renderWithRouter(<NodesTable/>);
@@ -735,6 +755,50 @@ describe('NodesTable', () => {
             } finally {
                 scroll.mockRestore();
                 client.mockRestore();
+            }
+        });
+
+        test('the page resized: laid out again from the whole table; resized to the same width, left as it is', async () => {
+            // Every observer of the page told it was resized, as a browser tells them.
+            const observers = new Set();
+            const resized = () => observers.forEach((callback) => callback());
+            vi.stubGlobal('ResizeObserver', class {
+                constructor(callback) {
+                    this.callback = callback;
+                }
+
+                observe() {
+                    observers.add(this.callback);
+                }
+
+                disconnect() {
+                    observers.delete(this.callback);
+                }
+            });
+            let width = 2000;
+            const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => width);
+            const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+            try {
+                const {unmount} = renderWithRouter(<NodesTable/>);
+                await screen.findByTestId('props-node-1');
+                const headers = () => screen.getAllByRole('columnheader').length;
+                // Overflowing: scaled down to its smallest.
+                expect(headers()).toBeLessThan(12);
+                expect(observers.size).toBeGreaterThan(0);
+                // The same width: nothing laid out again.
+                act(() => resized());
+                expect(headers()).toBeLessThan(12);
+                // Wider, the table fitting now: laid out again from the whole table.
+                width = 500;
+                client.mockReturnValue(1600);
+                act(() => resized());
+                expect(headers()).toBe(12);
+                unmount();
+                expect(observers.size).toBe(0);
+            } finally {
+                scroll.mockRestore();
+                client.mockRestore();
+                vi.unstubAllGlobals();
             }
         });
 

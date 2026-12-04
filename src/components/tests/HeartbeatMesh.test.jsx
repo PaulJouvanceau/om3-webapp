@@ -240,3 +240,33 @@ describe('HeartbeatMesh', () => {
     });
 });
 
+
+describe('HeartbeatMesh relays', () => {
+    const relayed = (beating) => ({
+        dev3n1: {streams: [{id: 'hb#2.tx', type: 'relay', state: 'running', peers: {dev3n2: {is_beating: beating, desc: '→ hb@relay1:1214'}}}]},
+        dev3n2: {streams: [{id: 'hb#2.tx', type: 'relay', state: 'running', peers: {dev3n1: {is_beating: beating, desc: '→ hb@relay1:1214'}}}]},
+    });
+
+    test('a relay the heartbeats go through: a box in the centre named after it, in the state of its links', () => {
+        const {container} = render(<HeartbeatMesh heartbeatStatus={relayed(true)}/>);
+        const relays = [...container.querySelectorAll('[data-relay]')];
+        expect(relays.map((r) => r.dataset.relay)).toEqual(['relay1:1214']);
+        expect(relays[0]).toHaveTextContent('relay1:1214');
+        expect(relays[0].dataset.state).toBe('up');
+        // Dashed, unlike the nodes: a relay is no node of the cluster.
+        expect(relays[0].querySelector('rect')).toHaveAttribute('stroke-dasharray', '4 3');
+        expect(relays[0].querySelector('rect')).toHaveAttribute('stroke-width', '1.5');
+    });
+
+    test('a relay none of whose links beat: down, drawn thicker', () => {
+        const {container} = render(<HeartbeatMesh heartbeatStatus={relayed(false)}/>);
+        const relay = container.querySelector('[data-relay]');
+        expect(relay.dataset.state).toBe('down');
+        expect(relay.querySelector('rect')).toHaveAttribute('stroke-width', '2');
+    });
+
+    test('no relay stream: no relay box', () => {
+        const {container} = render(<HeartbeatMesh heartbeatStatus={STATUS}/>);
+        expect(container.querySelector('[data-relay]')).toBeNull();
+    });
+});

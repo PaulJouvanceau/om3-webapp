@@ -526,6 +526,32 @@ describe('the dock of the assistant', () => {
         expect(geometry()).toMatchObject({right: 120});
     });
 
+    onWideWindow('storage refused: opened at its own place, moved for this page only', async () => {
+        const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            await openWide();
+            expect(dock().style.right).toBe('');
+            fireEvent.keyDown(handle(), {key: 'ArrowLeft'});
+            fireEvent.keyDown(handle(), {key: 'ArrowLeft'});
+            expect(dock().style.right).toBe('80px');
+            // Tried, refused: kept for this page only.
+            expect(remove).toHaveBeenCalled();
+        } finally {
+            read.mockRestore();
+            write.mockRestore();
+            remove.mockRestore();
+        }
+        expect(localStorage.getItem('om3.ai.dock.geometry')).toBeNull();
+    });
+
     onWideWindow('takes a place the browser kept broken as none', async () => {
         for (const kept of ['not json', '"x"', '[1,2]', '42', '{"right":"a","bottom":"b","width":-5,"height":1e999}', '{"enlarged":true}']) {
             localStorage.setItem('om3.ai.dock.geometry', kept);

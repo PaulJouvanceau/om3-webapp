@@ -169,4 +169,58 @@ describe('ContainerLogs', () => {
         expect(global.fetch.mock.calls[1][0]).toMatch(/&lines=0$/);
         expect(lines()).toEqual(['one']);
     });
+
+    test('the stream cut by a network error while up: said lost, read again from now', async () => {
+        const cut = () => ({ok: true, status: 200, body: {getReader: () => ({read: () => Promise.reject(new TypeError('network error'))})}});
+        answers(cut, ok(['back\n']));
+        render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']} upNodes={['n1']}/>);
+        expect(await screen.findByText(/were lost/)).toBeInTheDocument();
+        expect(screen.getByText('Disconnected')).toBeInTheDocument();
+        await waitFor(() => expect(lines()).toEqual(['back']), {timeout: 3000});
+        expect(reads().at(-1)).toMatch(/&lines=0$/);
+    });
+
+    test('the lines cleared: none shown, the clear button disabled', async () => {
+        answers(ok(['one\ntwo\n']));
+        render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']}/>);
+        await waitFor(() => expect(lines()).toEqual(['one', 'two']));
+        fireEvent.click(screen.getByRole('button', {name: 'Clear logs'}));
+        expect(lines()).toEqual([]);
+        expect(screen.getByText('The container wrote nothing yet.')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Clear logs'})).toBeDisabled();
+    });
+
+    test('the lines shown downloaded as a text file named after the node, the object and the resource', async () => {
+        answers(ok(['level=info ready\nlevel=error boom\n']));
+        const blobs = [];
+        const createObjectURL = vi.fn((blob) => {
+            blobs.push(blob);
+            return 'blob:logs';
+        });
+        const revokeObjectURL = vi.fn();
+        const saved = {createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL};
+        Object.assign(URL, {createObjectURL, revokeObjectURL});
+        const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+            clicked.anchor = {href: this.href, download: this.download};
+        });
+        try {
+            render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']}/>);
+            await waitFor(() => expect(lines()).toHaveLength(2));
+            fireEvent.change(screen.getByPlaceholderText('Search logs...'), {target: {value: 'error'}});
+            fireEvent.click(screen.getByRole('button', {name: 'Download logs'}));
+            expect(clicked).toHaveBeenCalledTimes(1);
+            expect(clicked.anchor.href).toBe('blob:logs');
+            expect(clicked.anchor.download).toMatch(/^n1-prod_svc_web-container_1-.+\.log$/);
+            const text = await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.readAsText(blobs[0]);
+            });
+            expect(text).toBe('level=error boom');
+            expect(revokeObjectURL).toHaveBeenCalledWith('blob:logs');
+        } finally {
+            clicked.mockRestore();
+            Object.assign(URL, saved);
+        }
+    });
 });

@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {actionRequest, postAction} from '../objectActions';
+import {actionRequest, noteFixAction, postAction} from '../objectActions';
 import {clearConfigStamps, recordConfigWrite} from '../../app/config-stamps';
 import {trackWrite, useActionTracker} from '../../app/action-tracker';
 
@@ -136,5 +136,23 @@ describe('postAction', () => {
             method: 'POST',
             headers: {Authorization: 'Bearer tok'},
         });
+    });
+});
+
+describe('noteFixAction', () => {
+    test('a note of the object, on no node: the action of its menu, where the object takes it', () => {
+        expect(noteFixAction('ns1/svc/web', {action: 'start', nodes: []})).toMatchObject({name: 'start'});
+        // A configuration does not start.
+        expect(noteFixAction('ns1/cfg/c1', {action: 'start', nodes: []})).toBeUndefined();
+    });
+
+    test('a note of instances: the instance actions, the clear among them', () => {
+        expect(noteFixAction('ns1/svc/web', {action: 'clear', nodes: ['n1']})).toMatchObject({name: 'clear'});
+        expect(noteFixAction('ns1/svc/web', {action: 'start', nodes: ['n1']})).toMatchObject({name: 'start'});
+    });
+
+    test('a note of the cluster object on its nodes: its freeze and unfreeze alone', () => {
+        expect(noteFixAction('cluster', {action: 'freeze', nodes: ['n1']})).toMatchObject({name: 'freeze'});
+        expect(noteFixAction('cluster', {action: 'start', nodes: ['n1']})).toBeUndefined();
     });
 });

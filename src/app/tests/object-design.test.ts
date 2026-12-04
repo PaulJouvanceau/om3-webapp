@@ -35,7 +35,7 @@ import {
   type DesignKeyword,
   type DesignSection,
   type KeywordStrategy,
-  clusterSectionChoices, keywordItems, keywordGroupsOf, groupKeywords, designLookup, impliedStrategy, strategyBySelector, strategyOptions, withheldOptions, referencePicks, referenceWords, referenceRid, strategyRequirements, strategyReason, followedStrategies, strategiesClash, unmetDepends, strategySelectorWrites, prominentStrategyGroup, keywordSummary} from "../object-design";
+  clusterSectionChoices, keywordItems, keywordGroupsOf, groupKeywords, designLookup, impliedStrategy, strategyBySelector, strategyOptions, withheldOptions, referencePicks, referenceWords, referenceRid, strategyRequirements, strategyReason, followedStrategies, strategiesClash, unmetDepends, strategySelectorWrites, prominentStrategyGroup, keywordSummary, parseCondition} from "../object-design";
 
 const KEYWORDS: DesignKeyword[] = [
   { section: "DEFAULT", option: "nodes", text: "The nodes." },
@@ -766,4 +766,51 @@ describe("strategyLeftovers", () => {
         // Its own keywords never dropped; a keyword of no strategy neither.
         expect(strategyLeftovers(addressing, "static", section)).toEqual([]);
     });
+});
+
+describe("values and conditions in their less common forms", () => {
+  test("a quoted value never closed: every line below taken, as om would refuse it", () => {
+    expect(readValue(" `open", ["middle", "end"])).toEqual({ value: "open\nmiddle\nend", taken: 2 });
+  });
+
+  test("a value continued by a backslash on several lines: joined until a line ends without one", () => {
+    expect(readValue(" a \\", ["b \\", "c", "d = 1"])).toEqual({ value: "a b c", taken: 2 });
+  });
+
+  test("keywords of no group known, the groups of the daemon having no other: under an other group of their own, last", () => {
+    const kw = (option: string, group?: string): DesignKeyword => ({ section: "ip", option, ...(group ? { group } : {}) });
+    const grouped = groupKeywords([kw("comment"), kw("name", "addressing"), kw("tags", "unknown")], [{ id: "addressing", name: "Addressing", order: 10 }]);
+    expect(grouped.map((g) => [g.group?.id, g.keywords.map((k) => k.option)])).toEqual([
+      ["addressing", ["name"]],
+      ["other", ["comment", "tags"]],
+    ]);
+  });
+
+  test("a selector condition of an operator om does not compare by: never holds", () => {
+    const group = {
+      id: "credentials",
+      strategies: [
+        { id: "ssh", uses: ["key"], excludes: ["pwf"], when: [] },
+        { id: "cli", uses: ["pwf"], excludes: ["key"], when: [{ Key: "method", Op: ">", Value: "a" }] },
+      ],
+    };
+    const section: DesignSection = { name: "array#1", group: "array", type: "hp3par", entries: [{ key: "method", value: "cli" }] };
+    expect(impliedStrategy(group, section, designLookup(section, [section]))?.id).toBe("ssh");
+  });
+
+  test("a condition as om gives it as an object: its option, of a section or by name, and its test", () => {
+    expect(parseCondition({ Key: "DEFAULT.topology", Op: "!=", Value: "flex" })).toEqual({ own: false, option: "topology", op: "!=", want: "flex" });
+    expect(parseCondition({ Key: { Option: "mode" }, Op: "=", Value: "ovs" })).toEqual({ own: false, option: "mode", op: "=", want: "ovs" });
+    expect(parseCondition({ Key: { option: "mode" } })).toEqual({ own: false, option: "mode", op: "=", want: "" });
+    expect(parseCondition({ Key: "mode", Op: ">" })).toBeUndefined();
+    expect(parseCondition({ Op: "=" })).toBeUndefined();
+    expect(parseCondition(42)).toBeUndefined();
+    expect(parseCondition(null)).toBeUndefined();
+  });
+
+  test("a strategy whose selector om gives as an object: chosen by writing its value; one of an unknown operator, not by writing", () => {
+    const writes = (when: unknown[]) => strategySelectorWrites({ id: "cli", when } as KeywordStrategy, () => undefined, () => false, () => undefined);
+    expect(writes([{ Key: "array.method", Op: "=", Value: "cli" }])).toEqual([{ option: "method", value: "cli" }]);
+    expect(writes([{ Key: "array.method", Op: "~", Value: "cli" }])).toBeUndefined();
+  });
 });

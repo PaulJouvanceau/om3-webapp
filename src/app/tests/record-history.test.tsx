@@ -90,3 +90,55 @@ describe("record history", () => {
     expect(sectionOf(3 * 24 * 60 * 60 * 1000)).toBe("week");
   });
 });
+
+describe("record history, from a storage damaged or refused", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("a token whose claims cannot be read names no user", () => {
+    localStorage.setItem("authToken", "h.@@not-base64@@.s");
+    expect(currentUser()).toBe("");
+  });
+
+  test("the records stored that are not records are left out", () => {
+    sessionStorage.setItem(
+      "om3.history",
+      JSON.stringify({
+        user: "alice",
+        records: [null, { kind: "object", id: "a", at: Date.now() }, { kind: "object", id: 3, at: Date.now() }],
+      }),
+    );
+    reloadRecordHistory();
+    const { result } = renderHook(() => useRecordHistory());
+    expect(result.current.entries.map((e) => e.id)).toEqual(["a"]);
+  });
+
+  test("a history stored that cannot be read starts empty", () => {
+    sessionStorage.setItem("om3.history", "{broken");
+    reloadRecordHistory();
+    const { result } = renderHook(() => useRecordHistory());
+    expect(result.current.entries).toEqual([]);
+  });
+
+  test("a storage that refuses the write still holds the history in memory", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage refused");
+    });
+    const { result } = renderHook(() => useRecordHistory());
+    act(() => result.current.record("object", "a"));
+    expect(result.current.entries.map((e) => e.id)).toEqual(["a"]);
+    expect(sessionStorage.getItem("om3.history")).toBeNull();
+  });
+
+  test("the last record not kept by a storage that refuses it, nor read back from one damaged", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage refused");
+    });
+    expect(() => rememberLastRecord({ kind: "object", id: "a" })).not.toThrow();
+    vi.restoreAllMocks();
+    expect(readLastRecord()).toBeNull();
+    sessionStorage.setItem("om3.last-record", "{broken");
+    expect(readLastRecord()).toBeNull();
+  });
+});

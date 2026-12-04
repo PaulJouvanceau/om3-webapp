@@ -165,6 +165,21 @@ describe('ObjectSnapshots', () => {
         expect(tray()).toEqual([['restore', 'ns1/svc/web on n2', 'refused', 'HTTP 409 an action is running on ns1/svc/web']]);
     });
 
+    test('failing on the way: the error in the form, kept open and free again; refused in the tray', async () => {
+        renderSnapshots();
+        const dialog = await openRestore('7c0e41d2');
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => {
+            if (options.method === 'POST') throw new Error('network down');
+            return read(url, options);
+        });
+        fireEvent.change(within(dialog).getByLabelText('Directory'), {target: {value: '/srv/r'}});
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Restore aside'}));
+        expect(await within(dialog).findByText('network down')).toBeInTheDocument();
+        expect(tray()).toEqual([['restore', 'ns1/svc/web on n2', 'refused', 'network down']]);
+        expect(within(dialog).getByRole('button', {name: 'Restore aside'})).toBeEnabled();
+    });
+
     test('a daemon older than the snapshots: said as such, not as a failure', async () => {
         answers.snapshots = {status: 404, body: {message: 'Not Found'}};
         renderSnapshots();

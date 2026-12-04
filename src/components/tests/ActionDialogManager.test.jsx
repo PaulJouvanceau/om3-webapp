@@ -311,6 +311,14 @@ describe('ActionDialogManager', () => {
         expect(defaultProps.handleConfirm).toHaveBeenCalledWith('shutdown', {});
     });
 
+    test('a shutdown cancelled: onClose called, nothing confirmed', async () => {
+        render(<ActionDialogManager {...defaultProps} pendingAction={{action: 'shutdown', node: 'test-node'}}/>);
+        await screen.findByTestId('shutdown-dialog');
+        fireEvent.click(screen.getByText('Cancel'));
+        expect(defaultProps.onClose).toHaveBeenCalled();
+        expect(defaultProps.handleConfirm).not.toHaveBeenCalled();
+    });
+
     test('handles invalid setCheckboxes value for shutdown', async () => {
         const {ShutdownDialog} = await import('../ActionDialogs');
         render(<ActionDialogManager {...defaultProps} pendingAction={{action: 'shutdown'}}/>);

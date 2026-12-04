@@ -22,6 +22,7 @@ const KEYWORDS = {items: [
     {section: 'hb', option: 'port', text: 'The port each node listens to.', default: '10000', types: ['unicast', 'multicast']},
     {section: 'hb', option: 'dev', text: 'The device of the heartbeat.', types: ['disk'], required: true},
     {section: 'hb', option: 'timeout', text: 'The delay before a peer is gone.', default: '15s'},
+    {section: 'hb', option: 'insecure', text: 'Trust the relay whatever its certificate.', default: 'false', types: ['relay']},
 ]};
 
 /** The API: the cluster configuration file, its keywords, the writes recorded. */
@@ -182,6 +183,32 @@ describe('HeartbeatWizard', () => {
         await waitFor(() => expect(onSaved).toHaveBeenCalledWith('hb#3'));
         expect(calls.filter((c) => c.method === 'PATCH').map(opsOf)).toEqual([
             [['set', 'hb#3.type=multicast'], ['set', 'hb#3.port=10013']],
+        ]);
+    });
+
+    test('a relay: its yes-or-no key a checkbox, its help under it; checked, written true, unchecked back to its default', async () => {
+        const calls = mockApi();
+        const onSaved = vi.fn();
+        render(<HeartbeatWizard name={null} nodes={['n1']} onClose={() => {}} onSaved={onSaved}/>);
+        fireEvent.click(await screen.findByRole('radio', {name: /^relay/}));
+        next();
+        fireEvent.change(screen.getByLabelText('relay (required)'), {target: {value: 'r1:1215'}});
+        const insecure = screen.getByRole('checkbox', {name: 'insecure'});
+        await waitFor(() => expect(screen.getByText('Trust the relay whatever its certificate.')).toBeInTheDocument());
+        expect(insecure).not.toBeChecked();
+        fireEvent.click(insecure);
+        expect(insecure).toBeChecked();
+        next();
+        expect(screen.getByTestId('hb-preview')).toHaveTextContent('insecure = true');
+        fireEvent.click(screen.getByRole('button', {name: 'Back'}));
+        // Unchecked: the default again, nothing written for it.
+        fireEvent.click(screen.getByRole('checkbox', {name: 'insecure'}));
+        next();
+        expect(screen.getByTestId('hb-preview')).not.toHaveTextContent('insecure');
+        fireEvent.click(screen.getByRole('button', {name: 'Write'}));
+        await waitFor(() => expect(onSaved).toHaveBeenCalledWith('hb#3'));
+        expect(calls.filter((c) => c.method === 'PATCH').map(opsOf)).toEqual([
+            [['set', 'hb#3.type=relay'], ['set', 'hb#3.relay=r1:1215']],
         ]);
     });
 

@@ -22,3 +22,13 @@ describe("icons", () => {
     expect(svg?.childElementCount).toBeGreaterThan(0);
   });
 });
+
+describe("BookmarkIcon", () => {
+  test("filled when the record is kept, hollow otherwise: two different shapes", () => {
+    const filled = render(<icons.BookmarkIcon filled />).container.querySelector("path")?.getAttribute("d");
+    const hollow = render(<icons.BookmarkIcon />).container.querySelector("path")?.getAttribute("d");
+    expect(filled).toBeTruthy();
+    expect(hollow).toBeTruthy();
+    expect(filled).not.toBe(hollow);
+  });
+});

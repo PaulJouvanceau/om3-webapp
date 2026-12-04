@@ -5,7 +5,7 @@ import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {axe} from 'vitest-axe';
 import AiChat from '../AiChat.jsx';
 import {AiChatProvider} from '../../context/AiChatProvider.jsx';
-import {formatDuration} from '../AiSteps.jsx';
+import {formatDuration, TargetBadge} from '../AiSteps.jsx';
 import {GOLDEN_RUN, GOLDEN_THREAD, replayEvents} from '../../services/tests/agui-fixtures.js';
 
 const mocks = vi.hoisted(() => ({auth: null, client: null}));
@@ -422,5 +422,32 @@ describe('formatDuration', () => {
         [2500, 'fr', '2,5 s'],
     ])('%i ms in %s is %s', (ms, language, text) => {
         expect(formatDuration(ms, language)).toBe(text);
+    });
+});
+
+describe('the badge of an object a step names', () => {
+    const badge = (avail) => render(
+        <MemoryRouter>
+            <TargetBadge kind="object" id="ns1/svc/web" status={{objects: {'ns1/svc/web': avail === undefined ? {} : {avail}}}}/>
+        </MemoryRouter>,
+    );
+
+    test.each([
+        ['n/a', 'n/a', 'text-state-unknown'],
+        [undefined, 'unknown', 'text-state-unknown'],
+        ['standby', 'unknown', 'text-state-unknown'],
+        ['warn', 'warn', 'text-state-warn'],
+    ])('an object %s is said %s, in its ink', (avail, words, ink) => {
+        badge(avail);
+        const said = screen.getByText(words);
+        expect(said).toHaveClass('sr-only');
+        expect(said.parentElement).toHaveClass(ink);
+        expect(screen.getByRole('button', {name: `${words} ns1/svc/web`})).toBeInTheDocument();
+    });
+
+    test('a name the cluster does not hold stays text', () => {
+        render(<MemoryRouter><TargetBadge kind="object" id="ns1/svc/ghost" status={{objects: {}}}/></MemoryRouter>);
+        expect(screen.getByText('ns1/svc/ghost').tagName).toBe('CODE');
+        expect(screen.queryByRole('button')).toBeNull();
     });
 });

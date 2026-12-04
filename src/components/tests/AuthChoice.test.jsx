@@ -238,6 +238,19 @@ describe('AuthChoice Component', () => {
         });
     });
 
+    test('an OIDC configuration that cannot be read leaves the user manager as it is, the error logged', async () => {
+        mockUseAuthInfo.mockReturnValue({openid: {issuer: 'https://auth.example.com'}, methods: ['basic']});
+        mockOidcConfiguration.mockRejectedValue(new Error('discovery failed'));
+
+        renderComponent();
+
+        await waitFor(() => {
+            expect(console.error).toHaveBeenCalledWith('Failed to initialize OIDC config:', expect.objectContaining({message: 'discovery failed'}));
+        });
+        expect(mockRecreateUserManager).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', {name: 'Login'})).toBeInTheDocument();
+    });
+
     test('useEffect does not call recreateUserManager when userManager exists', () => {
         const mockSigninRedirect = vi.fn();
         const mockUserManager = {signinRedirect: mockSigninRedirect};

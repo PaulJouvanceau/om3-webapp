@@ -198,6 +198,19 @@ describe('ClusterLocks', () => {
             expect(posted).toEqual([]);
         });
 
+        test('a lease not a duration: said under it, nothing sent', async () => {
+            renderLocks();
+            const dialog = await openAcquire();
+            fireEvent.change(field(dialog, 'Name'), {target: {value: 'x'}});
+            fireEvent.change(field(dialog, 'Lease'), {target: {value: 'forever'}});
+            expect(within(dialog).getByText('A duration, as 30s, 1m30s or 10m.')).toBeInTheDocument();
+            submit(dialog);
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(10);
+            });
+            expect(posted).toEqual([]);
+        });
+
         test('not offered to a user who may not read the locks', async () => {
             global.fetch = vi.fn(async () => new Response(JSON.stringify({detail: 'forbidden'}), {status: 403}));
             renderLocks();

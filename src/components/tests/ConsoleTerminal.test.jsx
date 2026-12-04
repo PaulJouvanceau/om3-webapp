@@ -310,6 +310,28 @@ describe("ConsoleTerminal", () => {
         }
     });
 
+    test("opens the console where the theme cannot be watched, in the colours it opened with", async () => {
+        requestConsoleTicket.mockResolvedValue(ticket);
+        consoleUrl.mockReturnValue("wss://n1:1216/?ticket=T");
+        openConsoleSession.mockReturnValue({send: vi.fn(), resize: vi.fn(), close: vi.fn()});
+        vi.stubGlobal("MutationObserver", undefined);
+        try {
+            const view = render(<ConsoleTerminal target={target}/>);
+            await act(async () => {});
+            expect(openConsoleSession).toHaveBeenCalled();
+            const term = terminals[0];
+            const theme = term.options.theme;
+            document.documentElement.classList.add("dark");
+            await act(async () => {});
+            expect(term.options.theme).toBe(theme);
+            view.unmount();
+            expect(term.disposed).toBe(true);
+        } finally {
+            vi.unstubAllGlobals();
+            document.documentElement.classList.remove("dark");
+        }
+    });
+
     test("opens no session for a ticket issued after it closed", async () => {
         let resolve;
         requestConsoleTicket.mockReturnValue(new Promise((r) => {
