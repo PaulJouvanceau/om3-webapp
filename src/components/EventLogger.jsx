@@ -735,7 +735,7 @@ const EventDrawerContent = ({
                     <div className="flex items-center gap-2 border-b border-line px-3 py-1.5">
                         {title && <h2 className="truncate font-semibold">{title}</h2>}
                         <span className="shrink-0 rounded-full border border-line px-2 text-data text-ink-muted tabular-nums">
-                            {t("events.count", {visible: feed ? shown.length : visibleLogs.length, total: filteredLogs.length})}
+                            {t("events.count", {visible: visibleLogs.length, total: filteredLogs.length})}
                         </span>
                         {isPaused && (
                             <span
@@ -745,16 +745,6 @@ const EventDrawerContent = ({
                             </span>
                         )}
                         <div className="ml-auto flex shrink-0 items-center gap-1">
-                            {/* Following is about the view, the pause about the stream. */}
-                            {feed && (
-                                <Button
-                                    size="sm"
-                                    aria-pressed={following}
-                                    onClick={() => (following ? follow(false) : toEnd())}
-                                >
-                                    {following ? t("events.following") : t("events.follow")}
-                                </Button>
-                            )}
                             <IconButton
                                 label={t("events.manageSubscriptions")}
                                 className={TOOL}
