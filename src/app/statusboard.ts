@@ -72,6 +72,8 @@ export interface BoardRow {
   name: string;
   /** A row named by an identifier, a resource or a subset: in bold. */
   ident: boolean;
+  /** A label row: the nodes the part of the label it says is of. */
+  on?: string[];
   typ: string;
   cells: Text[];
   desc: Text;
@@ -792,7 +794,7 @@ export function buildBoard(digest: Digest): Board {
       byValue.set(v, [...(byValue.get(v) ?? []), node]);
     }
     for (const [v, l] of byValue) {
-      rows.push(row({ kind: "label", name: "", indent, desc: [span(`${l.map((n) => `@${n}`).join(" ")} ${v}`)] }));
+      rows.push(row({ kind: "label", name: "", indent, on: l, desc: [span(`${l.map((n) => `@${n}`).join(" ")} ${v}`)] }));
     }
   };
 

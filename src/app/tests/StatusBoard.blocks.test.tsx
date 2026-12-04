@@ -71,6 +71,19 @@ describe("StatusBoard, a block per node", () => {
     expect(texts.some((text) => text.includes("@n1 /dev/sda"))).toBe(true);
   });
 
+  test("a block lists the part of a label said of its node, not of the others", () => {
+    narrow();
+    render(<StatusBoard board={board()} />);
+    const said = (node: string) => {
+      const block = screen.getByRole("listitem", { name: `Instance on ${node}` });
+      return within(block).getByRole("list", { name: /resource/i }).textContent ?? "";
+    };
+    expect(said("n1")).toContain("@n1 /dev/sda");
+    expect(said("n1")).not.toContain("@n2");
+    expect(said("n2")).toContain("@n2 /dev/sdb");
+    expect(said("n2")).not.toContain("@n1");
+  });
+
   test("an instance and a resource on it selected from their boxes", () => {
     narrow();
     const picked = selection();
