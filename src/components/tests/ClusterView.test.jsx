@@ -129,7 +129,7 @@ describe('ClusterView', () => {
         expect(global.fetch).toHaveBeenCalledWith('/api/node/name/n1/metrics/pg', expect.anything());
         expect(global.fetch).not.toHaveBeenCalledWith('/api/node/name/n3/metrics/pg', expect.anything());
         await waitFor(() => expect(card('opensvc').querySelector('[data-opensvc-total]')).toHaveTextContent(/^CPU…Memory3(\.0)? GiB$/));
-        expect(card('opensvc')).toHaveTextContent('over 2 of 2 nodes');
+        expect(card('opensvc')).toHaveTextContent('over 2 nodes of 2');
         // Node by node, a heatmap: a cell the darker the more of the busiest node's; its figure on hover.
         const byNode = within(card('opensvc')).getByRole('table', {name: 'By node'});
         const cell = (node, metric) => byNode.querySelector(`[data-node=${node}] [data-metric=${metric}]`);
@@ -200,7 +200,7 @@ describe('ClusterView', () => {
         global.fetch.mockImplementation(async (url) => (String(url) === '/api/node/name/n2/metrics/pg' ? new Response('', {status: 500}) : answer(url)));
         render(<ClusterView/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(card('opensvc')).toHaveTextContent('Not read: n2'));
-        expect(card('opensvc')).toHaveTextContent(/over 1 of 2 node/);
+        expect(within(card('opensvc')).getByText(/over 1 node of 2$/)).toBeInTheDocument();
     });
 
     test('the states not read yet: the nodes and the objects said being read, no ring', () => {
