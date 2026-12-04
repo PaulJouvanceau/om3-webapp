@@ -1013,6 +1013,9 @@ const EventLogger = React.memo(({
         };
     }, [isResizing, handleResizeMove, handleResizeEnd]);
 
+    // Gone while resized: the page given back its selection, its touch and its scroll.
+    useEffect(() => handleResizeEnd, [handleResizeEnd]);
+
     return (
         <>
             {/* Hidden while a side panel is open, as oc3 hides its floating controls:

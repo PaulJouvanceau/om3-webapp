@@ -1255,10 +1255,29 @@ describe('EventLogger Component', () => {
             expect(vi.getTimerCount()).toBe(before + 1);
             unmount();
             expect(vi.getTimerCount()).toBeLessThanOrEqual(before);
-            document.body.style.userSelect = '';
-            document.body.style.touchAction = '';
-            document.body.style.overflow = '';
             vi.useRealTimers();
+        });
+
+        test('gone while dragged: the page selectable, touchable and scrollable again', () => {
+            const {unmount} = renderWithTheme(<EventLogger/>);
+            openDrawer();
+            act(() => fireEvent.mouseDown(screen.getByLabelText(/Resize handle/i), {clientY: 100}));
+            expect(document.body.style.userSelect).toBe('none');
+            expect(document.body.style.touchAction).toBe('none');
+            expect(document.body.style.overflow).toBe('hidden');
+            unmount();
+            expect(document.body.style.userSelect).toBe('');
+            expect(document.body.style.touchAction).toBe('');
+            expect(document.body.style.overflow).toBe('');
+        });
+
+        test('gone, not dragged: the page styles of others left alone', () => {
+            const {unmount} = renderWithTheme(<EventLogger/>);
+            openDrawer();
+            document.body.style.overflow = 'hidden';
+            unmount();
+            expect(document.body.style.overflow).toBe('hidden');
+            document.body.style.overflow = '';
         });
 
         test('rapid successive mouse moves clear previous resize timeout', async () => {
