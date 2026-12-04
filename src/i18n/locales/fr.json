@@ -2275,6 +2275,7 @@
       "incompatible": "les nœuds exécutent des versions d'agent incompatibles",
       "noMonitor": "aucun moniteur d'instance : le démon est arrêté, ou n'a pas commencé à surveiller l'instance",
       "gaveUp": "{{state}} : l'orchestration a abandonné, réinitialisez l'instance pour réessayer",
+      "gaveUpWhy": "{{state}}, {{reason}} : réinitialisez l'instance pour réessayer",
       "frozen": "le démon ne prend aucune initiative sur l'instance",
       "nodeFrozen": "le démon ne prend aucune initiative sur les instances du nœud",
       "stopped": "arrêtée volontairement : le démon ne la redémarre pas",

@@ -214,8 +214,19 @@ export interface InstanceConfig {
   subsets?: Record<string, { parallel?: boolean }>;
 }
 
+/**
+ * Whether an instance monitor state is a failure, one the orchestration gave up on
+ * until the instance is cleared: the "… failed" states, and "evicted", the instance
+ * the monitor action switch stopped for a resource down, left out of the placement
+ * as one whose start failed.
+ */
+export const isMonitorFailure = (state: string | undefined): boolean =>
+  !!state && (state.endsWith("failed") || state === "evicted");
+
 export interface InstanceMonitor {
   state?: string;
+  /** Why the monitor is in its state, as the agent says it: the resource a switch stopped the instance for. */
+  state_reason?: string;
   global_expect?: string;
   local_expect?: string;
   is_ha_leader?: boolean;
@@ -679,7 +690,7 @@ export function buildBoard(digest: Digest): Board {
         const state = s.monitor?.state ?? "";
         if (isZeroTime(s.monitor?.updated_at)) return [span("no-monitor", "warning")];
         if (state === "idle") return [span(state, "secondary")];
-        if (state.endsWith("failed")) return [span(state, "error")];
+        if (isMonitorFailure(state)) return [span(state, "error")];
         return [span(state, "primary")];
       }),
     }),
@@ -917,9 +928,14 @@ export function buildBoard(digest: Digest): Board {
   const noMonitor = nodesWith((s) => isZeroTime(s.monitor?.updated_at));
   if (noMonitor.length > 0)
     add("warn", "monitor", noMonitor, said("noMonitor", "no instance monitor: the daemon is down, or has not started monitoring the instance"));
-  for (const node of nodesWith((s) => (s.monitor?.state ?? "").endsWith("failed"))) {
+  for (const node of nodesWith((s) => isMonitorFailure(s.monitor?.state))) {
     const state = stateOf(node).monitor?.state ?? "";
-    add("error", "monitor", [node], said("gaveUp", `${state}: the orchestration gave up, clear the instance to retry`, { state }), {
+    // Why, when the agent says it: the resource an eviction stopped the instance for.
+    const reason = stateOf(node).monitor?.state_reason ?? "";
+    const note = reason
+      ? said("gaveUpWhy", `${state}, ${reason}: clear the instance to retry`, { state, reason })
+      : said("gaveUp", `${state}: the orchestration gave up, clear the instance to retry`, { state });
+    add("error", "monitor", [node], note, {
       action: "clear",
       nodes: [node],
     });

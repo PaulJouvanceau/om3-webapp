@@ -2275,6 +2275,7 @@
       "incompatible": "the nodes run incompatible agent versions",
       "noMonitor": "no instance monitor: the daemon is down, or has not started monitoring the instance",
       "gaveUp": "{{state}}: the orchestration gave up, clear the instance to retry",
+      "gaveUpWhy": "{{state}}, {{reason}}: clear the instance to retry",
       "frozen": "the daemon takes no initiative on the instance",
       "nodeFrozen": "the daemon takes no initiative on the instances of the node",
       "stopped": "stopped on purpose: the daemon does not start it back",

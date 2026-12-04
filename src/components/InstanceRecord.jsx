@@ -29,7 +29,7 @@ import ObjectConfig from "./ObjectConfig";
 import {DatastoreLinks, RefreshStatusButton, actionIcon, datastoresOf, useActionRunner, volumesOf} from "./InstanceActions";
 import {CLEAR_ACTION, resourceActions, syncVariant} from "./objectActions";
 import {usePanelHeader} from "../app/panel-header";
-import {resourceNotes} from "../app/statusboard";
+import {isMonitorFailure, resourceNotes} from "../app/statusboard";
 import {NotesList} from "../app/StatusBoard";
 import {MenuButton} from "../ui/components/MenuButton";
 import {Button} from "../ui/components/Button";
@@ -179,7 +179,7 @@ export function InstanceStatus({path, node}) {
     const toggle = (rid) => setPicked((l) => (l.includes(rid) ? l.filter((r) => r !== rid) : [...l, rid]));
 
     // The instance: freeze and unfreeze both, as on an object; its monitor cleared once failed.
-    const failed = (monitor.state ?? "").endsWith("failed");
+    const failed = isMonitorFailure(monitor.state);
     const onInstance = {targets: [{node}], subject: t("statusBoard.subjects.instance", {path, where: node})};
     const instanceTypes = resources.map(([, r]) => r.type).filter(Boolean);
     const instanceItems = [...(failed ? [CLEAR_ACTION] : []), ...instanceActionsFor(parseObjectPath(path).kind)].map((a) => {

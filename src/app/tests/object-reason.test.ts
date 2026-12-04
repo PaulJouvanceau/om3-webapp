@@ -22,6 +22,21 @@ describe("why an object is not up", () => {
     });
   });
 
+  test("an instance evicted by the monitor action switch: a failure as a start failed, said with why", () => {
+    const events = eventsOf(dns);
+    const reason = "stopped by the monitor action switch: fs#1 down";
+    const monitors = Object.fromEntries(Object.keys(events.monitors ?? {}).map((node) => [
+      node, { ...(events.monitors as Record<string, object>)[node], state: "evicted", state_reason: reason },
+    ]));
+    expect(objectReason("system/svc/dns", { ...events, monitors })).toEqual({
+      level: "error",
+      text: `evicted, ${reason}: clear the instance to retry`,
+      say: { key: "gaveUpWhy", values: { state: "evicted", reason } },
+      more: 0,
+      fix: { action: "clear", nodes: ["dev3n1", "dev3n2"] },
+    });
+  });
+
   test("an object up, or of no status: none", () => {
     expect(objectReason("system/svc/dns", { ...eventsOf(dns), object: { ...eventsOf(dns).object, avail: "up", overall: "up" } })).toBeNull();
     expect(objectReason("system/cfg/c", { object: undefined, instances: undefined, monitors: {}, configs: undefined })).toBeNull();
