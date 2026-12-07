@@ -290,6 +290,21 @@ describe('InstanceStatus', () => {
         ));
     });
 
+    test('the instance of the cluster object, its node: freeze and unfreeze alone, no clear, no status to refresh', () => {
+        useEventStore.setState({
+            objectInstanceStatus: {cluster: {n1: {avail: 'n/a', overall: 'n/a', frozen_at: '0001-01-01T00:00:00Z', resources: {}}}},
+            instanceMonitor: {'n1:cluster': {state: 'start failed'}},
+        });
+        inRouter(<InstanceStatus path="cluster" node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Instance actions'}));
+        const menu = screen.getByRole('menu', {name: 'Instance actions'});
+        expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+            expect.stringMatching(/^Freeze/), expect.stringMatching(/^Unfreeze/),
+        ]);
+        expect(within(menu).queryByRole('menuitem', {name: /Shutdown|Start|Clear/})).toBeNull();
+        expect(screen.queryByRole('button', {name: /Refresh the status/})).toBeNull();
+    });
+
     test('unstop, on the instance and on resources picked: the flags a stop raised lowered, at its path', async () => {
         inRouter(<InstanceStatus path="prod/svc/web" node="n1"/>);
         fireEvent.click(screen.getByRole('button', {name: 'Instance actions'}));

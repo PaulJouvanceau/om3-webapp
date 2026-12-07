@@ -182,7 +182,9 @@ export function InstanceStatus({path, node}) {
     const failed = isMonitorFailure(monitor.state);
     const onInstance = {targets: [{node}], subject: t("statusBoard.subjects.instance", {path, where: node})};
     const instanceTypes = resources.map(([, r]) => r.type).filter(Boolean);
-    const instanceItems = [...(failed ? [CLEAR_ACTION] : []), ...instanceActionsFor(parseObjectPath(path).kind)].map((a) => {
+    // The cluster object's instance stands for its node: freeze and unfreeze alone, no clear (instanceActionsFor).
+    const isCluster = parseObjectPath(path).kind === "ccfg";
+    const instanceItems = [...(failed && !isCluster ? [CLEAR_ACTION] : []), ...instanceActionsFor(parseObjectPath(path).kind)].map((a) => {
         const variant = syncVariant(a.name, instanceTypes);
         return {
             key: a.name,
@@ -253,7 +255,8 @@ export function InstanceStatus({path, node}) {
                         <Fact label={t("instance.panel.volumes")}><DatastoreLinks paths={volumes}/></Fact>
                     )}
                 </dl>
-                <RefreshStatusButton path={path} nodes={[node]}/>
+                {/* The cluster object's instance has no status of its own to refresh, as on its status board. */}
+                {!isCluster && <RefreshStatusButton path={path} nodes={[node]}/>}
             </div>
             {/* Nothing checked, the help says how; both as high as the buttons, the table kept in place. */}
             <div className="flex min-h-7 flex-wrap items-center gap-3">

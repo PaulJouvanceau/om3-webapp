@@ -2746,7 +2746,8 @@
     "abortQuestion": "Interrompre {{action}} {{subject}} ? Ce qu'il lui reste à faire ne sera pas fait ; une exécution en cours sur un nœud va jusqu'à son terme.",
     "abortConfirm": "Interrompre",
     "abortCancel": "Laisser continuer",
-    "aborting": "Interruption…"
+    "aborting": "Interruption…",
+    "notClusterInstanceAction": "{{action}} n'est pas une action de l'instance du cluster sur {{node}} : seuls freeze et unfreeze le sont. Rien n'a été envoyé."
   },
   "paramActions": {
     "resize": {

@@ -274,8 +274,8 @@ const ObjectStatus = ({path, onOrchestrationLogs, linkNode, linkResource, openCe
     };
     /** The instance actions for these instances: clear where one failed. */
     const instanceActions = (nodes) => {
-        // The cluster object's instances stand for their nodes: freezing or unfreezing them.
-        if (kind === "ccfg") return INSTANCE_ACTIONS.filter((a) => a.name === "freeze" || a.name === "unfreeze");
+        // The cluster object's instances stand for their nodes: freezing or unfreezing them (instanceActionsFor).
+        if (kind === "ccfg") return instanceActionsFor(kind);
         const l = nodes.map(instanceOf);
         // Freeze and unfreeze both, as on an object: either is harmless where it changes nothing.
         return [...(l.some((i) => i.failed) ? [CLEAR_ACTION] : []), ...instanceActionsFor(kind)];

@@ -13,7 +13,7 @@ import {RelativeTime} from "../ui/components/RelativeTime";
 import {MoreRows, useRowsOnDemand} from "../ui/components/RowsOnDemand";
 import {toObjectState} from "../ui/components/status";
 import {BoltIcon} from "../ui/icons";
-import {INSTANCE_ACTIONS, actionLabel, instanceActionsFor} from "../constants/actions";
+import {actionLabel, instanceActionsFor} from "../constants/actions";
 import {actionDescription, explainedMenu} from "../app/action-menu";
 import {CLEAR_ACTION} from "./objectActions";
 import {actionIcon, useActionRunner} from "./InstanceActions";
@@ -87,9 +87,9 @@ const INSTANCE_VALUES = {
     marks: (l) => l.marks,
 };
 
-/** The instance actions of a line: the cluster's freeze and unfreeze its node; clear where its monitor failed. */
+/** The instance actions of a line: the cluster's freeze and unfreeze its node (instanceActionsFor); clear where its monitor failed. */
 const actionsOf = (l) => (l.kind === "ccfg"
-    ? INSTANCE_ACTIONS.filter((a) => a.name === "freeze" || a.name === "unfreeze")
+    ? instanceActionsFor(l.kind)
     : [...(l.marks.includes("failed") ? [CLEAR_ACTION] : []), ...instanceActionsFor(l.kind)]);
 
 /**

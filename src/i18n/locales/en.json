@@ -2746,7 +2746,8 @@
     "abortQuestion": "Abort {{action}} {{subject}}? What it has yet to do is not done; a run under way on a node goes on to its end.",
     "abortConfirm": "Abort",
     "abortCancel": "Keep it",
-    "aborting": "Aborting…"
+    "aborting": "Aborting…",
+    "notClusterInstanceAction": "{{action}} is not an action of the instance of the cluster on {{node}}: only freeze and unfreeze are. Nothing was sent."
   },
   "paramActions": {
     "resize": {

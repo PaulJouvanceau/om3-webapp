@@ -142,8 +142,18 @@ export const INSTANCE_ACTIONS = [
     {name: "key install", group: "operatorInstance", icon: icon(KeyIcon), endpoint: "key/install", kinds: ["cfg", "sec", "usr"]},
 ];
 
-/** Of the instance actions, those an instance of an object of `kind` takes. */
-export const instanceActionsFor = (kind, actions = INSTANCE_ACTIONS) => actions.filter((a) => !a.kinds || a.kinds.includes(kind));
+/**
+ * The actions of an instance of the cluster object: it stands for its node, its actions
+ * posted to the node's (`om node freeze`). Freeze and unfreeze alone: the others of the
+ * node, a shutdown, a reboot, are no instance's, and those of the instances of the
+ * other objects have no endpoint there.
+ */
+export const CLUSTER_INSTANCE_ACTIONS = ["freeze", "unfreeze"];
+
+/** Of the instance actions, those an instance of an object of `kind` takes: of the cluster object, freeze and unfreeze alone. */
+export const instanceActionsFor = (kind, actions = INSTANCE_ACTIONS) => (kind === "ccfg"
+    ? actions.filter((a) => CLUSTER_INSTANCE_ACTIONS.includes(a.name))
+    : actions.filter((a) => !a.kinds || a.kinds.includes(kind)));
 
 /** The driver group of a resource type, "sync.rsync" → "sync"; a type of no driver, its group. */
 const groupOf = (type) => String(type).split(".")[0];
