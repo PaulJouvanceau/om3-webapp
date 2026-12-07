@@ -372,15 +372,15 @@ export function HeartbeatMesh({heartbeatStatus, onSelect, selected}) {
                             {listed.map((l) => (
                                 <li key={l.key} data-link={l.key} className={CARD}>
                                     <span className="flex items-baseline justify-between gap-2">
-                                        <span className="truncate font-medium">
+                                        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
                                             <span data-field="hb">{l.hb}</span>
                                             {!shown.side && <span data-field="side" className="ml-2 font-normal text-ink-muted">{`${l.dir} · ${l.node}`}</span>}
                                         </span>
                                         <span data-field="status" className={`shrink-0 ${l.state === "up" ? "text-state-up" : "text-state-down"}`}>{stateOf(l)}</span>
                                     </span>
                                     <span className="flex items-baseline justify-between gap-2 text-ink-muted">
-                                        {/* Cut short in a narrow card: the whole of it hovered. */}
-                                        <span className="min-w-0 truncate">
+                                        {/* Whole, wrapped in a narrow card: nothing hovered would show the rest. */}
+                                        <span className="min-w-0 [overflow-wrap:anywhere]">
                                             <span data-field="type">{l.type}</span>
                                             {" · "}
                                             <span data-field="desc" className="font-mono">{l.desc || "–"}</span>
@@ -406,7 +406,7 @@ export function HeartbeatMesh({heartbeatStatus, onSelect, selected}) {
                             {nodeShown.stopped.map((stream) => (
                                 <li key={stream.id} data-stream={stream.id} className={CARD}>
                                     <span className="flex items-baseline justify-between gap-2">
-                                        <span data-field="id" className="truncate font-medium">{stream.id}</span>
+                                        <span data-field="id" className="min-w-0 font-medium [overflow-wrap:anywhere]">{stream.id}</span>
                                         <span data-field="state" className="shrink-0 text-state-down">{stream.state || t("common.unknown")}</span>
                                     </span>
                                     <span data-field="type" className="text-ink-muted">{stream.type}</span>

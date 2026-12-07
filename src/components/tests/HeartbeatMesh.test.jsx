@@ -91,7 +91,10 @@ describe('HeartbeatMesh', () => {
         // A half: its side and node in the title, not on its cards; the cards by their heartbeat, type and description.
         expect(cardsOf(box, ['hb', 'type', 'desc']).map((fields) => fields.join(' '))).toEqual(['hb#1 unicast → dev3n2:10011']);
         expect(box.querySelector('[data-field="side"]')).toBeNull();
-        // The description, cut short in a narrow card, whole in a popup hovered.
+        // The heartbeat and the description whole, wrapped in a narrow card: none cut short.
+        expect(box.querySelector('[data-field="hb"]').parentElement).toHaveClass('[overflow-wrap:anywhere]');
+        expect(box.querySelector('[data-field="desc"]').parentElement).toHaveClass('[overflow-wrap:anywhere]');
+        expect(box.querySelector('.truncate')).toBeNull();
         expect(forward).toHaveAttribute('data-pinned', 'true');
         // The box of the streams beside the mesh not taken: its ring still.
         expect(details().querySelector('[data-overall]')).not.toBeNull();
