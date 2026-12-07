@@ -1050,6 +1050,15 @@
       "subjectAll": "the keys of {{path}} on {{nodes}}",
       "subjectPicked_one": "{{count}} key of {{path}} on {{nodes}}",
       "subjectPicked_other": "{{count}} keys of {{path}} on {{nodes}}"
+    },
+    "users": {
+      "title": "Used by",
+      "none": "None",
+      "of": "Services using {{key}}",
+      "unmatched": "Lines naming a key not held here, or a pattern matching none of its keys:",
+      "line": "{{rid}} {{keyword}}, key {{key}}",
+      "unknown_one": "Keys read not known, the configuration not readable:",
+      "unknown_other": "Keys read not known, the configurations not readable:"
     }
   },
   "containerLogs": {

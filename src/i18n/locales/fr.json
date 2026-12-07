@@ -1050,6 +1050,15 @@
       "subjectAll": "les clés de {{path}} sur {{nodes}}",
       "subjectPicked_one": "{{count}} clé de {{path}} sur {{nodes}}",
       "subjectPicked_other": "{{count}} clés de {{path}} sur {{nodes}}"
+    },
+    "users": {
+      "title": "Utilisée par",
+      "none": "Aucun",
+      "of": "Services utilisant {{key}}",
+      "unmatched": "Lignes nommant une clé absente d'ici, ou un motif ne correspondant à aucune de ses clés :",
+      "line": "{{rid}} {{keyword}}, clé {{key}}",
+      "unknown_one": "Clés lues inconnues, la configuration illisible :",
+      "unknown_other": "Clés lues inconnues, les configurations illisibles :"
     }
   },
   "containerLogs": {

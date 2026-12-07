@@ -146,7 +146,7 @@ describe('KeysSection', () => {
     test('the keys are on all the nodes: no node column; a line clicked shows its key, no tool on it', async () => {
         mockFetch({keys: [{name: 'k', node: 'n', size: 100}]});
         await renderAndWait('root/sec/sec1', 1);
-        expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['', 'Name▲', 'Size']);
+        expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['', 'Name▲', 'Size', 'Used by']);
         expect(screen.queryByText('n')).not.toBeInTheDocument();
         // The names at the left, as the other columns.
         expect(screen.getByRole('rowheader', {name: 'k'})).toHaveClass('text-left');
@@ -1907,5 +1907,97 @@ describe('KeysSection, the less common paths', () => {
         await waitFor(() => expect(openSnackbar).toHaveBeenCalledWith(expect.stringMatching(/503/), 'error'));
         expect(global.fetch.mock.calls.filter(([, o]) => o?.method === 'PUT')).toEqual([]);
         expect(screen.getByRole('dialog', {name: /Update Key/i})).toBeInTheDocument();
+    });
+});
+
+describe('KeysSection, the services reading each key', () => {
+    // What the daemon publishes: the resources of each instance and the datastores they use.
+    const CONFIGS = {
+        'ns1/svc/web': {
+            n2: {csum: 'a', resources: {'volume#1': {uses: ['ns1/cfg/conf', 'ns1/vol/web']}}},
+            n1: {csum: 'a', resources: {'volume#1': {uses: ['ns1/cfg/conf', 'ns1/vol/web']}, 'app#1': {uses: ['ns1/cfg/conf']}}},
+        },
+        'ns1/svc/db': {n1: {csum: 'b', resources: {'container#1': {uses: ['ns1/cfg/conf']}}}},
+        'ns2/svc/far': {n1: {csum: 'c', resources: {'volume#1': {uses: ['ns1/cfg/conf']}}}},
+        'ns1/svc/none': {n1: {csum: 'd', resources: {'volume#1': {uses: ['ns1/cfg/other']}}}},
+    };
+    // Their lines, evaluated on a node of theirs.
+    const LINES = {
+        'ns1/svc/web': [
+            {keyword: 'volume#1.install', evaluated: ['/etc/nginx/', 'from', './cfg/conf', 'key', 'nginx/*', '/etc/a', 'from', './cfg/conf', 'key', 'gone']},
+            {keyword: 'app#1.environment', evaluated: ['PORT', 'from', './cfg/conf', 'key', 'port']},
+        ],
+        'ns1/svc/db': [{keyword: 'container#1.configs_environment', evaluated: ['DB_PORT=conf/port']}],
+    };
+    let configReads;
+
+    beforeEach(async () => {
+        const {clearKeyUsers} = await import('../../hooks/useKeyUsers.js');
+        clearKeyUsers();
+        const useEventStore = (await import('../../hooks/useEventStore.js')).default;
+        useEventStore.mockImplementation((selector) => selector({instanceConfig: CONFIGS}));
+        configReads = [];
+        mockFetch({
+            keys: [{name: 'port', size: 2}, {name: 'nginx/site.conf', size: 10}, {name: 'unused', size: 1}],
+            methods: {
+                GET: (url) => {
+                    const match = /\/object\/path\/([^/]+)\/svc\/([^/]+)\/config\?(.*)$/.exec(url);
+                    if (!match) return undefined;
+                    const object = `${match[1]}/svc/${match[2]}`;
+                    configReads.push([object, new URLSearchParams(match[3])]);
+                    // Another namespace, not readable.
+                    if (object === 'ns2/svc/far') return Promise.resolve({ok: false, status: 403, json: () => Promise.resolve({})});
+                    return Promise.resolve({ok: true, json: () => Promise.resolve({items: LINES[object] ?? []})});
+                },
+            },
+        });
+    });
+
+    afterEach(async () => {
+        const useEventStore = (await import('../../hooks/useEventStore.js')).default;
+        useEventStore.mockReset();
+    });
+
+    const renderKeys = async (path = 'ns1/cfg/conf') => {
+        const {MemoryRouter} = await import('react-router-dom');
+        render(<MemoryRouter><KeysSection decodedObjectName={path} openSnackbar={openSnackbar}/></MemoryRouter>);
+        await screen.findByRole('rowheader', {name: 'port'});
+    };
+    const usersOf = (key) => within(screen.getByRole('rowheader', {name: key}).closest('tr'));
+
+    test('each key, the services reading it with their resources; a key read by none said so', async () => {
+        await renderKeys();
+        expect(screen.getByRole('columnheader', {name: 'Used by'})).toBeInTheDocument();
+        await waitFor(() => expect(usersOf('port').getByRole('list', {name: 'Services using port'})).toBeInTheDocument());
+        const port = usersOf('port').getByRole('list', {name: 'Services using port'});
+        expect(within(port).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['ns1/svc/dbcontainer#1', 'ns1/svc/webapp#1']);
+        expect(within(port).getByRole('button', {name: 'ns1/svc/web'})).toBeInTheDocument();
+        expect(usersOf('nginx/site.conf').getByRole('list').textContent).toBe('ns1/svc/webvolume#1');
+        expect(usersOf('unused').getByText('None')).toBeInTheDocument();
+    });
+
+    test('the readers only asked, a request each, their resources evaluated on a node saying so', async () => {
+        await renderKeys();
+        await waitFor(() => expect(configReads).toHaveLength(3));
+        const [web] = configReads.filter(([object]) => object === 'ns1/svc/web');
+        expect(web[1].get('impersonate')).toBe('n1');
+        expect(web[1].get('evaluate')).toBe('true');
+        expect(web[1].getAll('kw')).toEqual(expect.arrayContaining(['app#1.*environment', 'volume#1.instal*']));
+        expect(configReads.map(([object]) => object)).not.toContain('ns1/svc/none');
+    });
+
+    test('a line naming a key not held, and a service whose lines could not be read, said under the keys', async () => {
+        await renderKeys();
+        expect(await screen.findByText('Lines naming a key not held here, or a pattern matching none of its keys:')).toBeInTheDocument();
+        expect(screen.getByText('volume#1 install, key gone')).toBeInTheDocument();
+        expect(screen.getByText(/Keys read not known, the configuration not readable/)).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'ns2/svc/far'})).toBeInTheDocument();
+    });
+
+    test('a registry, whose keys no service line reads: no column, nothing asked', async () => {
+        await renderKeys('ns1/registry/hub');
+        await waitFor(() => expect(queryLoading()).not.toBeInTheDocument());
+        expect(screen.queryByRole('columnheader', {name: 'Used by'})).not.toBeInTheDocument();
+        expect(configReads).toEqual([]);
     });
 });

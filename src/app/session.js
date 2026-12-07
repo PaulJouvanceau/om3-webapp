@@ -5,6 +5,7 @@ import {clearEventBuffers, closeEventSource, closeLoggerEventSource} from "../ev
 import {clearObjectCache} from "../hooks/useEventStore.js";
 import {resetClusterStatus} from "../hooks/clusterStatusOnce.js";
 import {clearKeyStats} from "../hooks/useKeyStats.js";
+import {clearKeyUsers} from "../hooks/useKeyUsers.js";
 import useEventLogStore from "../hooks/useEventLogStore.js";
 import {endSession} from "./session-end";
 
@@ -22,7 +23,7 @@ export const AUTH_CHANNEL = "auth-channel";
  * - The actions in the tray, their polling ending with them.
  * - The configuration edits in progress, holding the files in clear.
  * - The configuration last written here of each object, the cluster status read
- *   once, the keys counted.
+ *   once, the keys counted, the services reading them.
  * - The events logged, their payloads with them.
  * - The menu's own stream closed, its state emptied, the next session's read anew
  *   (onSessionEnd): the objects, nodes and pools the menu and the overview show.
@@ -37,6 +38,7 @@ export function forgetSession() {
     clearConfigStamps();
     resetClusterStatus();
     clearKeyStats();
+    clearKeyUsers();
     useEventLogStore.getState().clearLogs();
     endSession();
 }

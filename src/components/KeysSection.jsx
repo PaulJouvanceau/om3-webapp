@@ -22,6 +22,8 @@ import {PLAIN_FORMAT, encodeText, parseBlobContent} from "../utils/blob-content"
 import CertificateDetails from "./CertificateDetails";
 import {SecCertificate} from "./SecCertificate";
 import {KeysInstall} from "./KeysInstall";
+import {KeyUsersCell, KeyUsersNotes, READ_KINDS} from "./KeyUsers";
+import {useKeyUsers} from "../hooks/useKeyUsers";
 import {Trans, useTranslation} from "react-i18next";
 import {LAST_MODIFIED_HEADER, STATUS_MODIFIED, readProblem, withWriteParams} from "../app/config-write";
 import {authFetch} from "../services/auth-fetch.js";
@@ -373,6 +375,9 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
     // registry or a store, encrypted as a sec's, too.
     const isSecret = SECRET_KINDS.includes(kind);
     const showKeys = KEY_KINDS.includes(kind);
+    // The services reading each key, for the datastores a service reads keys of.
+    const showUsers = READ_KINDS.includes(kind) && !keyOnly;
+    const keyUsers = useKeyUsers(decodedObjectName, showUsers);
 
     const [keys, setKeys] = useState([]);
     const [keysLoading, setKeysLoading] = useState(false);
@@ -1076,6 +1081,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                             direction={sort.direction}
                             onSort={() => sortBy("size")}
                         />
+                        {showUsers && <HeaderCell>{t("keys.users.title")}</HeaderCell>}
                     </HeaderRow>
                     </thead>
                     <tbody>
@@ -1098,10 +1104,18 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                                 {key.name}
                             </th>
                             <Cell numeric className="whitespace-nowrap">{t("keys.bytes", {count: key.size})}</Cell>
+                            {showUsers && (
+                                <Cell>
+                                    <KeyUsersCell uses={keyUsers.uses} keyName={key.name} loading={keyUsers.loading}/>
+                                </Cell>
+                            )}
                         </Row>
                     ))}
                     </tbody>
                 </Table>
+            )}
+            {showUsers && !keysLoading && !hasKeysError && (
+                <KeyUsersNotes uses={keyUsers.uses} unknown={keyUsers.unknown} keyNames={safeKeys.map((key) => key.name)}/>
             )}
 
             {dialogs}
