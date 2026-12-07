@@ -403,3 +403,205 @@ describe('ConfigSection: the design', () => {
         expect(within(dialog).getByRole('textbox', {name: 'Value of nodes'})).toHaveValue('n1');
     });
 });
+
+describe('ConfigSection: what the earlier tests leave out', () => {
+    const startEditing = async (user) => {
+        await act(() => user.click(screen.getByRole('button', {name: 'Edit configuration file'})));
+        return screen.findByRole('textbox', {name: 'Configuration file'});
+    };
+    const save = (user) => act(() => user.click(screen.getByRole('button', {name: 'Save'})));
+
+    test('a section absent from the file, edited: started from its header alone', async () => {
+        const user = userEvent.setup();
+        renderConfig({section: 'app#1'});
+        await screen.findByText('No section [app#1] in the configuration.');
+        expect(await startEditing(user)).toHaveValue('[app#1]\n');
+    });
+
+    test('a section edited and saved: the whole file written, that section replaced in its place', async () => {
+        const user = userEvent.setup();
+        renderConfig({section: 'fs#1'});
+        await shown();
+        const editor = await startEditing(user);
+        expect(editor).toHaveValue('[fs#1]\ntype = flag\n');
+        fireEvent.change(editor, {target: {value: '[fs#1]\ntype = flag\nmnt = /srv\n'}});
+        await save(user);
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(writes()[0].method).toBe('PUT');
+        expect(writes()[0].body).toBe('[DEFAULT]\nnodes = *\n\n[fs#1]\ntype = flag\nmnt = /srv\n');
+    });
+
+    test('the file read for the edit refused: its status said, no editor', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        routes[`GET ${OBJ}/config/file`] = (url) => Promise.resolve(url.endsWith('redact-secrets=false') ? json(500, {}) : new Response(stored));
+        await act(() => user.click(screen.getByRole('button', {name: 'Edit configuration file'})));
+        expect(await screen.findByText('Failed to fetch config: HTTP 500')).toBeInTheDocument();
+    });
+
+    test('the file read telling no time it was written: the write made on no condition of it', async () => {
+        const user = userEvent.setup();
+        routes[`GET ${OBJ}/config/file`] = () => Promise.resolve(new Response(stored, {status: 200}));
+        renderConfig();
+        await shown();
+        fireEvent.change(await startEditing(user), {target: {value: `${STORED}#\n`}});
+        await save(user);
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(writes()[0].url).toBe(`${OBJ}/config/file?wait=30s`);
+    });
+
+    test('changed meanwhile, the daemon says (409): started over on demand, its words in the tray', async () => {
+        const user = userEvent.setup();
+        routes[`PUT ${OBJ}/config/file`] = () => Promise.resolve(json(409, {title: 'Conflict', detail: 'changed meanwhile'}));
+        renderConfig();
+        await shown();
+        fireEvent.change(await startEditing(user), {target: {value: `${STORED}#\n`}});
+        await save(user);
+        expect(await screen.findByRole('button', {name: 'Start over from the current file'})).toBeInTheDocument();
+        expect(tray()).toEqual([['Update the configuration', 'refused', 'HTTP 409 changed meanwhile']]);
+    });
+
+    test('a value held by another object (409): no start over; root writes it anyway', async () => {
+        const user = userEvent.setup();
+        let held = true;
+        routes[`PUT ${OBJ}/config/file`] = () => Promise.resolve(held
+            ? json(409, {title: 'Held by another object', detail: 'the ip is held by ns1/svc/db'})
+            : new Response(null, {status: 204}));
+        renderConfig();
+        await shown();
+        fireEvent.change(await startEditing(user), {target: {value: `${STORED}#\n`}});
+        await save(user);
+        const force = await screen.findByRole('button', {name: 'Write anyway (--force)'});
+        expect(screen.queryByRole('button', {name: 'Start over from the current file'})).toBeNull();
+        held = false;
+        await act(() => user.click(force));
+        await waitFor(() => expect(writes()).toHaveLength(2));
+        expect(writes()[1].url).toContain('force=true');
+    });
+
+    describe('a file uploaded', () => {
+        const upload = async (user) => {
+            await act(() => user.click(screen.getByRole('button', {name: 'Upload new configuration file'})));
+            const content = '[DEFAULT]\nnodes = *\n';
+            const file = new File([content], 'web.conf');
+            // jsdom gives a File no text() of its own, as browsers do.
+            file.text = async () => content;
+            await act(() => user.upload(document.querySelector('#update-config-file-upload'), file));
+            await act(() => user.click(screen.getByRole('button', {name: 'Update'})));
+        };
+
+        test('for an object of no configuration yet: created with it, an id of its own', async () => {
+            const user = userEvent.setup();
+            renderConfig({absent: true, configNode: null});
+            await upload(user);
+            await waitFor(() => expect(writes()).toHaveLength(1));
+            expect(writes()[0].method).toBe('POST');
+            expect(writes()[0].body).toMatch(/^\[DEFAULT\]\nid = [0-9a-f-]{36}\nnodes = \*\n/);
+            await waitFor(() => expect(tray()).toEqual([['Create the configuration', 'succeeded', null]]));
+        });
+
+        test('refused with no word of why: its status said in the dialog, kept open', async () => {
+            const user = userEvent.setup();
+            routes[`PUT ${OBJ}/config/file`] = () => Promise.resolve(new Response('', {status: 400}));
+            renderConfig();
+            await shown();
+            await upload(user);
+            const dialog = screen.getByRole('dialog', {name: 'Update configuration'});
+            expect(await within(dialog).findByText('HTTP 400')).toBeInTheDocument();
+        });
+
+        test('refused as a value held by another object: root writes it anyway', async () => {
+            const user = userEvent.setup();
+            let held = true;
+            routes[`PUT ${OBJ}/config/file`] = () => Promise.resolve(held
+                ? json(409, {title: 'Held by another object', detail: 'held by ns1/svc/db'})
+                : new Response(null, {status: 204}));
+            renderConfig();
+            await shown();
+            await upload(user);
+            const dialog = screen.getByRole('dialog', {name: 'Update configuration'});
+            const force = await within(dialog).findByRole('button', {name: 'Write anyway (--force)'});
+            held = false;
+            await act(() => user.click(force));
+            await waitFor(() => expect(writes()).toHaveLength(2));
+            expect(writes()[1].url).toContain('force=true');
+        });
+    });
+
+    test('the design refused with no word of why: its status said; held by another object, written anyway by root', async () => {
+        const user = userEvent.setup();
+        let answer = () => new Response('', {status: 500});
+        routes[`PATCH ${OBJ}/config`] = () => Promise.resolve(answer());
+        renderConfig();
+        await shown();
+        const dialog = await openDesign(user);
+        changeNodes(dialog, 'n1');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Apply 1 change'})));
+        expect(await within(dialog).findByText('HTTP 500')).toBeInTheDocument();
+        answer = () => json(409, {title: 'Held by another object', detail: 'held by ns1/svc/db'});
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Apply 1 change'})));
+        const force = await within(dialog).findByRole('button', {name: 'Write anyway (--force)'});
+        answer = () => new Response(null, {status: 204});
+        await act(() => user.click(force));
+        await waitFor(() => expect(writes()).toHaveLength(3));
+        expect(writes()[2].url).toContain('force=true');
+    });
+
+    test('the secrets shown then hidden at once, the read in clear answering last: the masked file shown, never the clear one', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        // The read in clear held back until the masked one is done, then aborted or answering late.
+        let release;
+        routes[`GET ${OBJ}/config/file`] = (url) => (url.endsWith('redact-secrets=false')
+            ? new Promise((resolve) => {
+                release = () => resolve(new Response('[DEFAULT]\nsecret = clear\n', {status: 200}));
+            })
+            : Promise.resolve(new Response('[DEFAULT]\nsecret = ********\n', {status: 200})));
+        await act(() => user.click(screen.getByRole('button', {name: 'Show secrets'})));
+        await act(() => user.click(screen.getByRole('button', {name: 'Hide secrets'})));
+        await waitFor(async () => expect(await shown()).toHaveTextContent('secret = ********'));
+        await act(async () => release());
+        expect(await shown()).toHaveTextContent('secret = ********');
+        expect(await shown()).not.toHaveTextContent('clear');
+    });
+
+    test('the nodes of the object, as its status says, those its keywords are evaluated as', async () => {
+        const user = userEvent.setup();
+        useEventStore.setState({objectStatus: {'ns1/svc/web': {scope: ['n1', 'n2']}}});
+        renderConfig();
+        await shown();
+        await act(() => user.click(screen.getByRole('button', {name: 'Evaluate the keywords'})));
+        const dialog = await screen.findByRole('dialog', {name: 'Keywords of ns1/svc/web, evaluated'});
+        expect(within(dialog).getByRole('option', {name: 'n2'})).toBeInTheDocument();
+    });
+
+    test('the design offering what root alone sets to root only', async () => {
+        const user = userEvent.setup();
+        const {unmount} = renderConfig();
+        await shown();
+        let dialog = await openDesign(user);
+        await waitFor(() => expect(within(dialog).getAllByRole('button', {name: "Show the keywords only root may set"}).length).toBeGreaterThan(0));
+        unmount();
+        clearGrants();
+        routes['GET /api/auth/whoami'] = () => Promise.resolve(json(200, {grant: {guest: ['ns1']}}));
+        renderConfig();
+        await shown();
+        dialog = await openDesign(user);
+        await act(async () => {});
+        expect(within(dialog).queryByRole('button', {name: "Show the keywords only root may set"})).toBeNull();
+    });
+
+    test('its keywords evaluated in a dialog, closed again; the configuration validated on demand', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        await act(() => user.click(screen.getByRole('button', {name: 'Evaluate the keywords'})));
+        const dialog = await screen.findByRole('dialog', {name: 'Keywords of ns1/svc/web, evaluated'});
+        await act(() => user.click(within(dialog).getAllByRole('button', {name: 'Close'})[0]));
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Keywords of ns1/svc/web, evaluated'})).toBeNull());
+        await act(() => user.click(screen.getByRole('button', {name: 'Validate the configuration'})));
+        await waitFor(() => expect(requests.some((r) => r.url.includes('/config/validate'))).toBe(true));
+    });
+});

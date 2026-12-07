@@ -81,7 +81,9 @@ vi.mock('../../eventSourceManager', () => ({
 // The panel of an object, on its own tested elsewhere: here, which object it is given.
 // The views of the group tabs are tested on their own: here, which one the tab shows.
 vi.mock('../RecordPanels', () => ({
-    ObjectDetailPanel: ({path}) => (path ? <div data-testid="object-panel">{path}</div> : null),
+    ObjectDetailPanel: ({path, onClose}) => (path ? (
+        <div data-testid="object-panel">{path}<button type="button" onClick={onClose}>Close panel</button></div>
+    ) : null),
 }));
 
 vi.mock('../../ui/lib/media', async (importOriginal) => {
@@ -2696,5 +2698,145 @@ describe('orderObjects', () => {
         expect(order('orchestrate', 'desc')).toEqual(['b/svc/w', 'b/svc/x', 'a/svc/x', 'a/svc/y', 'c/svc/x']);
         expect(order('node:n1', 'asc')).toEqual(['a/svc/x', 'a/svc/y', 'c/svc/x', 'b/svc/w', 'b/svc/x']);
         expect(order('node:n1', 'desc')).toEqual(['c/svc/x', 'a/svc/x', 'a/svc/y', 'b/svc/w', 'b/svc/x']);
+    });
+});
+
+describe('Objects, the less common paths', () => {
+    const at = '2026-10-12T10:00:00Z';
+
+    test('orderObjects: an availability of no rank, an object of no status, a value null: after the others', () => {
+        const status = {'a/svc/x': {avail: 'undef'}, 'a/svc/y': {avail: 'up'}, 'a/svc/z': {avail: 'down', topology: null}};
+        const names = ['a/svc/x', 'a/svc/y', 'a/svc/z', 'a/svc/w'];
+        expect(orderObjects(names, 'status', 'asc', status, {})).toEqual(['a/svc/z', 'a/svc/y', 'a/svc/x', 'a/svc/w']);
+        expect(orderObjects(['a/svc/z', 'a/svc/y'], 'topology', 'asc', {...status, 'a/svc/y': {topology: 'flex'}}, {}))
+            .toEqual(['a/svc/y', 'a/svc/z']);
+    });
+
+    test('sorted by the topology; the same title clicked again and again, descending then ascending', async () => {
+        setup({objectStatus: {
+            'ns/svc/a': {avail: 'up', topology: 'flex'}, 'ns/svc/b': {avail: 'up', topology: 'failover'},
+        }, objectInstanceStatus: {}}, '', {isWideScreen: true, isMobile: false});
+        await waitForLoad();
+        const header = (name) => within(screen.getByRole('table', {name: 'Objects'}))
+            .getByRole('button', {name: new RegExp(`^${name}`)}).closest('th');
+        fireEvent.click(within(header('Topology')).getByRole('button'));
+        expect(objectNamesInOrder()).toEqual(['ns/svc/b', 'ns/svc/a']);
+        fireEvent.click(within(header('Topology')).getByRole('button'));
+        expect(header('Topology')).toHaveAttribute('aria-sort', 'descending');
+        expect(objectNamesInOrder()).toEqual(['ns/svc/a', 'ns/svc/b']);
+        fireEvent.click(within(header('Topology')).getByRole('button'));
+        expect(header('Topology')).toHaveAttribute('aria-sort', 'ascending');
+        expect(objectNamesInOrder()).toEqual(['ns/svc/b', 'ns/svc/a']);
+    });
+
+    test('narrow, sorted by the instances up', async () => {
+        setup({objectStatus: {
+            'ns/svc/a': {avail: 'up', up_instances_count: 2}, 'ns/svc/b': {avail: 'up', up_instances_count: 1},
+        }, objectInstanceStatus: {}}, '', {isWideScreen: false, isMobile: true});
+        await waitForLoad();
+        expect(objectNamesInOrder()).toEqual(['ns/svc/a', 'ns/svc/b']);
+        const up = within(screen.getByRole('table', {name: 'Objects'})).getAllByRole('columnheader')
+            .find((h) => /^Up/.test(h.textContent));
+        fireEvent.click(within(up).getByRole('button'));
+        expect(objectNamesInOrder()).toEqual(['ns/svc/b', 'ns/svc/a']);
+    });
+
+    test('sorted by a node column, the window narrowed: by the object again', async () => {
+        const {rerender} = setup({}, '', {isWideScreen: true, isMobile: false});
+        await waitForLoad();
+        const table = () => screen.getByRole('table', {name: 'Objects'});
+        fireEvent.click(within(table()).getByRole('button', {name: /^node2/}));
+        expect(objectNamesInOrder()[0]).toBe('test-ns/svc/test1');
+        vi.mocked(useMediaQuery).mockImplementation(() => false);
+        rerender(<MemoryRouter><Objects/></MemoryRouter>);
+        await waitFor(() => expect(within(table()).queryByRole('button', {name: /^node2/})).toBeNull());
+        expect(within(table()).getByRole('button', {name: /^Object/}).closest('th')).toHaveAttribute('aria-sort', 'ascending');
+        expect(objectNamesInOrder()[0]).toBe('root/svc/test3');
+    });
+
+    test('the line of the root namespace opens the configuration of the root namespace', async () => {
+        setup({objectStatus: {'/': {avail: 'n/a'}, 'svc1': {avail: 'up'}}, objectInstanceStatus: {}}, '', {isWideScreen: true, isMobile: false});
+        await waitForLoad();
+        const line = namespaceRows().find((row) => row.getAttribute('data-namespace-row') === 'root');
+        fireEvent.click(within(line).getByRole('rowheader'));
+        await waitFor(() => expect(screen.getByTestId('router-search')).toHaveTextContent('peek=namespace:root&peektab=config'));
+    });
+
+    test('a node holding a configuration of the object but no status of it: a "?"', async () => {
+        mockClusterOrder.value = ['node1', 'node3'];
+        try {
+            setup({
+                objectStatus: {'ns/svc/a': {avail: 'down', overall: 'down'}},
+                objectInstanceStatus: {'ns/svc/a': {node1: {avail: 'down'}}},
+                instanceConfig: {'ns/svc/a': {node3: {resources: {}}}},
+                instanceMonitor: {'node1:ns/svc/a': {state: 'idle', updated_at: at}},
+            }, '', {isWideScreen: true, isMobile: false});
+            await waitForLoad();
+            expect(nodeCell(objectRow('ns/svc/a'), 1)).toHaveTextContent('?');
+            expect(within(nodeCell(objectRow('ns/svc/a'), 1)).getByText(/No status from node3/)).toBeInTheDocument();
+            // node3 configured, no monitor of it: said in the reason.
+            expect(objectRow('ns/svc/a').querySelector('[data-reason]')).toHaveTextContent(/no instance monitor/);
+        } finally {
+            mockClusterOrder.value = null;
+        }
+    });
+
+    test('a reason of an info: its info icon, not the alert', async () => {
+        setup({
+            objectStatus: {'ns/vol/v': {avail: 'down', overall: 'down'}},
+            objectInstanceStatus: {'ns/vol/v': {node1: {avail: 'down'}}},
+            instanceMonitor: {'node1:ns/vol/v': {state: 'idle', updated_at: at, children: {'ns/svc/a': 'down'}}},
+        }, '?list=volumes', {isWideScreen: true, isMobile: false});
+        await waitForLoad();
+        const reason = objectRow('ns/vol/v').querySelector('[data-reason]');
+        expect(reason).toHaveAttribute('data-reason', 'info');
+        expect(reason).toHaveTextContent(/children are down/);
+    });
+
+    test('the action of a reason on the object, no node named: confirmed on its path, posted on the object', async () => {
+        setup({
+            objectStatus: {'ns/svc/a': {avail: 'down', overall: 'down', topology: 'failover'}},
+            objectInstanceStatus: {'ns/svc/a': {node1: {avail: 'down', stopped_at: '2026-01-01T00:00:00Z'}}},
+            instanceMonitor: {'node1:ns/svc/a': {state: 'idle', updated_at: at}},
+        }, '', {isWideScreen: true, isMobile: false});
+        await waitForLoad();
+        const reason = objectRow('ns/svc/a').querySelector('[data-reason]');
+        fireEvent.click(within(reason).getByRole('button', {name: 'Start ns/svc/a'}));
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveTextContent('ns/svc/a');
+        expect(dialog).not.toHaveTextContent('on node1');
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Confirm'}));
+        await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(
+            expect.stringMatching(/\/object\/path\/ns\/svc\/a\/action\/start$/), expect.objectContaining({method: 'POST'})));
+        expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/node/'), expect.anything());
+    });
+
+    test('a field reversed, then reversed back: its objects again, the address without it', async () => {
+        setup();
+        await waitForLoad();
+        await selectFilter('State › Availability', 'up');
+        const reverse = () => within(filterGroup('State')).getByRole('button', {name: /^Not Availability/});
+        fireEvent.click(reverse());
+        await waitFor(() => expect(screen.queryByRole('row', {name: /test-ns\/svc\/test1/})).not.toBeInTheDocument());
+        fireEvent.click(reverse());
+        expect(reverse()).toHaveAttribute('aria-pressed', 'false');
+        await waitFor(() => expect(screen.getByRole('row', {name: /test-ns\/svc\/test1/})).toBeInTheDocument());
+        await waitFor(() => expect(mockNavigate).toHaveBeenLastCalledWith('/objects?avail=up', {replace: true}));
+    });
+
+    test('an availability undef offered in words', async () => {
+        setup({objectStatus: {'ns/svc/a': {avail: 'undef'}, 'ns/svc/b': {avail: 'up'}}, objectInstanceStatus: {}});
+        await waitForLoad();
+        expect(filterOption('State › Availability', 'undefined')).toBeInTheDocument();
+    });
+
+    test('the panel closed: the object no longer selected', async () => {
+        setup({}, '', {isWideScreen: true, isMobile: false});
+        await waitForLoad();
+        fireEvent.click(objectRow('test-ns/svc/test1'));
+        await waitFor(() => expect(screen.getByTestId('object-panel')).toHaveTextContent('test-ns/svc/test1'));
+        fireEvent.click(screen.getByRole('button', {name: 'Close panel'}));
+        await waitFor(() => expect(screen.queryByTestId('object-panel')).toBeNull());
+        expect(screen.getByTestId('router-search')).not.toHaveTextContent('sel=');
     });
 });

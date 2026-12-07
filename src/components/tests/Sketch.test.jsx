@@ -49,4 +49,16 @@ describe('Sketch', () => {
         draw({own: MAX_OBJECTS, shared: MAX_SHARED});
         expect(screen.queryByText(/more$/)).toBeNull();
     });
+
+    test('a chip opened from the keyboard by Enter or Space, other keys left alone', () => {
+        const onOpen = vi.fn();
+        draw({own: 1}, onOpen);
+        const chip = screen.getByRole('button', {name: 'ns/svc/own0 on n1'});
+        fireEvent.keyDown(chip, {key: 'Tab'});
+        expect(onOpen).not.toHaveBeenCalled();
+        fireEvent.keyDown(chip, {key: 'Enter'});
+        fireEvent.keyDown(chip, {key: ' '});
+        expect(onOpen).toHaveBeenCalledTimes(2);
+        expect(onOpen).toHaveBeenCalledWith('ns/svc/own0');
+    });
 });

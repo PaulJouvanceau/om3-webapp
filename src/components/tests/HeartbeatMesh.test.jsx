@@ -1,5 +1,6 @@
 import React from 'react';
 import {render, screen, fireEvent, within} from '@testing-library/react';
+import {vi} from 'vitest';
 import {HeartbeatMesh} from '../HeartbeatMesh';
 
 const STATUS = {
@@ -121,6 +122,75 @@ describe('HeartbeatMesh', () => {
         // Cards wrapping, alike the cards of the heartbeats and the routines.
         expect(box.querySelector('ul')).toHaveClass('grid', 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]');
         expect(box.querySelector('li[data-link]')).toHaveClass('rounded-(--radius-control)', 'border', 'border-transparent', 'bg-surface-sunken');
+    });
+
+    test('the line the page shows given from outside: its dialog of all its links, as from the keyboard', () => {
+        render(<HeartbeatMesh heartbeatStatus={STATUS} selected="dev3n1 dev3n2"/>);
+        expect(screen.getByRole('dialog', {name: 'dev3n1 → dev3n2'})).toHaveTextContent('1 of 2 beating');
+    });
+
+    test('a key other than Enter or Space on a line or a node: nothing opened; Space on a node, its routines', () => {
+        const status = {
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {b: {is_beating: false}}}]},
+            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: false}}}]},
+        };
+        const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
+        fireEvent.keyDown(lines(container)[0], {key: 'a'});
+        const node = container.querySelector('[data-node="a"]');
+        fireEvent.keyDown(node, {key: 'x'});
+        expect(dialog()).toBeNull();
+        fireEvent.keyDown(node, {key: ' '});
+        expect(screen.getByRole('dialog', {name: 'a'})).toHaveTextContent('1 of 1 routine stopped');
+    });
+
+    test('a link of a stopped routine said so; a routine stopped of no state said unknown', () => {
+        const status = {
+            a: {streams: [
+                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {b: {is_beating: false}}},
+                {id: 'hb#2.tx', type: 'multicast', peers: {b: {is_beating: false}}},
+            ]},
+            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: true}}}]},
+        };
+        const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
+        fireEvent.keyDown(lines(container)[0], {key: 'Enter'});
+        const statuses = cardsOf(screen.getByRole('dialog'), ['hb', 'status']).map((fields) => fields.join(' '));
+        expect(statuses).toContain('hb#1 Stale (stopped)');
+        fireEvent.keyDown(screen.getByRole('dialog'), {key: 'Escape'});
+        fireEvent.click(container.querySelector('[data-node="a"]'));
+        expect(cardsOf(screen.getByRole('dialog', {name: 'a'}), ['id', 'state'])).toContainEqual(['hb#2.tx', 'Unknown']);
+    });
+
+    test('a node clicked then closed: the line the page shows left alone', () => {
+        const onSelect = vi.fn();
+        const status = {
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {b: {is_beating: false}}}]},
+            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: false}}}]},
+        };
+        const {container} = render(<HeartbeatMesh heartbeatStatus={status} onSelect={onSelect}/>);
+        fireEvent.click(container.querySelector('[data-node="a"]'));
+        fireEvent.keyDown(screen.getByRole('dialog', {name: 'a'}), {key: 'Escape'});
+        expect(dialog()).toBeNull();
+        expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    test('the ground of the mesh clicked: the line the page shows let go', () => {
+        const onSelect = vi.fn();
+        const {container} = render(<HeartbeatMesh heartbeatStatus={STATUS} onSelect={onSelect} selected="dev3n1 dev3n2"/>);
+        fireEvent.click(container.querySelector('svg[role="group"]').parentElement);
+        expect(onSelect).toHaveBeenCalledWith(null);
+        expect(dialog()).toBeNull();
+    });
+
+    test('a half whose end reports no link clicked: said no stream of it reports the peer', () => {
+        const status = {
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'running', peers: {b: {is_beating: true}}}]},
+            b: {streams: []},
+        };
+        const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
+        fireEvent.click(lines(container)[0].querySelector('[data-hover="rx"]'));
+        const box = screen.getByRole('dialog');
+        expect(box).toHaveTextContent('No stream of this end reports this peer.');
+        expect(box.querySelectorAll('[data-link]')).toHaveLength(0);
     });
 
     test('a line none of whose links beat is red', () => {

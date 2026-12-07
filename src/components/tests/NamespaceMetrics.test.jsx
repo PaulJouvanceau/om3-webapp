@@ -135,6 +135,24 @@ describe('NamespaceMetrics', () => {
         expect(paths()).toEqual(['prod/svc/db', 'prod/svc/web']);
     });
 
+    test('by memory, the largest first; by limit, the objects of none last', async () => {
+        const object = (name, memory, max) => [
+            `opensvc_pg_cgroup_cpu_usage_usec{namespace="prod",path="prod/svc/${name}"} 0`,
+            `opensvc_pg_cgroup_memory_current_bytes{namespace="prod",path="prod/svc/${name}"} ${memory}`,
+            ...(max === undefined ? [] : [`opensvc_pg_cgroup_memory_max_bytes{namespace="prod",path="prod/svc/${name}"} ${max}`]),
+        ];
+        pages = {n1: [[...object('a', 3 * MiB, MiB), ...object('b', MiB), ...object('c', 2 * MiB, 4 * MiB), ''].join('\n')], n2: ['']};
+        render(<NamespaceMetrics namespace="prod"/>);
+        await screen.findByRole('row', {name: /prod\/svc\/a/});
+        expect(paths()).toEqual(['prod/svc/a', 'prod/svc/b', 'prod/svc/c']);
+        act(() => within(screen.getByRole('columnheader', {name: /^Memory/})).getByRole('button').click());
+        expect(paths()).toEqual(['prod/svc/a', 'prod/svc/c', 'prod/svc/b']);
+        act(() => within(screen.getByRole('columnheader', {name: /^Limit/})).getByRole('button').click());
+        expect(paths()).toEqual(['prod/svc/c', 'prod/svc/a', 'prod/svc/b']);
+        act(() => within(screen.getByRole('columnheader', {name: /^Limit/})).getByRole('button').click());
+        expect(paths()).toEqual(['prod/svc/a', 'prod/svc/c', 'prod/svc/b']);
+    });
+
     test('a node that could not be read is said, the others shown', async () => {
         pages.n2 = [new Error('HTTP 503')];
         render(<NamespaceMetrics namespace="prod"/>);

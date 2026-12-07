@@ -650,6 +650,15 @@ describe("Heartbeats Component", () => {
         expect(document.querySelector("[data-filter-toolbar]")).toBeNull();
     });
 
+    test("wide, no filter set: the facets without a tool clearing them", () => {
+        window.matchMedia = (query) => ({matches: query.includes("1536px"), addEventListener() {}, removeEventListener() {}});
+        mockHeartbeatStore(TWO_NODES());
+        renderWithRouter(<Heartbeats/>);
+        const rail = screen.getByRole("complementary", {name: "Filters"});
+        expect(within(rail).getByRole("region", {name: "Node"})).toBeInTheDocument();
+        expect(within(rail).queryByRole("button", {name: "Clear all filters"})).toBeNull();
+    });
+
     test("clears URL when all filters are reset to all", async () => {
         const user = userEvent.setup();
         mockHeartbeatStore(buildStatus([{
@@ -1356,6 +1365,33 @@ describe("Heartbeats Component", () => {
         fireEvent.click(screen.getByRole("button", {name: "Show the configuration of hb#1"}));
         await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("type = unicast"));
         expect(screen.queryByRole("button", {name: "Edit with the wizard"})).toBeNull();
+    });
+
+    test("a heartbeat's configuration closed: the dialog gone", async () => {
+        clearGrants();
+        global.fetch = vi.fn(async (url) => {
+            if (url === "/api/auth/whoami") return {ok: true, json: async () => ({grant: {}})};
+            if (url.startsWith("/api/cluster/config/file")) return {ok: true, text: async () => "[hb#1]\ntype = unicast\n"};
+            return {ok: true, json: async () => ({items: []})};
+        });
+        mockHeartbeatStore(TWO_NODES());
+        renderWithRouter(<Heartbeats/>, {overview: true});
+        fireEvent.click(screen.getByRole("button", {name: "Show the configuration of hb#1"}));
+        const config = screen.getByRole("dialog", {name: "hb#1 configuration"});
+        await waitFor(() => expect(config).toHaveTextContent("type = unicast"));
+        fireEvent.keyDown(config, {key: "Escape"});
+        expect(screen.queryByRole("dialog", {name: "hb#1 configuration"})).toBeNull();
+    });
+
+    test("the stop of a routine dismissed by Escape: nothing asked of the daemon", async () => {
+        const calls = mockApi({root: null});
+        mockHeartbeatStore(TWO_NODES());
+        renderWithRouter(<Heartbeats/>, {overview: true});
+        const boxes = () => document.querySelector("[data-boxes]");
+        fireEvent.click(await within(boxes()).findByRole("button", {name: "Stop n1 hb#1 tx"}));
+        fireEvent.keyDown(screen.getByRole("dialog", {name: "Stop a heartbeat stream"}), {key: "Escape"});
+        expect(screen.queryByRole("dialog", {name: "Stop a heartbeat stream"})).toBeNull();
+        expect(calls.some((c) => c.method === "POST")).toBe(false);
     });
 
     test("no actions for those who are not root", async () => {

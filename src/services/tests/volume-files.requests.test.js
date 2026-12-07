@@ -59,6 +59,11 @@ describe('volume-files requests', () => {
         await expect(deleteFile('ns1/vol/data', 'n1', 'a')).rejects.toMatchObject({status: 403});
     });
 
+    test('deleteFile refused with no word of why: the status said', async () => {
+        fetch.mockResolvedValueOnce(new Response('', {status: 500}));
+        await expect(deleteFile('ns1/vol/data', 'n1', 'a')).rejects.toMatchObject({message: 'HTTP 500', status: 500, exists: false});
+    });
+
     test('makeDirectory POSTs to the directory address', async () => {
         fetch.mockResolvedValueOnce(new Response(null, {status: 201}));
         await makeDirectory('ns1/vol/data', 'n1', 'sub', 'etc');

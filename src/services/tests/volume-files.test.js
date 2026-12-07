@@ -86,6 +86,13 @@ describe('readFileHead', () => {
         expect(await read()).toMatchObject({total: 8, partial: false});
     });
 
+    test('an empty chunk on the way counts no byte: the file still whole within the limit', async () => {
+        served = answer(['abc', '', 'de']);
+        const head = await read();
+        expect(await text(head.blob)).toBe('abcde');
+        expect(head).toMatchObject({total: 5, partial: false});
+    });
+
     test('empty: whole, of no byte', async () => {
         served = answer([]);
         expect(await read()).toMatchObject({total: 0, partial: false});

@@ -1741,3 +1741,147 @@ describe('KeysSection in French', () => {
         expect(screen.getByRole('checkbox', {name: 'Sélectionner la clé key1'})).toBeInTheDocument();
     });
 });
+
+describe('KeysSection, the less common paths', () => {
+    test('the keys not read, the daemon\'s words after the reason', async () => {
+        global.fetch = vi.fn(() => Promise.resolve({ok: false, status: 500, text: () => Promise.resolve('store offline')}));
+        render(<KeysSection decodedObjectName="root/cfg/cfg1" openSnackbar={openSnackbar}/>);
+        expect(await screen.findByText(/Failed to fetch keys: 500 - store offline/)).toBeInTheDocument();
+    });
+
+    test('the largest key in no round unit: said in bytes', async () => {
+        resetMaxKeySize();
+        mockFetch({
+            keys: [],
+            methods: {GET: (url) => (url === '/api/cluster/status?selector=cluster' ? Promise.resolve({
+                ok: true,
+                json: () => Promise.resolve({daemon: {nodename: 'n1'}, cluster: {node: {n1: {config: {max_key_size: 999}}}}}),
+            }) : undefined)},
+        });
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        expect(await within(dialog).findByText('0 bytes of up to 999 B')).toBeInTheDocument();
+        resetMaxKeySize();
+    });
+
+    test('a key the daemon gives as a Blob: downloaded as it is', async () => {
+        const createObjectURL = vi.fn(() => 'blob:key');
+        Object.assign(URL, {createObjectURL, revokeObjectURL: vi.fn()});
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+        try {
+            const blob = new Blob(['hello']);
+            blob.arrayBuffer = () => Promise.resolve(encodeText('hello').buffer);
+            mockFetch({keys: [{name: 'app.conf', node: 'n', size: 5}], keyBlob: blob});
+            await renderAndWait('root/cfg/cfg1', 1);
+            const view = await openDialog('view', 'app.conf');
+            await waitFor(() => expect(queryLoading(within(view))).not.toBeInTheDocument());
+            await act(async () => {
+                await user.click(within(view).getByRole('button', {name: 'Download the key'}));
+            });
+            expect(createObjectURL).toHaveBeenCalledWith(blob);
+            expect(click).toHaveBeenCalled();
+        } finally {
+            click.mockRestore();
+        }
+    });
+
+    test('an empty file browsed for: an empty key, typed in place', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'Key content'}), {target: {value: 'typed'}});
+        await act(async () => {
+            await user.upload(within(dialog).getByTestId('key-file-input'), new File([], 'empty.txt'));
+        });
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue(''));
+        expect(within(dialog).getByRole('textbox', {name: /Key name/i})).toHaveValue('empty.txt');
+        expect(within(dialog).getByText(/^0 bytes/)).toBeInTheDocument();
+    });
+
+    test('dragged over then away: the zone no longer said; a drop of no file changes nothing', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        const zone = dialog.querySelector('[data-drop-zone]');
+        fireEvent.dragOver(zone);
+        expect(zone).toHaveAttribute('data-drag-over');
+        fireEvent.dragLeave(zone);
+        expect(zone).not.toHaveAttribute('data-drag-over');
+        expect(within(dialog).queryByText('Drop to load the file')).toBeNull();
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'Key content'}), {target: {value: 'kept'}});
+        await act(async () => {
+            fireEvent.drop(zone, {dataTransfer: {files: []}});
+        });
+        expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('kept');
+        expect(within(dialog).getByRole('textbox', {name: /Key name/i})).toHaveValue('');
+    });
+
+    test('browse opens the picker of the files', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        const input = within(dialog).getByTestId('key-file-input');
+        const click = vi.spyOn(input, 'click');
+        fireEvent.click(within(dialog).getByRole('button', {name: 'browse…'}));
+        expect(click).toHaveBeenCalled();
+    });
+
+    test('sorted by name the other way; by size, keys of the same size by name', async () => {
+        mockFetch({keys: [
+            {name: 'b', node: 'n', size: 10},
+            {name: 'c', node: 'n', size: 10},
+            {name: 'a', node: 'n', size: 20},
+        ]});
+        await renderAndWait('root/cfg/cfg1', 3);
+        const names = () => screen.getAllByRole('rowheader').map((h) => h.textContent);
+        await act(async () => {
+            await user.click(screen.getByRole('button', {name: /^Name/}));
+        });
+        expect(screen.getByRole('columnheader', {name: /Name/})).toHaveAttribute('aria-sort', 'descending');
+        expect(names()).toEqual(['c', 'b', 'a']);
+        await act(async () => {
+            await user.click(screen.getByRole('button', {name: 'Size'}));
+        });
+        expect(names()).toEqual(['a', 'c', 'b']);
+    });
+
+    test('a key checked, then unchecked: no longer selected', async () => {
+        mockFetch({keys: [{name: 'k1', node: 'n', size: 1}, {name: 'k2', node: 'n', size: 1}]});
+        await renderAndWait('root/cfg/cfg1', 2);
+        const box = screen.getByRole('checkbox', {name: 'Select key k1'});
+        await act(async () => {
+            await user.click(box);
+        });
+        expect(box).toBeChecked();
+        await act(async () => {
+            await user.click(box);
+        });
+        expect(box).not.toBeChecked();
+        expect(screen.getByText('Check keys to select them.')).toBeInTheDocument();
+    });
+
+    test('the key not read again when updated: nothing written, the reason said', async () => {
+        let readFails = false;
+        mockFetch({
+            keys: [{name: 'key1', node: 'n1', size: 5}],
+            methods: {
+                GET: (url) => (url.includes('/data/key?name=') ? Promise.resolve(readFails
+                    ? {ok: false, status: 503, text: () => Promise.resolve('')}
+                    : {ok: true, headers: new Headers(), blob: () => Promise.resolve(makeMockBlob(encodeText('hello')))}) : undefined),
+                PUT: () => Promise.resolve({ok: true, json: () => Promise.resolve({})}),
+            },
+        });
+        await renderAndWait('root/cfg/cfg1', 1);
+        const dialog = await openDialog('edit', 'key1');
+        const content = within(dialog).getByRole('textbox', {name: 'Key content'});
+        await waitFor(() => expect(content).toHaveValue('hello'));
+        fireEvent.change(content, {target: {value: 'hello you'}});
+        readFails = true;
+        await act(async () => {
+            await user.click(within(dialog).getByRole('button', {name: 'Update'}));
+        });
+        await waitFor(() => expect(openSnackbar).toHaveBeenCalledWith(expect.stringMatching(/503/), 'error'));
+        expect(global.fetch.mock.calls.filter(([, o]) => o?.method === 'PUT')).toEqual([]);
+        expect(screen.getByRole('dialog', {name: /Update Key/i})).toBeInTheDocument();
+    });
+});

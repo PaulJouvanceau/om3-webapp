@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {actionRequest, noteFixAction, postAction} from '../objectActions';
+import {actionRequest, actionUrl, noteFixAction, postAction, refusalReason} from '../objectActions';
 import {clearConfigStamps, recordConfigWrite} from '../../app/config-stamps';
 import {trackWrite, useActionTracker} from '../../app/action-tracker';
 
@@ -43,6 +43,24 @@ describe('the request of an action', () => {
         // Another object written nothing: asks nothing.
         expect(actionRequest({path: 'ns1/svc/db', action: 'start', node: 'n1'}).url)
             .toBe('/api/node/name/n1/instance/path/ns1/svc/db/action/start');
+    });
+});
+
+describe('the address of an action of no menu', () => {
+    test('its name for its endpoint: of the object, of an instance, of resources', () => {
+        expect(actionUrl({path: 'ns1/svc/web', action: 'custom'})).toBe('/api/object/path/ns1/svc/web/action/custom');
+        expect(actionUrl({path: 'ns1/svc/web', action: 'custom', node: 'n1'}))
+            .toBe('/api/node/name/n1/instance/path/ns1/svc/web/action/custom');
+        expect(actionUrl({path: 'ns1/svc/web', action: 'a b', node: 'n1', rid: 'fs#1'}))
+            .toBe('/api/node/name/n1/instance/path/ns1/svc/web/action/a%20b?rid=fs%231');
+    });
+});
+
+describe('refusalReason', () => {
+    test('its status and the reason, either one alone when the other is missing', () => {
+        expect(refusalReason({status: 409, detail: 'busy'})).toBe('HTTP 409 busy');
+        expect(refusalReason({status: 500})).toBe('HTTP 500');
+        expect(refusalReason({detail: 'network down'})).toBe('network down');
     });
 });
 

@@ -44,4 +44,16 @@ describe("CopyButton", () => {
     render(<CopyButton text="x" label="Copy" />);
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  test("with a word, the word beside the icon, then the check said in its place once copied", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    setClipboard({ writeText });
+    render(<CopyButton text="host = db1" label="Copy the content" word="Copy" />);
+    expect(screen.getByRole("button", { name: "Copy the content" })).toHaveTextContent("Copy");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy the content" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("host = db1");
+    expect(screen.getByRole("button", { name: "Copied" })).toHaveTextContent("Copied");
+  });
 });

@@ -101,6 +101,23 @@ describe("record history, from a storage damaged or refused", () => {
     expect(currentUser()).toBe("");
   });
 
+  test("a token whose claims are not an object, or name no one, names no user", () => {
+    localStorage.setItem("authToken", `h.${btoa("null")}.s`);
+    expect(currentUser()).toBe("");
+    localStorage.setItem("authToken", token({ sub: 42 }));
+    expect(currentUser()).toBe("");
+  });
+
+  test("a history stored without its user or its list of records starts empty", () => {
+    for (const stored of [{ records: [{ kind: "object", id: "a", at: Date.now() }] }, { user: "alice", records: "a" }]) {
+      sessionStorage.setItem("om3.history", JSON.stringify(stored));
+      reloadRecordHistory();
+      const { result, unmount } = renderHook(() => useRecordHistory());
+      expect(result.current.entries).toEqual([]);
+      unmount();
+    }
+  });
+
   test("the records stored that are not records are left out", () => {
     sessionStorage.setItem(
       "om3.history",
@@ -139,6 +156,8 @@ describe("record history, from a storage damaged or refused", () => {
     vi.restoreAllMocks();
     expect(readLastRecord()).toBeNull();
     sessionStorage.setItem("om3.last-record", "{broken");
+    expect(readLastRecord()).toBeNull();
+    sessionStorage.setItem("om3.last-record", JSON.stringify({ kind: "object", id: 3 }));
     expect(readLastRecord()).toBeNull();
   });
 });

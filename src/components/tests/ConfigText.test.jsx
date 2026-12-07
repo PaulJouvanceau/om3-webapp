@@ -27,6 +27,7 @@ describe('findKeyword', () => {
         expect(find('fs#1', 'device', 'xfs')).toBe('The device.');
         expect(find('fs#1', 'comment', 'xfs')).toBe('A free form text.');
         expect(find('DEFAULT', 'nodes')).toBe('The nodes.');
+        expect(find('DEFAULT', 'comment')).toBe('A free form text.');
         expect(find('env', 'FOO')).toBeNull();
     });
 
@@ -264,5 +265,45 @@ mnt = /a
     test('no keywords address: the file as it is, no button', () => {
         render(<ConfigText text={FILE} label="cfg"/>);
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+});
+
+describe('ConfigText, the documentation of a keyword, as the daemon may answer it', () => {
+    const open = (keywordsUrl, name = 'What app#1.start does') => {
+        render(<ConfigText text={FILE} label="cfg" keywordsUrl={keywordsUrl}/>);
+        fireEvent.click(screen.getByRole('button', {name}));
+    };
+
+    beforeEach(() => clearKeywordsCache());
+
+    test('a keywords address with a query: the section and the option added to it', async () => {
+        global.fetch = vi.fn(async () => new Response(JSON.stringify({items: [{section: 'app', option: 'start', text: 'Start.'}]}), {status: 200}));
+        open('/kw?kind=svc');
+        expect(await screen.findByText('Start.')).toBeInTheDocument();
+        expect(global.fetch.mock.calls[0][0]).toBe('/kw?kind=svc&section=app%231&option=start');
+    });
+
+    test('an answer of no list: no documentation', async () => {
+        global.fetch = vi.fn(async () => new Response(JSON.stringify({items: 'none'}), {status: 200}));
+        open('/kw');
+        expect(await screen.findByText('No documentation for this keyword.')).toBeInTheDocument();
+    });
+
+    test('refused without a reason: its status said', async () => {
+        global.fetch = vi.fn(async () => new Response('', {status: 500}));
+        open('/kw');
+        expect(await screen.findByRole('alert')).toHaveTextContent('The documentation of the keyword could not be read: HTTP 500');
+    });
+
+    test('several keywords, one of no types, one deprecated with no replacement: its deprecation said as is', async () => {
+        global.fetch = vi.fn(async () => new Response(JSON.stringify({items: [
+            {section: 'app', option: 'start', text: 'Start.'},
+            {section: '', option: 'start', types: ['simple'], deprecated: '2.1'},
+        ]}), {status: 200}));
+        open('/kw');
+        const doc = await screen.findByRole('dialog', {name: 'app#1.start'});
+        const headings = await within(doc).findAllByRole('heading', {level: 3});
+        expect(headings.map((h) => h.textContent)).toEqual(['app.start', 'start (simple)']);
+        expect(doc).toHaveTextContent('Deprecated2.1');
     });
 });

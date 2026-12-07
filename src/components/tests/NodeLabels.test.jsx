@@ -99,4 +99,29 @@ describe('NodeLabels, edited', () => {
         expect(trayEntries()).toEqual([['Update 1 label', 'n1', 'refused', 'network down']]);
         expect(within(labels).getByRole('textbox', {name: 'Value of az'})).toHaveValue('fr9');
     });
+
+    test('a value typed back to the one written: no longer a change', async () => {
+        const labels = await open();
+        const az = within(labels).getByRole('textbox', {name: 'Value of az'});
+        fireEvent.change(az, {target: {value: 'fr9'}});
+        expect(bar(labels)).toHaveTextContent('1 change');
+        fireEvent.change(az, {target: {value: 'fr1'}});
+        expect(bar(labels)).toHaveTextContent('0 changes');
+        expect(within(labels).queryByRole('button', {name: 'Revert az'})).toBeNull();
+    });
+
+    test('a write refused with no words: its status said', async () => {
+        patch = async () => new Response('', {status: 500});
+        const labels = await open();
+        fireEvent.change(within(labels).getByRole('textbox', {name: 'Value of az'}), {target: {value: 'fr9'}});
+        fireEvent.click(within(bar(labels)).getByRole('button', {name: 'Apply 1 change'}));
+        await waitFor(() => expect(labels).toHaveTextContent(/HTTP 500/));
+    });
+
+    test('the labels not read, the daemon saying nothing: its status said', async () => {
+        global.fetch.mockImplementation(async () => new Response('', {status: 503}));
+        render(<NodeLabels node="n1" mayEdit/>);
+        const labels = await screen.findByRole('region', {name: /^Labels/});
+        await waitFor(() => expect(labels).toHaveTextContent(/HTTP 503/));
+    });
 });

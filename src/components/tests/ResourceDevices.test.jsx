@@ -186,6 +186,52 @@ describe('ResourceDevices', () => {
         expect(screen.getByText('No node holds this resource.')).toBeInTheDocument();
         expect(global.fetch).not.toHaveBeenCalled();
     });
+
+    test('a node answering no list: no device said', async () => {
+        global.fetch = vi.fn(() => json({kind: 'InstanceDeviceList', items: null}));
+        render(<MemoryRouter><ResourceDevices path="prod/svc/web" rid="fs#1" nodes={['n1']}/></MemoryRouter>);
+        expect(await screen.findByText(/No device/)).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    test('a node refusing with nothing to say: its HTTP status said', async () => {
+        global.fetch = vi.fn(() => Promise.resolve({
+            ok: false,
+            status: 502,
+            headers: new Headers(),
+            json: () => Promise.reject(new SyntaxError('empty')),
+            text: () => Promise.resolve(''),
+            clone() {
+                return this;
+            },
+        }));
+        render(<MemoryRouter><ResourceDevices path="prod/svc/web" rid="fs#1" nodes={['n1']}/></MemoryRouter>);
+        expect(await screen.findByText(/Could not read the devices on n1: HTTP 502/)).toBeInTheDocument();
+    });
+
+    test('a role the page does not know: shown as the daemon names it', async () => {
+        global.fetch = vi.fn(() => json({items: [device('n1', 'fs#1', 'mirror', '/dev/sdd')]}));
+        render(<MemoryRouter><ResourceDevices path="prod/svc/web" rid="fs#1" nodes={['n1']}/></MemoryRouter>);
+        const table = await screen.findByRole('table', {name: 'The devices of the resource on each node'});
+        await waitFor(() => expect(cells(table)).toEqual([['on n1', 'mirror', '/dev/sdd', 'fs.ext4']]));
+    });
+
+    test('another object shown while the devices of the first are read: their late answer not shown', async () => {
+        const answers = {};
+        global.fetch = vi.fn((url) => new Promise((resolve) => {
+            answers[url.includes('/prod/svc/web/') ? 'web' : 'db'] = resolve;
+        }));
+        const view = (path) => <MemoryRouter><ResourceDevices path={path} rid="fs#1" nodes={['n1']}/></MemoryRouter>;
+        const {rerender} = render(view('prod/svc/web'));
+        rerender(view('prod/svc/db'));
+        const items = (path, dev) => ({
+            ok: true, status: 200,
+            json: () => Promise.resolve({items: [{...device('n1', 'fs#1', 'sub', dev), data: {path, rid: 'fs#1', role: 'sub', device: dev, driver: {group: 'fs', name: 'ext4'}}}]}),
+        });
+        await act(async () => answers.db(items('prod/svc/db', '/dev/db')));
+        await act(async () => answers.web(items('prod/svc/web', '/dev/web')));
+        expect(cells(screen.getByRole('table'))).toEqual([['on n1', 'Sub', '/dev/db', 'fs.ext4']]);
+    });
 });
 
 describe('ResourceFiles', () => {
@@ -253,5 +299,30 @@ describe('ResourceFiles', () => {
         fireEvent.click(screen.getByRole('button', {name: `Show ${NAME} on n1`}));
         expect(await screen.findByRole('alert')).toHaveTextContent(/Could not read the file: .*boom/);
         expect(screen.queryByLabelText(`Content of ${NAME}`)).toBeNull();
+    });
+
+    const answer = (text) => vi.fn(() => Promise.resolve({ok: true, status: 200, headers: new Headers(), text: () => Promise.resolve(text)}));
+
+    test('an empty file: said empty, no content shown', async () => {
+        global.fetch = answer('');
+        render(<MemoryRouter><ResourceFiles path="prod/svc/web" rid="disk#1" nodes={['n1']}/></MemoryRouter>);
+        fireEvent.click(screen.getByRole('button', {name: `Show ${NAME} on n1`}));
+        expect(await screen.findByText('The file is empty.')).toBeInTheDocument();
+        expect(screen.queryByLabelText(`Content of ${NAME}`)).toBeNull();
+    });
+
+    test('a file too long to show: its start shown, the cut said', async () => {
+        const text = 'x'.repeat(256 * 1024 + 10);
+        global.fetch = answer(text);
+        render(<MemoryRouter><ResourceFiles path="prod/svc/web" rid="disk#1" nodes={['n1']}/></MemoryRouter>);
+        fireEvent.click(screen.getByRole('button', {name: `Show ${NAME} on n1`}));
+        expect((await screen.findByLabelText(`Content of ${NAME}`)).textContent).toHaveLength(256 * 1024);
+        expect(screen.getByText(`The first ${256 * 1024} characters of ${text.length} shown.`)).toBeInTheDocument();
+    });
+
+    test('a resource listing no file: said so', () => {
+        useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {n1: {resources: {'disk#1': {}}}}}});
+        render(<MemoryRouter><ResourceFiles path="prod/svc/web" rid="disk#1" nodes={['n1']}/></MemoryRouter>);
+        expect(screen.getByText('The resource lists no file.')).toBeInTheDocument();
     });
 });

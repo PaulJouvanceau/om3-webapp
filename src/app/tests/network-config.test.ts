@@ -78,6 +78,13 @@ describe("network config", () => {
     expect(overlapping("fd00::/48", networks)).toEqual([]);
   });
 
+  test("a range of the shape of an IPv4 one but out of its bounds overlaps none", () => {
+    const networks = [{ name: "all", network: "0.0.0.0/0" }];
+    expect(overlapping("10.0.0.0/8", networks)).toEqual(["all"]);
+    expect(overlapping("10.0.0.0/33", networks)).toEqual([]);
+    expect(overlapping("10.300.0.0/16", networks)).toEqual([]);
+  });
+
   test("the keys written, the type first, empty ones left out; the section as it will read", () => {
     const values = { network: " 10.40.0.0/16 ", "subnet@n2": "10.40.1.0/24", "subnet@n1": "10.40.0.0/24", dns: "" };
     expect(networkOps("back", "routed_bridge", values)).toEqual([

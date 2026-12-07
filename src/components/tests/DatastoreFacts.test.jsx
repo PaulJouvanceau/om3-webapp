@@ -42,6 +42,18 @@ describe('DatastoreFacts', () => {
         expect(facts()).toEqual({share: '–'});
     });
 
+    test('a registry of no server, a store of no type nor url: dashes', () => {
+        useEventStore.setState({objectStatus: {
+            'ns1/registry/blank': {registry: {server: '', username: 'puller'}},
+            'system/store/blank': {store: {type: '', url: ''}},
+        }});
+        const {unmount} = render(<DatastoreFacts path="ns1/registry/blank"/>);
+        expect(facts()).toEqual({server: '–', username: 'puller'});
+        unmount();
+        render(<DatastoreFacts path="system/store/blank"/>);
+        expect(facts()).toEqual({storeType: '–', url: '–'});
+    });
+
     test('nothing from a daemon publishing none of it', () => {
         useEventStore.setState({objectStatus: {'ns1/cfg/app': {}}});
         const {container} = render(<DatastoreFacts path="ns1/cfg/app"/>);

@@ -26,12 +26,12 @@ const KEYWORDS = {items: [
 ]};
 
 /** The API: the cluster configuration file, its keywords, the writes recorded. */
-const mockApi = ({file = FILE, patch = {ok: true}} = {}) => {
+const mockApi = ({file = FILE, patch = {ok: true}, fileAnswer, keywordsAnswer} = {}) => {
     const calls = [];
     global.fetch = vi.fn(async (url, options = {}) => {
         calls.push({url, method: options.method ?? 'GET'});
-        if (url.startsWith('/api/cluster/config/file')) return {ok: true, text: async () => file};
-        if (url === '/api/cluster/config/keywords') return {ok: true, json: async () => KEYWORDS};
+        if (url.startsWith('/api/cluster/config/file')) return fileAnswer ?? {ok: true, text: async () => file};
+        if (url === '/api/cluster/config/keywords') return keywordsAnswer ?? {ok: true, json: async () => KEYWORDS};
         if (url.startsWith('/api/cluster/config?')) return {status: 200, json: async () => ({}), text: async () => '', ...patch};
         return {ok: false, status: 404, json: async () => ({}), text: async () => ''};
     });
@@ -105,6 +105,13 @@ describe('HeartbeatConfigDialog', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Delete'}));
         expect(await screen.findByText(/^The heartbeat could not be deleted/)).toBeInTheDocument();
         expect(onDeleted).not.toHaveBeenCalled();
+    });
+
+    test('the configuration not read, the daemon saying nothing of why: its status said', async () => {
+        mockApi({fileAnswer: {ok: false, status: 500, json: async () => ({}), text: async () => ''}});
+        render(<HeartbeatConfigDialog name="hb#1" onClose={() => {}}/>);
+        expect(await screen.findByText(/HTTP 500/)).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).not.toHaveTextContent('[hb#1]');
     });
 
     test('a heartbeat not in the file: said so', async () => {
@@ -223,5 +230,37 @@ describe('HeartbeatWizard', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Write'}));
         expect(await screen.findByText(/^The heartbeat could not be written/)).toBeInTheDocument();
         expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    test('the configuration not read: said, no step offered', async () => {
+        mockApi({fileAnswer: {ok: false, status: 500, json: async () => ({}), text: async () => ''}});
+        render(<HeartbeatWizard name="hb#1" nodes={['n1']} onClose={() => {}} onSaved={() => {}}/>);
+        expect(await screen.findByText(/HTTP 500/)).toBeInTheDocument();
+        expect(screen.queryByRole('radio')).toBeNull();
+    });
+
+    test.each([
+        ['not served', {ok: false, status: 404, json: async () => ({})}],
+        ['served empty', {ok: true, json: async () => ({})}],
+    ])('the help of the keywords %s: the fields without it', async (_, keywordsAnswer) => {
+        const calls = mockApi({keywordsAnswer});
+        render(<HeartbeatWizard name="hb#1" nodes={['n1', 'n2']} onClose={() => {}} onSaved={() => {}}/>);
+        await screen.findByRole('radio', {name: /^unicast/});
+        await waitFor(() => expect(calls.some((c) => c.url === '/api/cluster/config/keywords')).toBe(true));
+        next();
+        expect(screen.getByLabelText('port')).toHaveValue('10011');
+        expect(screen.getByLabelText('port')).toHaveAttribute('placeholder', '');
+        expect(screen.queryByText('The port each node listens to.')).toBeNull();
+    });
+
+    test('nothing changed: said so at the review, nothing to write', async () => {
+        const calls = mockApi();
+        render(<HeartbeatWizard name="hb#1" nodes={['n1', 'n2']} onClose={() => {}} onSaved={() => {}}/>);
+        await screen.findByRole('radio', {name: /^unicast/});
+        next();
+        next();
+        expect(screen.getByText('Nothing changed: nothing to write.')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Write'})).toBeDisabled();
+        expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
     });
 });

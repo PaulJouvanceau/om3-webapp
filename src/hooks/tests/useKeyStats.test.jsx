@@ -62,4 +62,12 @@ describe("useKeyStats", () => {
         await waitFor(() => expect(next.result.current).toEqual({count: 0, size: 0}));
         expect(fetch).toHaveBeenCalledTimes(2);
     });
+
+    test("the keys not read, the daemon refusing: not known", async () => {
+        const fetch = vi.spyOn(global, "fetch").mockResolvedValue({ok: false, status: 500, json: async () => ({})});
+        const view = renderHook(() => useKeyStats("root/cfg/b"));
+        expect(view.result.current).toBeNull();
+        await waitFor(() => expect(fetch).toHaveBeenCalled());
+        await waitFor(() => expect(view.result.current).toBeUndefined());
+    });
 });

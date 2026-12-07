@@ -27,4 +27,11 @@ describe("labelCells", () => {
     expect(untitled.dataset.label).toBeUndefined();
     expect(t.tBodies[0].rows[1].cells[0].dataset.label).toBeUndefined();
   });
+
+  test("a table with no header row labels none of its cells", () => {
+    const element = document.createElement("table");
+    element.innerHTML = '<tbody><tr><td data-label="Old">web</td></tr></tbody>';
+    labelCells(element);
+    expect(element.tBodies[0].rows[0].cells[0].dataset.label).toBeUndefined();
+  });
 });

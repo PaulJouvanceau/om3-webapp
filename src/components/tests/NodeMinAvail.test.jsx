@@ -1,6 +1,6 @@
 import {fireEvent, render, renderHook, screen, waitFor, within} from '@testing-library/react';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
-import {MinAvailDialog, useMinAvail} from '../NodeMinAvail';
+import {MinAvailDialog, thresholdPct, useMinAvail} from '../NodeMinAvail';
 import {useActionTracker} from '../../app/action-tracker';
 
 /** What the actions tray holds: label, subject, state, reason. */
@@ -55,6 +55,52 @@ describe('MinAvailDialog', () => {
         expect(tray()).toEqual([['Set node.min_avail_mem = 5%', 'n1', 'refused', 'network down']]);
         expect(within(dialog()).getByRole('button', {name: 'Save'})).toBeEnabled();
         expect(onClose).not.toHaveBeenCalled();
+    });
+    test('the default chosen over a value written: the keyword unset', async () => {
+        patch = async () => new Response(null, {status: 200});
+        render(<MinAvailDialog node="n1" kind="mem" written="10%" freePct={42} totalMiB={4096} onClose={onClose} onSaved={onSaved}/>);
+        fireEvent.click(within(dialog()).getByRole('button', {name: /^default/}));
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Save'}));
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        expect(String(global.fetch.mock.calls[0][0])).toBe('/api/node/name/n1/config?unset=node.min_avail_mem');
+        expect(tray()[0][0]).toMatch(/node\.min_avail_mem/);
+        expect(tray()[0][0]).not.toMatch(/=/);
+    });
+
+    test('none written: the field empty, the default in its place', () => {
+        render(<MinAvailDialog node="n1" kind="mem" totalMiB={4096} onClose={onClose}/>);
+        expect(within(dialog()).getByRole('textbox')).toHaveValue('');
+    });
+
+    test('a value not read as one: Enter saves nothing', () => {
+        open();
+        const field = within(dialog()).getByRole('textbox');
+        fireEvent.change(field, {target: {value: 'lots'}});
+        fireEvent.submit(field.closest('form'));
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('a write refused with no words: its status said', async () => {
+        patch = async () => new Response('', {status: 500});
+        open();
+        fireEvent.click(within(dialog()).getByRole('button', {name: '10%'}));
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Save'}));
+        expect(await within(dialog()).findByText('Not saved: HTTP 500')).toBeInTheDocument();
+    });
+
+    test('cancelled: closed, the field keeping its focus on the way', () => {
+        open();
+        const cancel = within(dialog()).getByRole('button', {name: 'Cancel'});
+        expect(fireEvent.mouseDown(cancel)).toBe(false);
+        fireEvent.click(cancel);
+        expect(onClose).toHaveBeenCalled();
+    });
+});
+
+describe('thresholdPct', () => {
+    test('nothing typed, or none: no percentage', () => {
+        expect(thresholdPct('', 4096, 100)).toBeNull();
+        expect(thresholdPct(undefined, 4096, 100)).toBeNull();
     });
 });
 

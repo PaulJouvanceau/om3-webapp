@@ -58,6 +58,21 @@ describe('the options of an action, in its confirmation', () => {
         expect(within(dialog).queryByRole('textbox', {name: '--subset'})).toBeNull();
     });
 
+    test('a task run: its environment typed one variable a line, in a text area', () => {
+        const {handleConfirm} = manager({
+            pendingAction: {action: 'run', targets: [{node: 'n1'}]},
+            supportedActions: ['run'],
+            instances: true,
+        });
+        const dialog = screen.getByRole('dialog');
+        fireEvent.click(within(dialog).getByText('Options'));
+        const env = within(dialog).getByRole('textbox', {name: '--env'});
+        expect(env.tagName).toBe('TEXTAREA');
+        fireEvent.change(env, {target: {value: 'A=1\nB=2'}});
+        fireEvent.click(within(dialog).getAllByRole('button', {name: /^Confirm/})[0]);
+        expect(handleConfirm).toHaveBeenCalledWith('run', {env: 'A=1\nB=2'});
+    });
+
     test('an action taking none shows none', () => {
         manager({pendingAction: {action: 'freeze'}});
         expect(screen.queryByTestId('action-options')).toBeNull();

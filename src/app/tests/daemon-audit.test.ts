@@ -68,4 +68,24 @@ describe("daemon audit", () => {
       "2026-11-16T12:19:09.841Z DEBUG daemon: imon: prod/svc/web: start auditing\n",
     );
   });
+
+  test("a stream's comments skipped, a field without a value read as empty, CRLF lines too", () => {
+    const parse = eventStreamParser();
+    expect(parse(": keep-alive\r\nevent\r\ndata:x\r\n\r\ndata\n\n")).toEqual([
+      { event: "", data: "x" },
+      { event: "", data: "" },
+    ]);
+  });
+
+  test("a record missing what it should hold: an info now, its message as is; JSON not an object, none", () => {
+    const before = Date.now();
+    const bare = auditRecordOf("{}", "n1", 1);
+    expect(bare).toMatchObject({ id: 1, level: "info", message: "" });
+    expect(bare?.time.getTime()).toBeGreaterThanOrEqual(before);
+    const other = auditRecordOf('{"message":"n2: up","time":"not a date","level":3}', "n1", 2);
+    expect(other).toMatchObject({ level: "info", message: "n2: up" });
+    expect(Number.isNaN(other?.time.getTime())).toBe(false);
+    expect(auditRecordOf("null", "n1", 0)).toBeNull();
+    expect(auditRecordOf("42", "n1", 0)).toBeNull();
+  });
 });

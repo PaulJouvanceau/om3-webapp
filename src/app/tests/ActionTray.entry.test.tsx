@@ -78,3 +78,29 @@ describe("the tray", () => {
     expect(screen.getByRole("button", { name: /^Actions/ })).toHaveAttribute("aria-expanded", "false");
   });
 });
+
+describe("what an action of the tray says of its end", () => {
+  test("its end no longer known to the daemon, or never taken on by the monitor: said so", () => {
+    openTray([
+      { ...ended, state: "failed", error: "gone" },
+      { ...ended, id: "a2", subject: "prod/svc/db", state: "failed", error: "queued" },
+    ]);
+    expect(screen.getByText(/the daemon no longer knows how it ended/)).toBeInTheDocument();
+    expect(screen.getByText(/its monitor on dev5n1 never took it on/)).toBeInTheDocument();
+  });
+
+  test("a step still running: the time it has taken so far", () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-01T10:00:05Z"), shouldAdvanceTime: true });
+    try {
+      openTray([{
+        ...ended,
+        state: "running",
+        endedAt: undefined,
+        steps: [{ execId: "e1", node: "dev5n1", title: "fs#1 mount", state: "running", startedAt: "2026-12-01T10:00:00Z" }],
+      }]);
+      expect(screen.getByText("fs#1 mount").parentElement).toHaveTextContent(/5\.\d s$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -142,6 +142,12 @@ describe("apiFetch", () => {
         });
     });
 
+    test("a network failure telling nothing: a network error said", async () => {
+        fetch.mockRejectedValueOnce(new Error(""));
+
+        await expect(readStatus(token)).rejects.toMatchObject({name: 'ApiError', message: "Network error", body: null});
+    });
+
     test("works without token when token is not provided", async () => {
         const mockData = {status: "ok"};
 
@@ -497,6 +503,11 @@ describe("getResponseErrorMessage", () => {
         };
         const result = await getResponseErrorMessage(response);
         expect(result).toBe("bar | qux");
+    });
+
+    test("a field not a text among them said as JSON", async () => {
+        const response = {text: async () => JSON.stringify({code: 42, reason: "busy"})};
+        expect(await getResponseErrorMessage(response)).toBe("42 | busy");
     });
 
     test("the detail of a problem of the daemon, before its title", async () => {

@@ -288,4 +288,80 @@ describe('DaemonAudit', () => {
             Object.assign(URL, saved);
         }
     });
+
+    test('each level in its tint: errors down, warnings warn, debug and trace muted, the others plain', async () => {
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        await waitFor(() => expect(streams).toHaveLength(1));
+        await act(async () => {
+            streams[0].push(['error', 'fatal', 'panic', 'warn', 'debug', 'trace', 'info']
+                .map((level, i) => record(i, level, `daemon: ${level} said`)).join(''));
+        });
+        await waitFor(() => expect(lines()).toHaveLength(7));
+        const tint = (level) => screen.getByText(level.toUpperCase()).className;
+        expect(['error', 'fatal', 'panic'].map(tint)).toEqual(['text-state-down', 'text-state-down', 'text-state-down']);
+        expect(tint('warn')).toBe('text-state-warn');
+        expect([tint('debug'), tint('trace')]).toEqual(['text-ink-muted', 'text-ink-muted']);
+        expect(tint('info')).toBe('text-ink');
+    });
+
+    test('the suggestions reached by the arrows, from the last going up, round at the ends; by the pointer too, the field keeping its focus', () => {
+        render(<DaemonAudit node="n1"/>);
+        const field = subsystemsField();
+        fireEvent.focus(field);
+        fireEvent.change(field, {target: {value: 'imon:'}});
+        const suggested = () => within(screen.getByRole('listbox', {name: 'Subsystems'})).getAllByRole('option');
+        const selected = () => suggested().findIndex((o) => o.getAttribute('aria-selected') === 'true');
+        const count = suggested().length;
+        fireEvent.keyDown(field, {key: 'ArrowUp'});
+        expect(selected()).toBe(count - 1);
+        fireEvent.keyDown(field, {key: 'ArrowDown'});
+        expect(selected()).toBe(0);
+        fireEvent.keyDown(field, {key: 'ArrowUp'});
+        expect(selected()).toBe(count - 1);
+        const second = suggested()[1];
+        fireEvent.mouseEnter(second);
+        expect(selected()).toBe(1);
+        expect(fireEvent.mouseDown(second)).toBe(false);
+    });
+
+    test.each([
+        ['answered', () => ({ok: true, status: 200, body: feed().body})],
+        ['refused as aborted', () => Promise.reject(Object.assign(new Error('aborted'), {name: 'AbortError'}))],
+        ['failing', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('stopped before the daemon answered, the answer then %s: stopped it stays, nothing said', async (_, late) => {
+        let settle;
+        answer = () => new Promise((resolve) => {
+            settle = () => resolve(late());
+        });
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        await waitFor(() => expect(settle).toBeDefined());
+        fireEvent.click(screen.getByRole('button', {name: 'Stop'}));
+        await act(async () => settle());
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Start'})).toBeInTheDocument();
+    });
+
+    test('no longer followed: the records coming counted on the button back to the end; searched to none, said so; cleared', async () => {
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        await waitFor(() => expect(streams).toHaveLength(1));
+        await act(async () => streams[0].push(record(0, 'info', 'daemon audit: audit started')));
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+        expect(screen.getByRole('button', {name: 'Follow'})).toHaveAttribute('aria-pressed', 'false');
+        await act(async () => streams[0].push(record(1, 'debug', 'daemon: scheduler: next run') + record(2, 'debug', 'daemon: scheduler: run')));
+        fireEvent.click(await screen.findByRole('button', {name: '2 new lines'}));
+        expect(screen.getByRole('button', {name: 'Following'})).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Follow'}));
+        expect(screen.getByRole('button', {name: 'Following'})).toBeInTheDocument();
+        fireEvent.change(screen.getByPlaceholderText('Search the records'), {target: {value: 'nothing like it'}});
+        expect(screen.getByText('No logs match current filters')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Clear logs'}));
+        expect(screen.queryByText('No logs match current filters')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Clear logs'})).toBeDisabled();
+    });
 });

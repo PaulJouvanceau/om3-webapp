@@ -123,6 +123,11 @@ describe('the export of a conversation of the assistant', () => {
         fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {target: {value: 'And per version?'}});
         fireEvent.click(screen.getByRole('button', {name: 'Send'}));
         await waitFor(() => expect(exportButton()).toBeDisabled());
+        // Pressed while it runs: no history read for an export.
+        const reads = mocks.client.getMessages.mock.calls.length;
+        fireEvent.pointerDown(exportButton());
+        fireEvent.keyDown(exportButton(), {key: 'Enter'});
+        expect(mocks.client.getMessages).toHaveBeenCalledTimes(reads);
         finish();
         await waitFor(() => expect(exportButton()).toBeEnabled());
     });
@@ -321,6 +326,39 @@ describe('the export of a conversation of the assistant', () => {
         // Pressed again, the transcript as it was: nothing read again.
         fireEvent.pointerDown(exportButton());
         expect(mocks.client.getMessages).toHaveBeenCalledTimes(3);
+    });
+
+    test('the history read as the menu opened, the transcript changed meanwhile: that read dropped for one of the transcript now', async () => {
+        await resume();
+        let release;
+        mocks.client.getMessages.mockImplementationOnce(() => new Promise((resolve) => {
+            release = () => resolve(PAGES['1:1']);
+        }));
+        fireEvent.pointerDown(exportButton());
+        await waitFor(() => expect(release).toBeDefined());
+        const first = mocks.client.getMessages.mock.calls.at(-1)[1].signal;
+        mocks.client.run.mockImplementation(async (_id, _input, {onEvent}) => {
+            onEvent({type: 'TEXT_MESSAGE_START', messageId: 'turn-3:2'});
+            onEvent({type: 'TEXT_MESSAGE_CONTENT', messageId: 'turn-3:2', delta: 'Mostly 9.'});
+            return {type: 'RUN_FINISHED', outcome: 'success', turnId: 'turn-3', tokens: null};
+        });
+        fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {target: {value: 'And per version?'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Send'}));
+        await screen.findByText('Mostly 9.');
+        await waitFor(() => expect(exportButton()).toBeEnabled());
+        fireEvent.pointerDown(exportButton());
+        expect(first.aborted).toBe(true);
+        // The read dropped answers after all: nothing of it kept.
+        await act(async () => release());
+        await exportAs('md');
+        await waitFor(() => expect(saved).toHaveLength(1));
+        const text = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.readAsText(saved[0].blob);
+        });
+        expect(text).toContain('There are 484 nodes.');
+        expect(text).toContain('Linux mostly.');
     });
 
     test('opened by the keyboard, the print made ready as by a press; another key reads nothing', async () => {

@@ -291,6 +291,59 @@ describe('App Component', () => {
         raf.mockRestore();
     });
 
+    test('the former namespaces tab, nothing else asked: the Namespaces view, no query', async () => {
+        setupBasicAuth();
+        renderApp(['/objects?list=namespaces']);
+        expect(await screen.findByTestId('namespaces')).toHaveTextContent(/^$/);
+    });
+
+    describe('n, where the menu has no entry of the view or no menu is', () => {
+        let raf;
+        beforeEach(() => {
+            raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+                cb(0);
+                return 0;
+            });
+        });
+        afterEach(() => {
+            raf.mockRestore();
+        });
+
+        test('a view the menu lists not: the focus on its first entry', async () => {
+            setupBasicAuth();
+            renderApp(['/whoami']);
+            await screen.findByTestId('whoami');
+            fireEvent.keyDown(document.body, {key: 'n'});
+            const menu = document.getElementById('app-sidebar');
+            expect(menu.querySelector('a, button')).toHaveFocus();
+        });
+
+        test('the sign-in, no menu: the focus left where it is', async () => {
+            renderApp(['/auth-choice']);
+            await screen.findByTestId('auth-choice');
+            fireEvent.keyDown(document.body, {key: 'n'});
+            expect(document.body).toHaveFocus();
+        });
+
+        test('short of room, the menu unfolded by n folds again once an entry is chosen', async () => {
+            const matchMedia = window.matchMedia;
+            window.matchMedia = (query) => ({matches: query === '(max-width:1199.95px)', addEventListener() {}, removeEventListener() {}});
+            try {
+                setupBasicAuth();
+                renderApp(['/cluster']);
+                await screen.findByTestId('cluster');
+                const menu = document.getElementById('app-sidebar');
+                expect(menu).toHaveAttribute('inert');
+                fireEvent.keyDown(document.body, {key: 'n'});
+                expect(menu).not.toHaveAttribute('inert');
+                fireEvent.click(within(menu).getByRole('link', {name: 'Nodes'}));
+                await waitFor(() => expect(menu).toHaveAttribute('inert'));
+            } finally {
+                window.matchMedia = matchMedia;
+            }
+        });
+    });
+
     test('the record panel and the key bringing it back stand over the views, not over the sign-in', async () => {
         setupBasicAuth();
         const {unmount} = renderApp(['/objects']);
@@ -1318,6 +1371,29 @@ describe('App Component', () => {
             await waitFor(() => expect(logger.warn).toHaveBeenCalledWith(
                 expect.stringContaining('Silent renew not answered (request refused)'), expect.any(Error)));
             expect(mockNavigate).not.toHaveBeenCalledWith('/auth-choice', expect.anything());
+        });
+
+        test('an OpenID session whose manager is still being built: kept, its startup renewing it', async () => {
+            __setMockIsInitialized(false);
+            setupOidcAuth(makeTokenWithExp(3600));
+            const oidcCtxModule = await import('../../context/OidcAuthContext.tsx');
+            const useOidc = vi.spyOn(oidcCtxModule, 'useOidc').mockReturnValue({
+                userManager: null,
+                recreateUserManager: mockRecreateUserManager,
+                isInitialized: false,
+            });
+            try {
+                renderApp(['/objects']);
+                await screen.findByTestId('objects');
+                mockNavigate.mockClear();
+                await refused();
+                expect(mockUserManager.signinSilent).not.toHaveBeenCalled();
+                expect(mockAuthDispatch).not.toHaveBeenCalledWith({type: 'Logout'});
+                expect(mockNavigate).not.toHaveBeenCalledWith('/auth-choice', expect.anything());
+            } finally {
+                useOidc.mockRestore();
+                __setMockIsInitialized(true);
+            }
         });
 
         test('an OpenID session whose renewal the provider refuses is ended', async () => {

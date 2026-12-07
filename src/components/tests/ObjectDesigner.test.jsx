@@ -181,6 +181,51 @@ describe('ObjectDesigner', () => {
             expect(pool).toHaveValue('p2');
         });
 
+        test('the pointer over a pick makes it the active one; the field left, the picks closed', async () => {
+            render(<Designer initial={VOLUME} isRoot/>);
+            pick('volume#1');
+            const pool = await screen.findByRole('combobox', {name: 'Value of pool'});
+            const list = () => screen.queryByRole('listbox', {name: 'The values of pool'});
+            await waitFor(() => {
+                fireEvent.click(pool);
+                expect(list()).not.toBeNull();
+            });
+            const second = within(list()).getAllByRole('option')[1];
+            fireEvent.mouseEnter(second);
+            expect(second).toHaveAttribute('aria-selected', 'true');
+            fireEvent.blur(pool);
+            expect(list()).toBeNull();
+        });
+
+        test('a pool of no free space said 0 B free; not root, a pool its namespace claims but cannot read, offered bare', async () => {
+            answers['/api/pool'] = json({items: [{name: 'p1', type: 'directory', size: 100, free: 0}]});
+            const {unmount} = render(<Designer initial={VOLUME} isRoot/>);
+            pick('volume#1');
+            const pool = await screen.findByRole('combobox', {name: 'Value of pool'});
+            await waitFor(() => {
+                fireEvent.click(pool);
+                expect(screen.getByRole('option')).toHaveTextContent('p1directory0 B free');
+            });
+            unmount();
+            clearDesignerCache();
+            answers['/api/object/path/ns1/nscfg/namespace/config/file'] = new Response('[claim#1]\ntype = pool\nname = p9\n', {status: 200});
+            render(<Designer initial={VOLUME}/>);
+            pick('volume#1');
+            const claimed = await screen.findByRole('combobox', {name: 'Value of pool'});
+            await waitFor(() => {
+                fireEvent.click(claimed);
+                expect(screen.getByRole('option')).toHaveTextContent(/^p9$/);
+            });
+        });
+
+        test('not root, its namespace of no configuration: no pool offered', async () => {
+            render(<Designer initial={VOLUME}/>);
+            await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/object/path/ns1/nscfg/namespace/config/file', expect.anything()));
+            await act(async () => {});
+            pick('volume#1');
+            expect(screen.getByRole('textbox', {name: 'Value of pool'})).not.toHaveAttribute('aria-expanded');
+        });
+
         test('not root, the claims of its namespace not read: no pool nor network offered, any typed', async () => {
             answers['/api/object/path/ns1/nscfg/namespace/config/file'] = () => Promise.reject(new Error('Failed to fetch'));
             answers['/api/network'] = json({items: [{name: 'default', type: 'bridge', network: '10.22.0.0/16'}]});
@@ -197,6 +242,112 @@ describe('ObjectDesigner', () => {
             fireEvent.change(network, {target: {value: 'mine'}});
             expect(sectionOf('ip#1').entries).toEqual([{key: 'network', value: 'mine'}]);
         });
+    });
+
+    test('a keyword set clicked: what it does, the grant it needs, until clicked again; removed by its cross', async () => {
+        keywords('DEFAULT', {items: [
+            {section: 'DEFAULT', option: 'nodes'},
+            {section: 'DEFAULT', option: 'priority', text: 'The priority.', grantDoc: 'Root alone sets it.'},
+        ]});
+        render(<Designer initial={[{name: 'DEFAULT', entries: [{key: 'priority', value: '10'}]}]}/>);
+        const name = await screen.findByRole('button', {name: 'priority'});
+        await waitFor(() => {
+            fireEvent.click(name);
+            expect(screen.getByText('Root alone sets it.')).toHaveClass('text-state-warn');
+        });
+        expect(screen.getByText('The priority.')).toBeInTheDocument();
+        fireEvent.click(name);
+        expect(screen.queryByText('The priority.')).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: 'Remove priority'}));
+        expect(sectionOf('DEFAULT').entries).toEqual([]);
+    });
+
+    test('a keyword to add: what it does shown on demand, hidden again', async () => {
+        keywords('DEFAULT', {items: [{section: 'DEFAULT', option: 'nodes', text: 'The nodes it runs on.'}]});
+        render(<Designer initial={[{name: 'DEFAULT', entries: []}]}/>);
+        const more = await screen.findByRole('button', {name: 'More'});
+        await waitFor(() => expect(more).toBeEnabled());
+        fireEvent.click(more);
+        const doc = screen.getByRole('button', {name: 'What nodes does'});
+        fireEvent.click(doc);
+        expect(doc).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getAllByText('The nodes it runs on.').length).toBeGreaterThan(0);
+        fireEvent.click(doc);
+        expect(doc).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('a resource to add cancelled: back to the section shown', async () => {
+        render(<Designer initial={[{name: 'DEFAULT', entries: []}]}/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Add a resource'}));
+        fireEvent.click(await screen.findByRole('button', {name: 'Cancel'}));
+        expect(screen.getByRole('list', {name: 'The keywords of DEFAULT'})).toBeInTheDocument();
+    });
+
+    test('the section shown gone from the sections given: the first one shown', async () => {
+        keywords('fs.flag', {items: [{section: 'fs', option: 'mnt'}]});
+        const fs = {name: 'fs#1', group: 'fs', type: 'flag', entries: [{key: 'mnt', value: '/srv'}]};
+        const onChange = vi.fn();
+        const {rerender} = render(<ObjectDesigner kind="svc" namespace="ns1" keywordsUrl={URL} sections={[{name: 'DEFAULT', entries: []}, fs]} onChange={onChange}/>);
+        pick('fs#1');
+        expect(screen.getByRole('list', {name: 'The keywords of fs#1'})).toBeInTheDocument();
+        rerender(<ObjectDesigner kind="svc" namespace="ns1" keywordsUrl={URL} sections={[{name: 'DEFAULT', entries: []}]} onChange={onChange}/>);
+        expect(screen.getByRole('list', {name: 'The keywords of DEFAULT'})).toBeInTheDocument();
+        await act(async () => {});
+    });
+
+    test('the disk of a kvm guest picked among the disks and volumes of the design', async () => {
+        keywords('container.kvm', {items: [{section: 'container', option: 'disk'}]});
+        render(<Designer initial={[
+            {name: 'DEFAULT', entries: []},
+            {name: 'container#1', group: 'container', type: 'kvm', entries: [{key: 'disk', value: ''}]},
+            {name: 'disk#1', group: 'disk', type: 'lv', entries: []},
+            {name: 'volume#1', group: 'volume', type: '', entries: []},
+        ]}/>);
+        pick('container#1');
+        const disk = screen.getByRole('combobox', {name: 'Value of disk'});
+        fireEvent.click(disk);
+        expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['disk#1disk.lv', 'volume#1volume']);
+        await act(async () => {});
+    });
+
+    test('a keyword applying on a condition of its section met by the default of the keyword tested: not said ignored', async () => {
+        keywords('ip.netns', {items: [
+            {section: 'ip', option: 'mode', candidates: ['bridge', 'ovs'], default: 'ovs'},
+            {section: 'ip', option: 'vlan_tag', depends: ['.mode=ovs']},
+        ]});
+        render(<Designer initial={[{name: 'DEFAULT', entries: []}, {name: 'ip#1', group: 'ip', type: 'netns', entries: [{key: 'vlan_tag', value: '10'}]}]} isRoot/>);
+        pick('ip#1');
+        await screen.findByRole('textbox', {name: 'Value of vlan_tag'});
+        await act(async () => {});
+        expect(screen.queryByText(/Ignored: it applies only where/)).toBeNull();
+    });
+
+    test('strategies the daemon tells no keyword, selector nor requirement of (null lists): chosen by a click all the same', async () => {
+        keywords('DEFAULT', {
+            items: [
+                {section: 'DEFAULT', option: 'nodes'},
+                {section: 'DEFAULT', option: 'quiesce_input', group: 'quiesce'},
+            ],
+            groups: [
+                {id: 'quiesce', name: 'Quiesce', order: 50, required: true, text: '', strategies: [
+                    {id: 'none', name: 'Nothing', text: 'Nothing done.', uses: null, excludes: null, requires: null, when: null},
+                    {id: 'command', name: 'Run a command', text: '', uses: ['quiesce_input'], excludes: [], requires: null, when: null},
+                ]},
+                {id: 'other', name: 'Other', order: 60, text: '', strategies: null},
+            ],
+        });
+        render(<Designer initial={[{name: 'DEFAULT', entries: []}]}/>);
+        const bar = await screen.findByRole('group', {name: 'How to set Quiesce'});
+        const nothing = within(bar).getByRole('button', {name: 'Nothing'});
+        expect(nothing).toBeEnabled();
+        fireEvent.click(nothing);
+        expect(within(screen.getByRole('group', {name: 'How to set Quiesce'})).getByRole('button', {name: 'Nothing'})).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('Nothing done.')).toBeInTheDocument();
+        // Clicked again, followed already: nothing changes.
+        const before = JSON.stringify(design());
+        fireEvent.click(within(screen.getByRole('group', {name: 'How to set Quiesce'})).getByRole('button', {name: 'Nothing'}));
+        expect(within(screen.getByRole('group', {name: 'How to set Quiesce'})).getByRole('button', {name: 'Nothing'})).toHaveAttribute('aria-pressed', 'true');
+        expect(JSON.stringify(design())).toBe(before);
     });
 
     describe('the cluster configuration: a section added', () => {
@@ -252,6 +403,17 @@ describe('ObjectDesigner', () => {
             fireEvent.click(screen.getByRole('button', {name: 'Add [hb#2]'}));
             await waitFor(() => expect(sectionOf('hb#2')).toMatchObject({name: 'hb#2', group: 'hb', type: 'unicast'}));
             expect(screen.getByRole('list', {name: 'The keywords of hb#2'})).toBeInTheDocument();
+        });
+
+        test('one of several choosing no driver: by a name alone, its keywords read by its section', async () => {
+            answers[CLUSTER_URL] = json({items: [...CLUSTER.items, {section: 'arbitrator', option: 'uri'}]});
+            answers[`${CLUSTER_URL}?section=arbitrator%23a1`] = json({items: [{section: 'arbitrator', option: 'uri', required: true}]});
+            renderCluster();
+            fireEvent.click(within(await openAdd()).getByRole('button', {name: '[arbitrator#…]'}));
+            expect(screen.queryByRole('textbox', {name: 'Type'})).toBeNull();
+            fireEvent.change(screen.getByRole('textbox', {name: 'Name of the arbitrator'}), {target: {value: 'a1'}});
+            fireEvent.click(screen.getByRole('button', {name: 'Add [arbitrator#a1]'}));
+            await waitFor(() => expect(sectionOf('arbitrator#a1')).toEqual({name: 'arbitrator#a1', group: 'arbitrator', type: '', entries: [{key: 'uri', value: ''}]}));
         });
 
         test('a type of no candidates typed; its keywords not read: said, nothing added', async () => {

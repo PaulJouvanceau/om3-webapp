@@ -11,7 +11,7 @@ import {URL_NETWORK} from '../../config/apiPath.js';
 // {data} or a rejection), an answer fetch would give.
 const {mockGet} = vi.hoisted(() => ({mockGet: vi.fn()}));
 vi.mock('../../services/auth-fetch.js', () => ({
-    authFetch: (url) => mockGet(url).then((res) => ({ok: true, status: 200, json: async () => res.data})),
+    authFetch: (url) => mockGet(url).then((res) => ({ok: res.ok ?? true, status: res.status ?? 200, json: async () => res.data})),
 }));
 
 // The panel of a network, on its own tested elsewhere: here, which network it is given.
@@ -598,5 +598,50 @@ describe('Network Component', () => {
 
         fireEvent.click(screen.getByRole('button', {name: 'Usage'}));
         expect(header('Usage')).toHaveAttribute('aria-sort', 'descending');
+    });
+
+    test('a network of no size sorted by usage as none used', async () => {
+        mockGet.mockResolvedValueOnce({data: {items: [
+            {name: 'half', type: 'bridge', network: '10.0.0.0/24', size: 100, used: 50, free: 50},
+            {name: 'empty', type: 'bridge', network: '10.0.1.0/24', size: 0, used: 0, free: 0},
+            {name: 'some', type: 'bridge', network: '10.0.2.0/24', size: 100, used: 10, free: 90},
+        ]}});
+        render(<Network/>, {wrapper: MemoryRouter});
+        await screen.findByText('half');
+        fireEvent.click(screen.getByRole('button', {name: 'Usage'}));
+        const names = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent);
+        expect(names()).toEqual(['empty', 'some', 'half']);
+    });
+
+    test('the sorted column clicked again and again: descending, then ascending again', async () => {
+        mockGet.mockResolvedValueOnce({data: {items: mockNetworks}});
+        render(<Network/>, {wrapper: MemoryRouter});
+        await screen.findByText('lo');
+        const header = (name) => screen.getByRole('columnheader', {name});
+        fireEvent.click(screen.getByRole('button', {name: 'Name'}));
+        expect(header('Name')).toHaveAttribute('aria-sort', 'descending');
+        fireEvent.click(screen.getByRole('button', {name: 'Name'}));
+        expect(header('Name')).toHaveAttribute('aria-sort', 'ascending');
+    });
+
+    test('the list refused by the daemon: none shown, the error logged', async () => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        mockGet.mockResolvedValueOnce({ok: false, status: 500, data: {}});
+        render(<Network/>, {wrapper: MemoryRouter});
+        await waitFor(() => expect(consoleErrorSpy).toHaveBeenCalledWith('Error retrieving networks', expect.objectContaining({message: 'HTTP 500'})));
+        expect(screen.getByText('No networks available.')).toBeInTheDocument();
+        consoleErrorSpy.mockRestore();
+    });
+
+    test('the wizard of a new network cancelled: closed, nothing read again', async () => {
+        mockGrants.value = {root: null};
+        mockGet.mockResolvedValue({data: {items: mockNetworks}});
+        render(<Network/>, {wrapper: MemoryRouter});
+        await screen.findByText('lo');
+        fireEvent.click(screen.getByRole('button', {name: /add/i}));
+        const calls = mockGet.mock.calls.length;
+        fireEvent.click(within(screen.getByRole('dialog', {name: 'New network'})).getByRole('button', {name: 'cancel'}));
+        expect(screen.queryByRole('dialog', {name: 'New network'})).toBeNull();
+        expect(mockGet).toHaveBeenCalledTimes(calls);
     });
 });

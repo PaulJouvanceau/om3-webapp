@@ -112,4 +112,14 @@ describe("a draft validated as it is edited", () => {
         expect(global.fetch).not.toHaveBeenCalled();
         expect(container.querySelector("[data-draft-validation]")).toBeNull();
     });
+
+    test("its url gone: no error told anymore", async () => {
+        const onErrors = vi.fn();
+        global.fetch = vi.fn(() => answer(200, {kind: "ConfigAlertList", items: [{level: "error", kind: "denied", key: "a"}]}));
+        const {rerender} = render(<DraftValidation url={URL} text="[DEFAULT]\n" onErrors={onErrors}/>);
+        await rest();
+        expect(onErrors).toHaveBeenLastCalledWith(1);
+        rerender(<DraftValidation url="" text="[DEFAULT]\n" onErrors={onErrors}/>);
+        expect(onErrors).toHaveBeenLastCalledWith(0);
+    });
 });

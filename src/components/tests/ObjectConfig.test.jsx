@@ -6,10 +6,11 @@ import useEventStore from '../../hooks/useEventStore.js';
 
 // The configuration itself is tested on its own: here, what it is given.
 vi.mock('../ConfigSection', () => ({
-    default: ({decodedObjectName, configNode, inline, configRefreshTrigger, openSnackbar}) => (
+    default: ({decodedObjectName, configNode, inline, configRefreshTrigger, openSnackbar, setConfigDialogOpen}) => (
         <div data-testid="config" data-inline={String(inline)}>
             {`${decodedObjectName} from ${configNode}, read ${configRefreshTrigger}`}
             <button onClick={() => openSnackbar('Configuration updated')}>save</button>
+            <button onClick={() => setConfigDialogOpen(false)}>close the dialog</button>
         </div>
     ),
 }));
@@ -39,5 +40,23 @@ describe('ObjectConfig', () => {
         render(<ObjectConfig path="ns1/svc/web"/>);
         fireEvent.click(screen.getByRole('button', {name: 'save'}));
         expect(screen.getByText('Configuration updated')).toBeInTheDocument();
+    });
+
+    test('the strip closed by its button', async () => {
+        render(<ObjectConfig path="ns1/svc/web"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'save'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        expect(screen.queryByText('Configuration updated')).toBeNull();
+    });
+
+    test('in place, it has no dialog to close: asked, it stays', () => {
+        render(<ObjectConfig path="ns1/svc/web"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'close the dialog'}));
+        expect(screen.getByTestId('config')).toBeInTheDocument();
+    });
+
+    test('an object of no instance yet: read from no node', () => {
+        render(<ObjectConfig path="ns1/svc/new"/>);
+        expect(screen.getByTestId('config')).toHaveTextContent('ns1/svc/new from null');
     });
 });

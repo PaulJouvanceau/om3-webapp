@@ -441,3 +441,91 @@ describe('Namespaces', () => {
         expect(mockRelease).toHaveBeenCalled();
     });
 });
+
+describe('Namespaces, edges', () => {
+    /** The answers of the API changed for one test, put back after it. */
+    const withApi = async (changes, run) => {
+        const saved = {...API};
+        Object.assign(API, changes);
+        try {
+            await run();
+        } finally {
+            for (const key of Object.keys(changes)) delete API[key];
+            Object.assign(API, saved);
+        }
+    };
+
+    test('a namespace holding only its configuration: a dash for its objects', async () => {
+        useEventStore.setState({objectStatus: {...structuredClone(OBJECTS), 'empty/': {avail: 'n/a'}}});
+        renderNamespaces();
+        expect(cell('empty', 'Objects')).toHaveTextContent(/^–$/);
+        await loaded();
+    });
+
+    test('a volume held in a pool claimed by nothing: what it holds, no bar of a claim', async () => {
+        await withApi({'/api/pool/volume': {items: [...API['/api/pool/volume'].items, {path: 'dev/vol/v', pool: 'default', size: 0}]}}, async () => {
+            useEventStore.setState({objectStatus: {...structuredClone(OBJECTS), 'dev/vol/v': {avail: 'up'}}});
+            renderNamespaces();
+            await loaded();
+            expect(cell('dev', 'Pools')).toHaveTextContent(/^0 B$/);
+            expect(within(cell('dev', 'Pools')).queryByRole('img')).toBeNull();
+        });
+    });
+
+    test('a share under a hundredth: said "<1%", never 0%', async () => {
+        await withApi({
+            '/api/pool': {items: [...API['/api/pool'].items, {name: 'big', size: 1000 * GiB}]},
+            '/api/pool/volume': {items: [...API['/api/pool/volume'].items, {path: 'prod/vol/tiny', pool: 'big', size: GiB}]},
+        }, async () => {
+            useEventStore.setState({objectStatus: {...structuredClone(OBJECTS), 'prod/vol/tiny': {avail: 'up'}}});
+            renderNamespaces();
+            await waitFor(() => expect(within(cell('prod', 'Pools')).getByRole('img')).toHaveAccessibleName(/big: 1 GiB of 1,000 GiB, no claim \(<1%\)/));
+        });
+    });
+
+    test('compact, a namespace claiming nothing: its figures without a bar; its row opens its panel', async () => {
+        vi.mocked(useFitLevel).mockReturnValue(1);
+        try {
+            await withApi({'/api/pool/volume': {items: [...API['/api/pool/volume'].items, {path: 'dev/vol/v', pool: 'default', size: GiB}]}}, async () => {
+                useEventStore.setState({objectStatus: {...structuredClone(OBJECTS), 'dev/vol/v': {avail: 'up'}}});
+                renderNamespaces();
+                await waitFor(() => expect(cell('dev', 'Claims')).toHaveTextContent(/Pools\s*1 GiB in 1 pool/));
+                expect(within(cell('dev', 'Claims')).queryByRole('img')).toBeNull();
+                fireEvent.click(cell('dev', 'Name'));
+                expect(screen.getByRole('dialog', {name: 'dev'})).toBeInTheDocument();
+            });
+        } finally {
+            vi.mocked(useFitLevel).mockReturnValue(0);
+        }
+    });
+
+    test('sorted by the pools, the networks or the memory: the largest first; by the cpu, none measured, by name', async () => {
+        renderNamespaces();
+        await loaded();
+        await waitFor(() => expect(cell('prod', 'Memory')).toHaveTextContent(/^1 GiB/));
+        fireEvent.click(screen.getByRole('button', {name: 'Pools'}));
+        expect(names()).toEqual(['prod', 'dev', 'root']);
+        fireEvent.click(screen.getByRole('button', {name: 'Networks'}));
+        expect(names()).toEqual(['prod', 'dev', 'root']);
+        fireEvent.click(screen.getByRole('button', {name: 'Memory'}));
+        expect(names()).toEqual(['prod', 'dev', 'root']);
+        fireEvent.click(screen.getByRole('button', {name: 'CPU'}));
+        expect(screen.getByRole('columnheader', {name: /^CPU/})).toHaveAttribute('aria-sort', 'descending');
+        expect(names()).toEqual(['dev', 'prod', 'root']);
+    });
+
+    test('the pools not read: why said under the table', async () => {
+        const daemon = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url) => (url === '/api/pool' ? new Response('{}', {status: 503}) : daemon(url)));
+        renderNamespaces();
+        expect(await screen.findByText('Pool and network usage could not be read: /api/pool: HTTP 503')).toBeInTheDocument();
+    });
+
+    test('no session token: no event stream claimed', async () => {
+        localStorage.clear();
+        renderNamespaces();
+        expect(mockRetain).not.toHaveBeenCalled();
+        await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/pool', expect.anything()));
+    });
+});
+

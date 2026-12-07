@@ -114,4 +114,50 @@ describe('ClusterUsage', () => {
         expect(lines()[0]).toEqual(['opensvc.slice', '1 cpu', '4 GiB']);
         expect(screen.getByText('Not read: n2')).toBeInTheDocument();
     });
+
+    test('the whole hosts told: the host at the top, its slices beside opensvc, the rest of it last; opensvc folded and unfolded', () => {
+        readings.current = {
+            ...TOLD,
+            hosts: {n1: {cpu: 2, memory: 8 * GIB}, n2: {cpu: 3, memory: 8 * GIB}},
+            slices: {n1: {'system.slice': {cpu: 0.5, memory: GIB}}, n2: {'system.slice': {cpu: 0.5, memory: GIB}}},
+        };
+        view();
+        expect(lines().map((l) => l[0])).toEqual([
+            '/the host',
+            'opensvc.slice',
+            'devopensvc-ns.dev.slice',
+            'dev/svc/a',
+            'web',
+            'opensvc-server.service and the rest',
+            'system.slice',
+            'the rest of the host: its own processes, the kernel',
+        ]);
+        expect(lines()[0].slice(1)).toEqual(['5 cpu', '16 GiB']);
+        const fold = screen.getByRole('button', {name: 'Fold or unfold opensvc.slice'});
+        fireEvent.click(fold);
+        expect(fold).toHaveAttribute('aria-expanded', 'false');
+        expect(lines().map((l) => l[0])).not.toContain('web');
+        fireEvent.click(fold);
+        expect(fold).toHaveAttribute('aria-expanded', 'true');
+        expect(lines().map((l) => l[0])).toContain('web');
+    });
+
+    test('no io a second: said 0 B/s', () => {
+        readings.current = {
+            ...TOLD,
+            totals: {n1: {cpu: 1, memory: 4 * GIB, read: 0, write: 0}, n2: {cpu: 2, memory: 4 * GIB, read: 0, write: 0}},
+        };
+        view();
+        expect(lines()[0].slice(3)).toEqual(['0 B/s', '0 B/s']);
+    });
+
+    test('no node read yet: said being read; none read at all: said so', () => {
+        readings.current = {usage: {}, totals: {}, namespaces: {}, errors: {}};
+        const {unmount} = view();
+        expect(screen.getByText('Reading…')).toBeInTheDocument();
+        unmount();
+        readings.current = {usage: {}, totals: {}, namespaces: {}, errors: {n1: 'HTTP 500', n2: 'HTTP 500'}};
+        view();
+        expect(screen.getByText('The usage of the nodes could not be read.')).toBeInTheDocument();
+    });
 });

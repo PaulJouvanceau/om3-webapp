@@ -58,4 +58,30 @@ describe('what the assistant can do', () => {
         rerender(<AiToolsDialog open={false} client={client} onClose={vi.fn()}/>);
         expect(signal.aborted).toBe(true);
     });
+
+    test('says when the tools could not be read for another reason', async () => {
+        const client = {listTools: vi.fn().mockRejectedValue(new Error('network down'))};
+        render(<AiToolsDialog open client={client} onClose={vi.fn()}/>);
+        expect(await screen.findByText('The tools could not be read.')).toBeInTheDocument();
+    });
+
+    test('a read stopped for another client says nothing of it: the tools of the new one listed', async () => {
+        const stopped = {listTools: vi.fn(({signal}) => new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), {name: 'AbortError'})));
+        }))};
+        const next = {listTools: vi.fn().mockResolvedValue([tools[1]])};
+        const {rerender} = render(<AiToolsDialog open client={stopped} onClose={vi.fn()}/>);
+        rerender(<AiToolsDialog open client={next} onClose={vi.fn()}/>);
+        expect(await screen.findByText('1 tool')).toBeInTheDocument();
+        expect(screen.queryByText('The tools could not be read.')).toBeNull();
+    });
+
+    test('a tool of no summary: its whole description when unfolded', async () => {
+        const client = {listTools: vi.fn().mockResolvedValue([
+            {name: 'ping', title: 'Ping', description: 'Ping a node.', readOnly: true, needsConfirmation: false},
+        ])};
+        render(<AiToolsDialog open client={client} onClose={vi.fn()}/>);
+        const ping = (await screen.findByText('ping')).closest('details');
+        expect(within(ping).getByText('Ping a node.')).toBeInTheDocument();
+    });
 });

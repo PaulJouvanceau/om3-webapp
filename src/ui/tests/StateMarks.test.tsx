@@ -40,6 +40,11 @@ describe("RpoBreachedMark", () => {
     const mark = screen.getByRole("img", { name: "Instance on node n1 is lagging" });
     expect(mark).toHaveClass("text-state-warn");
   });
+
+  test("without a label, is named after the breach itself", () => {
+    render(<RpoBreachedMark />);
+    expect(screen.getByRole("img", { name: "RPO breached" })).toBeInTheDocument();
+  });
 });
 
 describe("NotProvisionedMark", () => {

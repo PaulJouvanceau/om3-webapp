@@ -171,6 +171,25 @@ describe("useConfigValidations", () => {
         await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
         expect(theirs.result.current.size).toBe(0);
     });
+    test("a token of no issuer: its user another than the same name signed by a node", async () => {
+        const fetch = vi.spyOn(global, "fetch").mockImplementation(answers);
+        localStorage.setItem("authToken", `x.${btoa(JSON.stringify({sub: "root"})).replace(/=+$/, "")}.y`);
+        const first = renderHook(() => useConfigValidations(names, {instances, configs}));
+        await waitFor(() => expect(first.result.current).toEqual(expected));
+        first.unmount();
+        localStorage.setItem("authToken", tokenOf("root"));
+        const signed = renderHook(() => useConfigValidations(names, {instances, configs}));
+        expect(signed.result.current.size).toBe(0);
+        await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+    });
+
+    test("an object configured on a node it has no instance on yet: validated there", async () => {
+        const fetch = vi.spyOn(global, "fetch").mockImplementation(async () => alerts());
+        const {result} = renderHook(() => useConfigValidations(["ns/svc/c"], {instances: {}, configs: {"ns/svc/c": {n3: {csum: "x"}}}}));
+        await waitFor(() => expect(result.current.get("ns/svc/c")).toBe("valid"));
+        expect(fetch.mock.calls[0][0]).toBe("/api/node/name/n3/instance/path/ns/svc/c/config/validate");
+    });
+
     test("the storage of the tab unreadable: taken for none kept, validated again", async () => {
         sessionStorage.setItem("om3-webapp.configValidations", "{not json");
         const fetch = vi.spyOn(global, "fetch").mockImplementation(answers);

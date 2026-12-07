@@ -41,6 +41,19 @@ describe("clusterFacts", () => {
     expect(clusterFacts({}).collector.state).toBe("none");
   });
 
+  test("a node telling no collector left out of it; versions run by as many nodes in the order of their names", () => {
+    const facts = clusterFacts({
+      cluster: {
+        node: {
+          n1: node("v3.1.0", { daemon: { collector: { state: "speaker", url: "http://c:1" } } }),
+          n2: node("v3.0.9"),
+        },
+      },
+    });
+    expect(facts.collector).toEqual({ state: "feeding", url: "http://c:1", speaker: "n1", warnings: [] });
+    expect(facts.versions).toEqual([{ version: "v3.0.9", nodes: ["n2"] }, { version: "v3.1.0", nodes: ["n1"] }]);
+  });
+
   test("the agents by version, the most run first; the leader; the latest daemon start; the boots", () => {
     const facts = clusterFacts(STATUS);
     expect(facts.versions).toEqual([{ version: "v3.0.1", nodes: ["n1", "n2"] }, { version: "v3.0.0", nodes: ["n3"] }]);

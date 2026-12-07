@@ -1787,3 +1787,122 @@ describe('EventLog', () => {
         });
     });
 });
+
+describe('EventLog as a feed, what the events and the store leave out', () => {
+    const at = (seconds) => new Date(Date.UTC(2026, 9, 17, 10, 0, seconds)).toISOString();
+    const lines = () => [...screen.getByRole('region', {name: 'Event list'}).querySelectorAll('.event-line')];
+    /** The store giving `store`, read whole or through a selector. */
+    const serve = (store) => useEventLogStore.mockImplementation((selector) => (typeof selector === 'function' ? selector(store) : store));
+
+    afterEach(() => {
+        useEventLogStore.mockReset();
+        useEventLogStore.mockImplementation(() => mockStore());
+    });
+
+    test('the events of a node: its own, by their node or its label; of another node or of no data, not', async () => {
+        serve(mockStore({eventLogs: [
+            makeLog({id: '5', eventType: 'CONNECTION_OPENED', timestamp: at(5), data: {}}),
+            makeLog({id: '4', eventType: 'NodeMonitorUpdated', timestamp: at(4), data: null}),
+            makeLog({id: '3', eventType: 'NodeStatusUpdated', timestamp: at(3), data: {node: 'n2'}}),
+            makeLog({id: '2', eventType: 'InstanceStatusUpdated', timestamp: at(2), data: {labels: {node: 'n1', path: 'ns1/svc/a'}}}),
+            makeLog({id: '1', eventType: 'NodeStatusUpdated', timestamp: at(1), data: {node: 'n1'}}),
+        ]}));
+        render(<EventLog eventTypes={['NodeStatusUpdated', 'InstanceStatusUpdated', 'NodeMonitorUpdated', 'CONNECTION_OPENED']} nodeName="n1" label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(2));
+        expect(lines().map((line) => line.querySelector('[data-tone]').textContent)).toEqual(['NodeStatusUpdated', 'InstanceStatusUpdated']);
+        // The node of an event by its label, on its column; its object, by its label too.
+        const second = lines()[1];
+        expect(second.querySelector('[data-node]')).toHaveTextContent('n1');
+        expect(second.querySelector('[data-meta]')).toHaveTextContent('ns1/svc/a');
+    });
+
+    test('an event of no id still a line of its own, opened on its own', async () => {
+        serve(mockStore({eventLogs: [
+            {eventType: 'ObjectStatusUpdated', timestamp: at(2), data: {data: {path: 'ns1/svc/b'}}},
+            {eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {data: {labels: {path: 'ns1/svc/a'}}}},
+        ]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(2));
+        expect(lines().map((line) => line.querySelector('[data-meta]').textContent)).toEqual(['ns1/svc/a', 'ns1/svc/b']);
+        fireEvent.click(within(lines()[0]).getByRole('button'));
+        expect(within(lines()[0]).getByRole('button')).toHaveAttribute('aria-expanded', 'true');
+        expect(within(lines()[1]).getByRole('button')).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('a search finds an event by the node of its labels', async () => {
+        serve(mockStore({eventLogs: [
+            makeLog({id: '1', eventType: 'InstanceStatusUpdated', timestamp: at(1), data: {labels: {node: 'alpha'}}}),
+            makeLog({id: '2', eventType: 'InstanceStatusUpdated', timestamp: at(2), data: {labels: {node: 'beta'}}}),
+        ]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(2));
+        fireEvent.change(screen.getByPlaceholderText('Search events…'), {target: {value: 'BETA'}});
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        expect(lines()[0].querySelector('[data-node]')).toHaveTextContent('beta');
+    });
+
+    test('no event yet: said so; an event of no data, a line with no object', async () => {
+        serve(mockStore({eventLogs: []}));
+        const {unmount} = render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        expect(await screen.findByText('No events logged')).toBeInTheDocument();
+        unmount();
+        serve(mockStore({eventLogs: [makeLog({id: '1', eventType: 'ObjectStatusUpdated', timestamp: at(1), data: null})]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        expect(lines()[0].querySelector('[data-meta]')?.textContent ?? '').toBe('');
+    });
+
+    test('in the drawer, events of no id: each a row of its own, opened on its own', async () => {
+        serve(mockStore({eventLogs: [
+            {eventType: 'ObjectStatusUpdated', timestamp: at(2), data: {path: 'ns1/svc/b'}},
+            {eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a'}},
+        ]}));
+        render(<EventLogger eventTypes={['ObjectStatusUpdated']} title="Event logger"/>);
+        await openDrawerAndWait();
+        const rows = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-expanded') && b.textContent.includes('ObjectStatusUpdated'));
+        await waitFor(() => expect(rows()).toHaveLength(2));
+        fireEvent.click(rows()[0]);
+        expect(rows().map((b) => b.getAttribute('aria-expanded'))).toEqual(['true', 'false']);
+    });
+
+    test('none matching the search: said so', async () => {
+        serve(mockStore({eventLogs: [makeLog({id: '1', eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a'}})]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        fireEvent.change(screen.getByPlaceholderText('Search events…'), {target: {value: 'nothing like it'}});
+        expect(await screen.findByText('No events match current filters')).toBeInTheDocument();
+    });
+
+    test('its actions: following left and taken again, the stream paused, the subscriptions opened', async () => {
+        const setPaused = vi.fn();
+        serve(mockStore({setPaused, eventLogs: [makeLog({id: '1', eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a'}})]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+        expect(screen.getByRole('button', {name: 'Follow'})).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(screen.getByRole('button', {name: 'Follow'}));
+        await waitFor(() => expect(screen.getByRole('button', {name: 'Following'})).toHaveAttribute('aria-pressed', 'true'));
+        fireEvent.click(screen.getByRole('button', {name: 'Pause'}));
+        expect(setPaused).toHaveBeenCalledWith(true);
+        fireEvent.click(screen.getByRole('button', {name: 'Manage subscriptions'}));
+        await waitFor(() => expect(screen.getByRole('dialog', {name: 'Event subscriptions', hidden: true})).not.toHaveAttribute('inert'));
+    });
+
+    test('downloaded, following nothing in particular: a file named after the events', async () => {
+        serve(mockStore({eventLogs: [makeLog({id: '1', eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a'}})]}));
+        const createObjectURL = vi.fn(() => 'blob:events');
+        const revokeObjectURL = vi.fn();
+        vi.stubGlobal('URL', Object.assign(URL, {createObjectURL, revokeObjectURL}));
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+        try {
+            render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+            await waitFor(() => expect(lines()).toHaveLength(1));
+            fireEvent.click(screen.getByRole('button', {name: 'Download the events shown'}));
+            expect(click).toHaveBeenCalledTimes(1);
+            expect(click.mock.instances[0].download).toMatch(/^events-events-\d{4}-\d{2}-\d{2}T[\d-]+\.ndjson$/);
+        } finally {
+            click.mockRestore();
+            vi.unstubAllGlobals();
+        }
+    });
+});

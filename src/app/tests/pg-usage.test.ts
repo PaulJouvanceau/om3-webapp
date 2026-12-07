@@ -62,6 +62,40 @@ opensvc_pg_cgroup_exists{namespace="",path="gone.slice",scope="slice"} 0
   });
 });
 
+describe("readPgScopes, lines short of a label or of a known figure", () => {
+  test("a group, a slice or a namespace slice unnamed left out; figures not known skipped; a namespace slice not there left out", () => {
+    const reading = readPgScopes(`opensvc_pg_cgroup_memory_current_bytes{namespace="dev",path="dev/svc/a",scope="subset"} 1
+opensvc_pg_cgroup_memory_current_bytes{namespace="dev",path="dev/svc/a",scope="resource"} 2
+opensvc_pg_cgroup_memory_current_bytes{namespace="dev",rid="ip#0",scope="resource"} 3
+opensvc_pg_cgroup_memory_current_bytes{path="",scope="slice"} 4
+opensvc_pg_cgroup_memory_current_bytes{namespace="",scope="namespace"} 5
+opensvc_pg_cgroup_memory_current_bytes{scope="object"} 6
+opensvc_pg_cgroup_cpu_weight{namespace="",scope="host"} 100
+opensvc_pg_cgroup_memory_current_bytes{namespace="",scope="host"} 9000
+opensvc_pg_cgroup_cpu_weight{namespace="dev",scope="namespace"} 100
+opensvc_pg_cgroup_exists{namespace="test",scope="namespace"} 0
+opensvc_pg_cgroup_memory_current_bytes{namespace="test",scope="namespace"} 7
+`);
+    expect(reading).toEqual({ byPath: {}, namespaces: {}, slices: {}, host: { namespace: "", memoryCurrent: 9000 } });
+  });
+
+  test("a group, an object of no namespace said in the root one; a subset not there left out", () => {
+    const reading = readPgScopes(`opensvc_pg_cgroup_memory_current_bytes{path="svc/dns"} 10
+opensvc_pg_cgroup_memory_current_bytes{path="svc/dns",scope="subset",subset="front"} 4
+opensvc_pg_cgroup_memory_current_bytes{path="svc/dns",rid="app#1",scope="resource",subset="front"} 3
+opensvc_pg_cgroup_exists{path="svc/dns",scope="subset",subset="back"} 0
+opensvc_pg_cgroup_memory_current_bytes{path="svc/dns",scope="subset",subset="back"} 1
+`);
+    expect(reading.byPath).toEqual({ "svc/dns": { namespace: "", memoryCurrent: 10 } });
+    expect(reading.details).toEqual({
+      "svc/dns": {
+        subsets: { front: { namespace: "", memoryCurrent: 4 } },
+        resources: { "app#1": { subset: "front", sample: { namespace: "", memoryCurrent: 3 } } },
+      },
+    });
+  });
+});
+
 describe("the groups in the slice of an object asked for", () => {
   const detailed = `opensvc_pg_cgroup_memory_current_bytes{namespace="dev",path="dev/svc/oc3",rid="",scope="object",subset=""} 3000
 opensvc_pg_cgroup_memory_current_bytes{namespace="dev",path="dev/svc/oc3",rid="",scope="subset",subset="data"} 1000

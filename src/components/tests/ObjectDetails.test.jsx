@@ -484,6 +484,7 @@ describe('ObjectDetail Component', () => {
             [undefined, undefined, ''],
             ['notfound', {resources: {}, encap: {c1: {resources: {}}}}, ''],
             ['rid1', {resources: {}, encap: {}}, ''],
+            ['rid1', {resources: {}}, ''],
             ['rid1', {resources: {rid1: {type: 'disk.disk'}}}, 'disk.disk'],
             ['rid2', {resources: {rid2: {type: 'fs.flag'}}}, 'fs.flag'],
             ['rid2', {
@@ -579,6 +580,27 @@ describe('ObjectDetail Component', () => {
         const node2 = screen.getByRole('group', {name: 'Instance on node node2'});
         expect(node2.querySelector('[data-state]')).toHaveAttribute('data-state', 'down');
         expect(within(node2).queryByText('frozen')).not.toBeInTheDocument();
+    });
+
+    test('an instance reporting no avail: said unknown', async () => {
+        const state = buildState();
+        delete state.objectInstanceStatus['root/svc/svc1'].node1.avail;
+        setStoreState(state);
+        renderSvc();
+        const node1 = await screen.findByRole('group', {name: 'Instance on node node1'});
+        expect(node1.querySelector('[data-state]')).toHaveAttribute('data-state', 'unknown');
+        expect(within(node1).getByText('unknown')).toHaveClass('sr-only');
+    });
+
+    test('embedded, an object of no instance: said so, no title of its own', async () => {
+        setStoreState({...emptyState(), objectInstanceStatus: {'root/svc/svc1': {}}});
+        render(
+            <MemoryRouter>
+                <ObjectDetail path="root/svc/svc1" embedded/>
+            </MemoryRouter>
+        );
+        expect(await screen.findByText('No information available for object.')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'root/svc/svc1'})).toBeNull();
     });
 
     test('getObjectStatus handles missing global_expect (none)', async () => {

@@ -98,6 +98,39 @@ describe('useAuthInfo', () => {
         expect(global.fetch).toHaveBeenCalledTimes(2);
     });
 
+    test('online twice while a read runs: one read only', async () => {
+        let answer;
+        global.fetch = vi.fn()
+            .mockRejectedValueOnce(new Error('offline'))
+            .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        const {result} = renderHook(() => useAuthInfo());
+        await settle();
+        await act(async () => {
+            window.dispatchEvent(new Event('online'));
+            window.dispatchEvent(new Event('online'));
+        });
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        await act(async () => answer(ok(info)));
+        await settle();
+        expect(result.current).toEqual(info);
+    });
+
+    test('an answer not ok without a status text, or one not an object: a failure, tried again', async () => {
+        global.fetch = vi.fn()
+            .mockResolvedValueOnce({ok: false, status: 502})
+            .mockResolvedValueOnce(ok(null))
+            .mockResolvedValueOnce(ok(info));
+        const {result} = renderHook(() => useAuthInfoState());
+        await settle();
+        expect(result.current).toEqual({info: undefined, failed: true});
+        expect(logger.error.mock.calls[0][1].message).toBe('http://mock-api/auth-info: 502');
+        await wait(RETRY_DELAYS[0]);
+        expect(result.current).toEqual({info: undefined, failed: true});
+        expect(logger.error.mock.calls[1][1].message).toBe('http://mock-api/auth-info: not an object');
+        await wait(RETRY_DELAYS[1]);
+        expect(result.current).toEqual({info, failed: false});
+    });
+
     test('read once for all who ask: the app, the sign-in choice, the return from the provider', async () => {
         global.fetch = vi.fn().mockResolvedValue(ok(info));
         const app = renderHook(() => useAuthInfo());

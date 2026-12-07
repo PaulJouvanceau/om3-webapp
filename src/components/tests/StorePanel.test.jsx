@@ -560,4 +560,235 @@ describe('the store panel', () => {
         expect(search).toContain('config');
         expect(screen.queryByRole('button', {name: /Edit the configuration/})).toBeNull();
     });
+
+    describe('its less common answers', () => {
+        const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
+        /** The default daemon, but for what `answer` answers. */
+        const answering = (answer) => {
+            const daemon = global.fetch.getMockImplementation();
+            global.fetch.mockImplementation(async (url, options = {}) => {
+                const u = String(url);
+                const given = answer(u, options);
+                if (given === undefined) return daemon(url, options);
+                requests.push({url: u, method: options.method ?? 'GET'});
+                return given;
+            });
+        };
+        const snapshotsAnswer = (items) => answering((u) => (u.startsWith('/api/store/snapshot') ? json({items}) : (u.startsWith('/api/store/object') ? json({items: []}) : undefined)));
+
+        test('a store not in the list, or the list not read: said so', async () => {
+            const {unmount} = renderIn(<StoreOverview name="gone"/>);
+            expect(await screen.findByRole('alert')).toHaveTextContent('No store gone.');
+            unmount();
+            answering((u) => (u === '/api/store' ? json({detail: 'down'}, 500) : undefined));
+            renderIn(<StoreOverview name="tar1"/>);
+            expect(await screen.findByRole('alert')).toHaveTextContent(/Could not read the store: .*down/);
+        });
+
+        test('no list answered: no store; no objects answered: no snapshot', async () => {
+            answering((u) => (u === '/api/store' ? json({items: null}) : undefined));
+            const {unmount} = renderIn(<StoreOverview name="tar1"/>);
+            expect(await screen.findByRole('alert')).toHaveTextContent('No store tar1.');
+            unmount();
+            answering((u) => {
+                if (u.startsWith('/api/store/object')) return json({items: null});
+                return u === '/api/store' ? json({items: STORES}) : undefined;
+            });
+            renderIn(<StoreOverview name="tar1"/>);
+            const objects = await screen.findByRole('region', {name: /^Snapshots by object/});
+            await waitFor(() => expect(objects).toHaveTextContent('No snapshot.'));
+        });
+
+        test('a store sharing none, its figures not computed yet, its objects being read', async () => {
+            let objects;
+            answering((u) => {
+                if (u === '/api/store') return json({items: [{store: 'bare', type: 'tar', url: '/srv', share: []}]});
+                if (u.startsWith('/api/store/object')) return new Promise((resolve) => {
+                    objects = resolve;
+                });
+                return undefined;
+            });
+            renderIn(<StoreOverview name="bare"/>);
+            const facts = await screen.findByRole('region', {name: 'Store'});
+            expect(facts).toHaveTextContent('Servesnone');
+            expect(screen.getByRole('region', {name: 'Snapshots'})).toHaveTextContent('Its figures are being computed.');
+            expect(within(screen.getByRole('region', {name: /^Snapshots by object/})).getByRole('status')).toBeInTheDocument();
+            await act(async () => objects(json({items: [{cluster_id: 'c1', object_id: 'o9', path: 'lone', runs: 1}]})));
+            expect(screen.getByRole('table', {name: 'Snapshots by object'}).querySelector('[data-object=lone]')).toHaveTextContent(/^lone1.*–––$/);
+        });
+
+        test('its figures in full: the space stored, a node with nothing free or not told, the clusters by id when unnamed, their space saved', async () => {
+            answering((u) => (u === '/api/store' ? json({items: [{
+                store: 'tar1', type: 'tar', url: '/srv', share: ['*'],
+                stats: {
+                    runs: 4, objects: 2, protected: 0, incomplete: 0, logical_bytes: 0, stored_bytes: 0, updated_at: '2026-10-23T19:50:16Z',
+                    clusters: [
+                        {cluster_id: 'c1', cluster_name: 'dev2', runs: 3, objects: 1, logical_bytes: GiB},
+                        {cluster_id: 'c2', runs: 1, objects: 1, logical_bytes: 0},
+                    ],
+                },
+                node_stats: {n1: node(1, 1, 0), n2: {...node(3, 1), free_bytes: undefined}},
+            }]}) : undefined));
+            renderIn(<StoreOverview name="tar1"/>);
+            const snapshots = await screen.findByRole('region', {name: 'Snapshots'});
+            expect(snapshots.querySelector('[data-figure=stored]')).toHaveTextContent('0 Bstored');
+            const byNode = within(screen.getByRole('region', {name: 'By node'})).getByRole('table');
+            expect(byNode.querySelector('[data-row=n1]')).toHaveTextContent(/0 B$/);
+            expect(byNode.querySelector('[data-row=n2]')).toHaveTextContent(/–$/);
+            const byCluster = within(screen.getByRole('region', {name: 'By cluster'})).getByRole('table');
+            expect(byCluster.querySelector('[data-row=dev2]')).toHaveTextContent(/1 GiB$/);
+            expect(byCluster.querySelector('[data-row=c2]')).toHaveTextContent(/–$/);
+        });
+
+        test('a store of the cluster pushed on a schedule: when said', async () => {
+            answering((u) => (u.startsWith('/api/cluster/config/file') ? new Response(`${FILE}schedule = @1h\n`, {status: 200}) : undefined));
+            renderIn(<StoreOverview name="tar1"/>);
+            const facts = await screen.findByRole('region', {name: 'Store'});
+            await waitFor(() => expect(facts).toHaveTextContent('Pushed@1h'));
+        });
+
+        test('how long each took: milliseconds, seconds, minutes, hours; none for one ended before it began', async () => {
+            const at = (offset) => new Date(Date.parse('2026-10-21T10:00:00Z') + offset).toISOString();
+            const snap = (id, ms) => ({id, store: 'tar1', path: 'p', created_at: at(0), completed_at: at(ms), node: 'n1', members: ['config']});
+            snapshotsAnswer([snap('ms', 500), snap('s', 30000), snap('h', 2 * 3600000 + 5 * 60000), snap('neg', -1000)]);
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            const took = (id) => within(table.querySelector(`[data-snapshot=${id}]`)).getAllByRole('cell')[4].textContent;
+            expect(['ms', 's', 'h', 'neg'].map(took)).toEqual(['500 ms', '30 s', '2 h 5 min', '–']);
+        });
+
+        test('a snapshot of no node nor members: dashes; of a node with no cluster said: its node', async () => {
+            snapshotsAnswer([
+                {id: 'x1', store: 'tar1', path: 'p', created_at: '2026-10-21T10:00:00Z'},
+                {id: 'x2', store: 'tar1', path: 'p', created_at: '2026-10-20T10:00:00Z', node: 'n3', members: ['config']},
+            ]);
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            const cells = (id) => within(table.querySelector(`[data-snapshot=${id}]`)).getAllByRole('cell').map((c) => c.textContent);
+            expect(cells('x1').slice(6, 8)).toEqual(['–', '']);
+            expect(cells('x2').slice(6, 8)).toEqual(['n3', 'config']);
+        });
+
+        test('none answered: no snapshot', async () => {
+            snapshotsAnswer(null);
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            expect(table).toHaveTextContent('No snapshot.');
+        });
+
+        test('the snapshots of an object around a date, across the stores, none either side: said so', async () => {
+            answering((u) => (u.startsWith('/api/store/snapshot') ? json({items: u.includes('limit=1&') ? [] : SORTED}) : undefined));
+            renderIn(<StoreSnapshots path="tbackup"/>);
+            await screen.findByRole('table', {name: 'Snapshots of tbackup'});
+            const when = screen.getByRole('region', {name: 'When'});
+            fireEvent.change(within(when).getByLabelText('Around'), {target: {value: '2026-10-20T00:00'}});
+            await waitFor(() => expect(when.querySelector('[data-around]')).toHaveTextContent('None before · none after'));
+            expect(requests.some((r) => r.url.startsWith('/api/store/snapshot?limit=1&path=tbackup&until='))).toBe(true);
+        });
+
+        test('the snapshots of an object it has none of: said so', async () => {
+            snapshotsAnswer([]);
+            renderIn(<StoreSnapshots path="ghost"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of ghost'});
+            expect(table).toHaveTextContent('No snapshot.');
+        });
+
+        test('the objects of the store still read: its snapshots shown, every object offered once read', async () => {
+            let objects;
+            answering((u) => (u.startsWith('/api/store/object') ? new Promise((resolve) => {
+                objects = resolve;
+            }) : undefined));
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            expect(table.querySelectorAll('[data-snapshot]')).toHaveLength(3);
+            const pick = within(screen.getByRole('region', {name: 'When'})).getByRole('combobox', {name: 'Object'});
+            expect(within(pick).getAllByRole('option')).toHaveLength(1);
+            await act(async () => objects(json({items: OBJECTS})));
+            expect(within(pick).getAllByRole('option')).toHaveLength(3);
+        });
+
+        test('all those shown unticked from the head; the selection cleared from its tools', async () => {
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            const all = within(table).getByRole('checkbox', {name: 'Select the snapshots shown'});
+            fireEvent.click(all);
+            expect(screen.getByRole('toolbar', {name: 'Selected snapshots'})).toHaveTextContent('3 selected');
+            fireEvent.click(all);
+            expect(screen.getByRole('toolbar', {name: 'Selected snapshots'})).not.toHaveTextContent('selected');
+            fireEvent.click(all);
+            fireEvent.click(within(screen.getByRole('toolbar', {name: 'Selected snapshots'})).getByRole('button', {name: 'Clear'}));
+            expect(within(table).getAllByRole('checkbox').some((box) => box.checked)).toBe(false);
+        });
+
+        test('the deletion dismissed, by Cancel or Escape: nothing deleted', async () => {
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            fireEvent.click(within(table).getByRole('checkbox', {name: 'Select the snapshot s3 of ns/svc/web'}));
+            const tools = screen.getByRole('toolbar', {name: 'Selected snapshots'});
+            fireEvent.click(within(tools).getByRole('button', {name: 'Delete 1 snapshot'}));
+            fireEvent.click(within(screen.getByRole('dialog', {name: 'Delete 1 snapshot?'})).getByRole('button', {name: 'Cancel'}));
+            expect(screen.queryByRole('dialog')).toBeNull();
+            fireEvent.click(within(tools).getByRole('button', {name: 'Delete 1 snapshot'}));
+            fireEvent.keyDown(screen.getByRole('dialog', {name: 'Delete 1 snapshot?'}), {key: 'Escape'});
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(requests.some((r) => r.method === 'DELETE')).toBe(false);
+        });
+
+        test('the store of the cluster modified in the wizard, from its configuration', async () => {
+            mockGrants.value = {root: null};
+            answering((u) => (u === '/api/node' ? json({items: [{meta: {node: 'n1'}}]}) : undefined));
+            renderIn(<StoreConfig name="tar1"/>);
+            fireEvent.click(await screen.findByRole('button', {name: 'Modify the store tar1 in the wizard'}));
+            expect(await screen.findByRole('dialog')).toBeInTheDocument();
+            expect(await screen.findByRole('radio', {name: 'tar'})).toBeChecked();
+        });
+
+        test('read again, one page read of more: the older ones still offered after it', async () => {
+            const module = await import('../StorePanel');
+            const many = Array.from({length: module.SNAPSHOT_PAGE + 5}, (_, i) => ({
+                id: `m${String(i).padStart(3, '0')}`, store: 'tar1', path: 'big', created_at: new Date(Date.UTC(2026, 9, 22) - i * 60000).toISOString(),
+                node: 'n1', members: ['config'],
+            }));
+            SORTED.splice(0, SORTED.length, ...many);
+            try {
+                renderIn(<StoreSnapshots name="tar1"/>);
+                const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+                const before = requests.filter((r) => r.url.startsWith('/api/store/snapshot?')).length;
+                await bump((c) => {
+                    c.poll[POLL] = 1;
+                });
+                await waitFor(() => expect(requests.filter((r) => r.url.startsWith('/api/store/snapshot?')).length).toBe(before + 1));
+                expect(table.querySelectorAll('[data-snapshot]')).toHaveLength(100);
+                expect(screen.getByRole('button', {name: 'Read 100 older'})).toBeInTheDocument();
+            } finally {
+                SORTED.splice(0, SORTED.length, ...[...SNAPSHOTS].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
+            }
+        }, 30_000);
+
+        test('read again, the store emptied, no list answered: none shown', async () => {
+            renderIn(<StoreSnapshots name="tar1"/>);
+            const table = await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+            expect(table.querySelectorAll('[data-snapshot]')).toHaveLength(3);
+            answering((u) => (u.startsWith('/api/store/snapshot') ? json({items: null}) : undefined));
+            await bump((c) => {
+                c.poll[POLL] = 1;
+            });
+            await waitFor(() => expect(table).toHaveTextContent('No snapshot.'));
+        });
+
+        test.each([
+            ['its figures not computed', {items: [{store: 'tar1', type: 'tar', url: '/srv', share: ['*']}]}],
+            ['no list answered', {items: null}],
+        ])('a store, %s: its deletion says no snapshot it holds', async (_, answer) => {
+            mockGrants.value = {root: null};
+            answering((u) => (u === '/api/store' ? json(answer) : undefined));
+            renderIn(<StoreConfig name="tar1" onDeleted={vi.fn()}/>);
+            fireEvent.click(await screen.findByRole('button', {name: 'Delete the store'}));
+            const dialog = screen.getByRole('dialog', {name: 'Delete the store tar1?'});
+            await waitFor(() => expect(requests.filter((r) => r.url === '/api/store').length).toBeGreaterThan(0));
+            await act(async () => {});
+            expect(dialog).not.toHaveTextContent(/It holds/);
+        });
+
+    });
 });

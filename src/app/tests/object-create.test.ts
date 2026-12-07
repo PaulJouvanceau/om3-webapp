@@ -20,6 +20,10 @@ describe("the path of a new object, as om checks it", () => {
     expect(pathErrors("ns1", "svc", name).name).toBe(error);
   });
 
+  test("a scaler slice number with no name after it is an empty name", () => {
+    expect(pathErrors("ns1", "svc", "2.").name).toBe("empty");
+  });
+
   test("namespace is a svc name the root namespace keeps; elsewhere it is free", () => {
     expect(pathErrors("root", "svc", "namespace").name).toBe("reservedRoot");
     expect(pathErrors("ns1", "svc", "namespace")).toEqual({});

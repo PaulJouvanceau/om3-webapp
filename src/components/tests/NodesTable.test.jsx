@@ -1120,4 +1120,96 @@ describe('NodesTable', () => {
             });
         });
     });
+
+    describe('what the daemon tells in part', () => {
+        afterEach(() => {
+            mockGrants.value = {};
+        });
+
+        /** The rail beside the table, as on a wide screen. */
+        const wide = () => {
+            const matchMedia = window.matchMedia;
+            window.matchMedia = (query) => ({matches: query.includes('1536px'), addEventListener() {}, removeEventListener() {}});
+            return () => {
+                window.matchMedia = matchMedia;
+            };
+        };
+
+        test('the info answered as a list of items, as its spec says; a label of no value, its key alone', async () => {
+            global.fetch = vi.fn(async () => ({
+                ok: true,
+                json: async () => ({items: [
+                    {nodename: 'node-1', env: 'PRD', labels: {maint: ''}},
+                    {nodename: 'node-2', env: 'DEV', labels: {zone: 'a'}},
+                ]}),
+            }));
+            renderWithRouter(<NodesTable/>);
+            await screen.findByText('node-1');
+            const group = (name) => screen.getByRole('group', {name});
+            await waitFor(() => expect(within(group('Env')).getByRole('checkbox', {name: 'PRD'})).toBeInTheDocument());
+            expect(within(group('Label')).getByRole('checkbox', {name: 'maint'})).toBeInTheDocument();
+            expect(within(group('Label')).getByRole('checkbox', {name: 'zone=a'})).toBeInTheDocument();
+        });
+
+        test('wide: the name searched in the rail, a filter cleared from its facet', async () => {
+            window.history.replaceState({}, '', '/nodes?state=busy');
+            const restore = wide();
+            try {
+                renderWithRouter(<NodesTable/>);
+                await screen.findByText('node-2');
+                const rail = screen.getByRole('complementary', {name: 'Filters'});
+                const names = () => screen.getAllByTestId(/row-/).map((row) => within(row).getAllByRole('cell')[1].textContent);
+                expect(names()).toEqual(['node-2']);
+                fireEvent.click(within(rail).getByRole('button', {name: 'Clear the State filter'}));
+                await waitFor(() => expect(names()).toEqual(['node-1', 'node-2', 'node-3']));
+                fireEvent.change(within(rail).getByRole('searchbox', {name: 'Name'}), {target: {value: '3'}});
+                expect(names()).toEqual(['node-3']);
+            } finally {
+                restore();
+            }
+        });
+
+        test('root, nodes selected: the enroll kept off the line of the selection on a phone; its dialog closed again', async () => {
+            mockGrants.value = {root: null};
+            renderWithRouter(<NodesTable/>);
+            const enroll = await screen.findByRole('button', {name: 'Enroll'});
+            expect(enroll).not.toHaveClass('max-md:hidden');
+            fireEvent.click(screen.getByRole('checkbox', {name: 'select node-1'}));
+            expect(screen.getByRole('button', {name: 'Enroll'})).toHaveClass('max-md:hidden');
+            fireEvent.click(screen.getByRole('button', {name: 'Enroll'}));
+            const dialog = screen.getByRole('dialog', {name: 'Enroll a node'});
+            fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'}));
+            expect(screen.queryByRole('dialog', {name: 'Enroll a node'})).toBeNull();
+        });
+
+        test.each([
+            ['State', 'node-2'],
+            ['Score', 'node-2'],
+            ['Load (15m)', 'node-2'],
+            ['Memory available', 'node-2'],
+            ['Swap available', 'node-2'],
+            ['Version', 'node-2'],
+            ['Env', 'node-2'],
+            ['Booted at', 'node-2'],
+            ['Updated at', 'node-2'],
+        ])('nodes reporting nothing sorted by %s as nothing: after, descending', async (header, first) => {
+            setStore({
+                nodeStatus: {
+                    'node-0': {},
+                    'node-9': {},
+                    'node-2': {agent: 'v2.0', booted_at: '2023-01-02T00:00:00Z'},
+                },
+                nodeStats: {'node-2': {score: 18, load_15m: 2.0, mem_avail: 2000, swap_avail: 1000}},
+                nodeMonitor: {'node-2': {state: 'zzz', updated_at: '2023-01-01T00:00:00Z'}},
+            });
+            global.fetch = vi.fn(async () => ({ok: true, json: async () => ({'node-2': {env: 'PRD'}})}));
+            renderWithRouter(<NodesTable/>);
+            await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+            await act(async () => {});
+            fireEvent.click(screen.getByRole('button', {name: header}));
+            fireEvent.click(screen.getByRole('button', {name: header}));
+            await waitFor(() => expect(screen.getAllByTestId(/row-/)[0]).toHaveAttribute('data-testid', `row-${first}`));
+            expect(screen.getAllByTestId(/row-/)).toHaveLength(3);
+        });
+    });
 });

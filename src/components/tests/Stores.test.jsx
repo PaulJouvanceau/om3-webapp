@@ -30,14 +30,15 @@ vi.mock('../../hooks/useLiveChanges', async (importOriginal) => {
 });
 // The panel and the wizard, on their own tested elsewhere: here, what they are given.
 vi.mock('../RecordPanels', () => ({
-    StoreDetailPanel: ({name, onDeleted}) => (name ? (
-        <div data-testid="store-panel">{name}<button onClick={() => onDeleted(name)}>deleted</button></div>
+    StoreDetailPanel: ({name, onDeleted, onClose}) => (name ? (
+        <div data-testid="store-panel">{name}<button onClick={() => onDeleted(name)}>deleted</button><button onClick={onClose}>close</button></div>
     ) : null),
 }));
 vi.mock('../StoreWizard', () => ({
-    StoreWizard: ({onSaved, nodes}) => (
+    StoreWizard: ({onSaved, onClose, nodes}) => (
         <div role="dialog" aria-label="New store" data-nodes={nodes.join(' ')}>
             <button onClick={() => onSaved('tar3')}>save tar3</button>
+            <button onClick={onClose}>cancel</button>
         </div>
     ),
 }));
@@ -193,5 +194,39 @@ describe('Stores', () => {
         fireEvent.click(within(screen.getByTestId('store-panel')).getByRole('button', {name: 'deleted'}));
         expect(screen.queryByTestId('store-panel')).toBeNull();
         await waitFor(() => expect(list.querySelector('[data-store=tar1]')).toBeNull());
+    });
+
+    test('a store of an object, serving no namespace said, its nodes equally free: the first by name', async () => {
+        items = [{store: 'test/store/s3', type: 'tar', url: '/srv/s3', stats: {runs: 1, objects: 1, clusters: []}, node_stats: {n2: {free_bytes: GiB}, n1: {free_bytes: GiB}, n3: {}}}];
+        render(<Stores/>, {wrapper: MemoryRouter});
+        const card = (await screen.findByRole('list', {name: 'Stores'})).querySelector('[data-store="test/store/s3"]');
+        expect(card.querySelector('[data-figure=free]')).toHaveTextContent('1 GiBfree on n1');
+        expect(card).toHaveTextContent(/object test\/store\/s3none$/);
+    });
+
+    test('an answer of no list: no store, the same read again', async () => {
+        items = undefined;
+        render(<Stores/>, {wrapper: MemoryRouter});
+        expect(await screen.findByText('No store.')).toBeInTheDocument();
+        items = [STORES[2]];
+        await bump((c) => { c.poll[30_000] = 1; });
+        const list = screen.getByRole('list', {name: 'Stores'});
+        await waitFor(() => expect(list.querySelectorAll('[data-store]')).toHaveLength(1));
+        items = undefined;
+        await bump((c) => { c.poll[30_000] += 1; });
+        await waitFor(() => expect(list.querySelectorAll('[data-store]')).toHaveLength(0));
+    });
+
+    test('the panel closed, and the wizard cancelled: gone', async () => {
+        mockGrants.value = {root: null};
+        render(<Stores/>, {wrapper: MemoryRouter});
+        const list = await screen.findByRole('list', {name: 'Stores'});
+        fireEvent.click(within(list.querySelector('[data-store=tar1]')).getByRole('button', {name: 'Open the store tar1'}));
+        fireEvent.click(within(screen.getByTestId('store-panel')).getByRole('button', {name: 'close'}));
+        expect(screen.queryByTestId('store-panel')).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: 'Add store'}));
+        const wizard = await screen.findByRole('dialog', {name: 'New store'});
+        fireEvent.click(within(wizard).getByRole('button', {name: 'cancel'}));
+        expect(screen.queryByRole('dialog', {name: 'New store'})).toBeNull();
     });
 });

@@ -57,6 +57,17 @@ describe("usePanelHistory", () => {
     ]);
   });
 
+  test("a record kept by the tab of a kind no panel shows any longer is left out", () => {
+    const at = Date.now();
+    sessionStorage.setItem(
+      "om3.history",
+      JSON.stringify({ user: "", records: [{ kind: "report", id: "r1", at }, { kind: "node", id: "n1", at: at - 1 }] }),
+    );
+    reloadRecordHistory();
+    const { result } = renderHook(() => usePanelHistory(""));
+    expect(result.current.entries.map((entry) => entry.label)).toEqual(["n1"]);
+  });
+
   test("removes one, clears them all", () => {
     show(["object", "ns1/svc/web"], ["network", "lo"]);
     const { result } = renderHook(() => usePanelHistory(""));

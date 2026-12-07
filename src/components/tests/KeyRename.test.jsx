@@ -160,3 +160,28 @@ describe('a key renamed', () => {
         await waitFor(() => expect(within(form).getByRole('textbox', {name: /Key name/i})).toHaveAttribute('readonly'));
     });
 });
+
+describe('a key rename given up', () => {
+    test('cancelled, or closed by Escape: nothing sent', async () => {
+        const user = userEvent.setup();
+        let dialog = await openRename(user, 'a');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Cancel'})));
+        expect(screen.queryByRole('dialog', {name: 'Rename the key a'})).toBeNull();
+        const view = () => screen.findByRole('dialog', {name: 'View key: a'});
+        await act(() => user.click(screen.getByRole('rowheader', {name: 'a'}).closest('tr')));
+        await act(async () => user.click(within(await view()).getByRole('button', {name: 'Rename'})));
+        dialog = await screen.findByRole('dialog', {name: 'Rename the key a'});
+        await act(() => user.keyboard('{Escape}'));
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Rename the key a'})).toBeNull());
+        expect(patches()).toHaveLength(0);
+    });
+
+    test('refused with no words of the daemon: its status said', async () => {
+        const user = userEvent.setup();
+        patch = () => json(500, {});
+        const dialog = await openRename(user, 'a');
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'New name'}), {target: {value: 'c'}});
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Rename'})));
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent('HTTP 500');
+    });
+});

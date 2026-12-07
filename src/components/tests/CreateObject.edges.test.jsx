@@ -279,4 +279,125 @@ describe('CreateObject, its less trodden paths', () => {
         window.dispatchEvent(after);
         expect(after.defaultPrevented).toBe(false);
     });
+
+    describe('less common again', () => {
+        const view = (name) => fireEvent.click(document.querySelector(`[data-segment=${name}]`));
+
+        test('a new namespace proposed again while typed: the name typed kept', () => {
+            open({defaultNamespace: 'ns1'});
+            const mine = screen.getByRole('group', {name: 'My namespaces'});
+            fireEvent.click(within(mine).getByRole('button', {name: 'New namespace'}));
+            type('Name of the new namespace', 'team9');
+            fireEvent.click(within(mine).getByRole('button', {name: 'New namespace'}));
+            expect(screen.getByLabelText('Name of the new namespace')).toHaveValue('team9');
+        });
+
+        test('the object to copy not read, the daemon saying nothing: its status said', async () => {
+            answers['GET /api/object/path/ns1/svc/web/config/file?redact-secrets=false'] = {status: 500, text: ''};
+            open({defaultNamespace: 'ns1'});
+            type('Name', 'web2');
+            next();
+            source('copy');
+            pickCopy('ns1/svc/web');
+            expect(await screen.findByText('The configuration of ns1/svc/web could not be read: HTTP 500')).toBeInTheDocument();
+        });
+
+        test('the creation refused, the daemon saying nothing: its status said', async () => {
+            answers['POST /api/object/path/ns1/svc/db/config/file?wait=30s'] = {status: 500, text: ''};
+            open({defaultNamespace: 'ns1'});
+            type('Name', 'db');
+            next();
+            next();
+            create();
+            expect(await screen.findByText('The object could not be created: HTTP 500')).toBeInTheDocument();
+        });
+
+        test('a draft of a configuration found again: its design read from it', async () => {
+            const text = '[DEFAULT]\nnodes = n1\n';
+            sessionStorage.setItem('draft-3', JSON.stringify({
+                kind: 'svc', namespace: 'ns1', name: 'db', source: 'file', fileName: 'db.conf', fileText: text,
+                config: text, view: 'design', step: 'configure', filledFrom: 'file:db.conf',
+            }));
+            open({draftKey: 'draft-3', step: 'configure', onStepChange: vi.fn()});
+            expect(await screen.findByRole('textbox', {name: 'Value of nodes'})).toHaveValue('n1');
+        });
+
+        test('a service made a volume: its env section kept', async () => {
+            open({defaultNamespace: 'ns1'});
+            fireEvent.click(card('[data-kind=vol]'));
+            type('Name', 'db');
+            next();
+            next();
+            const sections = await screen.findByRole('navigation', {name: 'Sections'});
+            expect(within(sections).getByRole('button', {name: /^env/})).toBeInTheDocument();
+        });
+
+        test('a key other than Enter or an arrow on a source: nothing chosen', () => {
+            open({defaultNamespace: 'ns1'});
+            type('Name', 'db');
+            next();
+            fireEvent.keyDown(card('[data-source=file]'), {key: 'a'});
+            expect(card('[data-source=empty]')).toHaveAttribute('aria-checked', 'true');
+            expect(card('[data-source=file]')).toHaveAttribute('aria-checked', 'false');
+        });
+
+        test('Enter on the file chosen, none read yet: the files offered to choose from', () => {
+            open({defaultNamespace: 'ns1'});
+            type('Name', 'db');
+            next();
+            source('file');
+            const input = card('[data-drop-zone] input[type=file]');
+            const click = vi.spyOn(input, 'click').mockImplementation(() => {});
+            fireEvent.keyDown(card('[data-source=file]'), {key: 'Enter'});
+            expect(click).toHaveBeenCalled();
+        });
+
+        test('a file chosen from the picker: read, to go on with; none chosen, nothing', async () => {
+            open({defaultNamespace: 'ns1'});
+            type('Name', 'db');
+            next();
+            source('file');
+            const input = card('[data-drop-zone] input[type=file]');
+            fireEvent.change(input, {target: {files: []}});
+            expect(screen.getByRole('button', {name: 'Next'})).toBeDisabled();
+            const file = new File(['x'], 'db.conf');
+            file.text = () => Promise.resolve('[DEFAULT]\nnodes = n1\n');
+            fireEvent.change(input, {target: {files: [file]}});
+            await waitFor(() => expect(screen.getByRole('button', {name: 'Next'})).toBeEnabled());
+            expect(screen.getByText(/db\.conf/)).toBeInTheDocument();
+        });
+
+        test('a file dropped on the configuration written: its text in place', async () => {
+            open({defaultNamespace: 'ns1'});
+            type('Name', 'db');
+            next();
+            next();
+            view('text');
+            const file = new File(['x'], 'other.conf');
+            file.text = () => Promise.resolve('[DEFAULT]\nnodes = n2\n');
+            fireEvent.drop(card('[data-drop-zone]'), {dataTransfer: {files: [file]}});
+            await waitFor(() => expect(screen.getByLabelText('Configuration')).toHaveValue('[DEFAULT]\nnodes = n2\n'));
+        });
+
+        test('a datastore asked at a later step: back to the first', () => {
+            const onStepChange = vi.fn();
+            open({defaultKind: 'sec', defaultNamespace: 'ns1', step: 'from', onStepChange});
+            expect(onStepChange).toHaveBeenCalledWith('what', {replace: true});
+        });
+
+        test('a configuration the daemon would refuse: Enter in a field creates nothing', async () => {
+            answers['POST /api/object/path/ns1/svc/db/config/validate'] = {status: 200, text: JSON.stringify({kind: 'ConfigAlertList', items: [
+                {level: 'error', kind: 'denied', key: 'DEFAULT.nodes', comment: 'requires the root grant'},
+            ]})};
+            open({defaultNamespace: 'ns1'});
+            type('Name', 'db');
+            next();
+            next();
+            view('text');
+            fireEvent.change(screen.getByLabelText('Configuration'), {target: {value: '[DEFAULT]\nnodes = n1\n'}});
+            await waitFor(() => expect(screen.getByRole('button', {name: 'Create'})).toBeDisabled(), {timeout: 8000});
+            fireEvent.submit(screen.getByLabelText('Configuration').closest('form'));
+            expect(posts()).toEqual([]);
+        });
+    });
 });

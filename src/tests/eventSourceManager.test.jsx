@@ -1834,4 +1834,30 @@ describe('eventSourceManager', () => {
         expect(DEFAULT_FILTERS).not.toContain(EVENT_TYPES.NODE_NETWORK_STATUS_DELETED);
         expect(withDeletions([EVENT_TYPES.NODE_NETWORK_STATUS_UPDATED])).toEqual(['NodeNetworkStatusUpdated', 'NodeNetworkStatusDeleted']);
     });
+
+    describe('less common paths', () => {
+        test('a replay asked of the instances of a node: those of that node replayed, the others not', () => {
+            const scopes = eventSourceManager.replayScopes(`${URL_NODE_EVENT}?cache=true&filter=InstanceStatusUpdated,node=n1`);
+            expect(scopes.InstanceStatusUpdated('a/svc/x', 'n1')).toBe(true);
+            expect(scopes.InstanceStatusUpdated('a/svc/x', 'n2')).toBe(false);
+        });
+
+        test('a network named by its labels only: kept by that name', () => {
+            const es = eventSourceManager.createEventSource(URL_NODE_EVENT, 'fake-token', ['NodeNetworkStatusUpdated']);
+            const status = {type: 'bridge'};
+            fire(getHandler(es, 'NodeNetworkStatusUpdated'), {labels: {name: 'podnet2', node: 'n1'}, network_status: status});
+            expect(mockStore.setNetworkStatus).toHaveBeenCalledWith('podnet2', 'n1', status);
+        });
+
+        test('the logger stream failing while it reconnects on its own: no second connection of ours', () => {
+            vi.mocked(EventSourcePolyfill).mockImplementation(() => mockLoggerEventSource);
+            eventSourceManager.createLoggerEventSource(URL_NODE_EVENT, 'fake-token', []);
+            vi.mocked(EventSourcePolyfill).mockClear();
+            mockLoggerEventSource.readyState = 0;
+            mockLoggerEventSource.onerror({status: 502});
+            vi.advanceTimersByTime(60000);
+            expect(console.info).not.toHaveBeenCalledWith(expect.stringContaining('Logger reconnecting in'));
+            expect(EventSourcePolyfill).not.toHaveBeenCalled();
+        });
+    });
 });

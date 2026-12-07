@@ -153,6 +153,19 @@ describe("record panels", () => {
     expect(kind.nextElementSibling?.tagName).toBe("WBR");
   });
 
+  test("a path of the root namespace, no namespace said: its kind, then its name", () => {
+    render(
+      <MemoryRouter initialEntries={["/objects?peek=object:vol/data"]}>
+        <RecordPanel open kind="object" recordId="vol/data" title="vol/data" onClose={() => {}}>
+          {() => null}
+        </RecordPanel>
+      </MemoryRouter>,
+    );
+    const title = screen.getByRole("heading", { name: "vol/data" });
+    const parts = [...title.querySelectorAll("span")].map((span) => span.textContent);
+    expect(parts).toEqual(["vol/", "data"]);
+  });
+
   test("a value without an id stays plain text", () => {
     renderView();
     expect(screen.getByText("plain").closest("button")).toBeNull();

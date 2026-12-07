@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import i18n from '../../i18n';
-import {conversationMarkdown, ExportTooLong, exportFileName, turnsOf, wholeHistory} from '../conversationExport.js';
+import {conversationMarkdown, exportDates, ExportTooLong, exportFileName, messageMeta, turnsOf, wholeHistory} from '../conversationExport.js';
 
 const prompt = (turn, text, at = '2026-11-26T09:00:00Z') => ({id: `${turn}:1`, turn_id: turn, role: 'user', text, created_at: at});
 const answer = (turn, text, fields = {}) => ({
@@ -251,5 +251,14 @@ describe('the export of a conversation', () => {
         expect(text).not.toContain('/morning-check /morning-check');
         // Words that start with blank lines follow the procedure on its line.
         expect(markdown([{...prompt('t1', '\n\non n2'), skill: 'node-maintenance'}])).toContain('/node-maintenance on n2');
+    });
+});
+
+describe('messageMeta', () => {
+    test('an answer of no run timed: who and when, no duration', () => {
+        const dates = exportDates(i18n, 'UTC');
+        const meta = messageMeta('Assistant', {role: 'assistant', created_at: '2026-10-21T10:00:00Z', history: {runs: []}}, dates);
+        expect(meta).toBe(`Assistant · ${dates.format(new Date('2026-10-21T10:00:00Z'))}`);
+        expect(messageMeta('Assistant', {role: 'assistant', created_at: 'not a date'}, dates)).toBe('Assistant');
     });
 });

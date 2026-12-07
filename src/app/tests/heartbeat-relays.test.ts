@@ -19,6 +19,12 @@ describe("the slots a relay holds", () => {
     expect(slotCounts(servedSlots(items, now))).toEqual({ active: 2, stale: 1 });
   });
 
+  test("a slot never written stale; one of no cluster named under an empty one", () => {
+    expect(servedSlots([{ relay: "", nodename: "z1" }], now)).toEqual([
+      { cluster: "", node: "z1", addr: undefined, updatedAt: undefined, state: "stale" },
+    ]);
+  });
+
   test("none held: relaying for no cluster", () => {
     expect(slotCounts(servedSlots([], now))).toEqual({ active: 0, stale: 0 });
   });

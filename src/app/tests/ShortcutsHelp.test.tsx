@@ -54,4 +54,11 @@ describe("ShortcutsHelp", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  test("Tab keeps the focus on its one control", () => {
+    render(<ShortcutsHelp />);
+    act(() => setShortcutsHelp(true));
+    expect(fireEvent.keyDown(screen.getByRole("dialog"), { key: "Tab" })).toBe(false);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
 });

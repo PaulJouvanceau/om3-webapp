@@ -8,6 +8,13 @@ import useEventStore from '../../hooks/useEventStore.js';
 import {useMenuState} from '../../hooks/useSidebarAlerts';
 import {resetPgUsage} from '../../hooks/usePgUsage';
 
+const mockRetain = vi.hoisted(() => ({release: null, retain: null}));
+vi.mock('../../eventSourceManager', async (importOriginal) => {
+    mockRetain.release = vi.fn();
+    mockRetain.retain = vi.fn(() => mockRetain.release);
+    return {...(await importOriginal()), retainEventReception: (...args) => mockRetain.retain(...args)};
+});
+
 const clusterNodes = vi.hoisted(() => ({current: ['n1', 'n2', 'n3']}));
 vi.mock('../../hooks/useClusterNodeOrder', () => ({useClusterNodeOrder: () => clusterNodes.current}));
 
@@ -497,5 +504,167 @@ describe('ClusterView', () => {
         } finally {
             useEventStore.setState({objectInstanceStatus: {}});
         }
+    });
+
+    describe('its less common states', () => {
+        const json = (body) => new Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}});
+        /** The answers of the daemon, some replaced. */
+        const answering = (answers) => {
+            const answer = global.fetch.getMockImplementation();
+            global.fetch.mockImplementation(async (url) => {
+                const u = String(url);
+                const replaced = Object.entries(answers).find(([prefix]) => u.startsWith(prefix));
+                return replaced ? replaced[1](u) : answer(url);
+            });
+        };
+        const fact = async (name) => (await waitFor(() => {
+            const el = card('config').querySelector(`[data-fact=${name}]`);
+            expect(el).not.toBeNull();
+            return el;
+        })).textContent;
+        const booted = new Date(Date.now() - 3 * 86400000).toISOString();
+
+        test('no collector configured; agents of several versions, not compatible; the nodes booted together', async () => {
+            answering({'/api/cluster/status': () => json({cluster: {
+                config: {id: 'c1'},
+                status: {is_compat: false},
+                node: {
+                    n1: {status: {agent: 'v3.0.1', booted_at: booted}},
+                    n2: {status: {agent: 'v3.0.2', booted_at: booted}},
+                },
+            }})});
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            expect(await fact('collector')).toBe('Collectornone configured');
+            expect(await fact('agent')).toBe('Agentv3.0.1 (n1) · v3.0.2 (n2)versions not compatible');
+            // One time of boot: one duration, not a range.
+            expect(await fact('nodes')).toMatch(/^Nodesup 3d[^–]*$/);
+        });
+
+        test('a collector fed with errors, its address not told: said so', async () => {
+            answering({'/api/cluster/status': () => json({cluster: {
+                node: {n1: {status: {agent: 'v3.0.1'}, daemon: {collector: {state: 'speaker-warning'}}}},
+            }})});
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            expect(await fact('collector')).toBe('Collector? fed by n1.With errors.');
+        });
+
+        test('a collector fed by no node, its address not told: said so', async () => {
+            answering({'/api/cluster/status': () => json({cluster: {
+                node: {n1: {status: {agent: 'v3.0.1'}, daemon: {collector: {state: 'warning'}}}},
+            }})});
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            expect(await fact('collector')).toMatch(/^Collector\?, fed by no node\./);
+        });
+
+        test('the cluster frozen: said on its card', () => {
+            useMenuState.setState((state) => ({objects: {...state.objects, cluster: {frozen: 'frozen'}}}));
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            expect(card('config')).toHaveTextContent('The cluster is frozen: nothing starts or moves by itself.');
+        });
+
+        test.each([
+            ['up', 'up'],
+            ['down', 'down'],
+        ])('an arbitrator %s for every node: the ring and its name so', (status, state) => {
+            clusterNodes.current = ['n1', 'n2'];
+            const arb = {arb1: {url: 'https://arb1:1215', status, weight: 1}};
+            useMenuState.setState((s) => ({
+                nodeStatus: {n1: {...s.nodeStatus.n1, arbitrators: arb}, n2: {...s.nodeStatus.n2, arbitrators: arb}},
+            }));
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            expect(card('arbitrators').querySelector('[data-ring=arbitrators]')).toHaveAttribute('data-state', state);
+        });
+
+        test('the nodes of the cluster not known yet: those reporting', () => {
+            clusterNodes.current = null;
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            const ring = card('nodes').querySelector('[data-ring=nodes]');
+            expect(ring).toHaveTextContent('1/2nodes optimal');
+            expect(labels(ring)).toEqual(['overloaded 1', 'optimal 1']);
+        });
+
+        test('no pool sized: none said; networks as full, by name', () => {
+            useMenuState.setState({
+                pools: [{name: 'shm', size: 0, used: 0}],
+                networks: [{name: 'b', size: 100, used: 50}, {name: 'a', size: 100, used: 50}],
+            });
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            expect(card('pools')).toHaveTextContent('None.');
+            const fullest = within(card('networks')).getByRole('list', {name: 'The fullest'});
+            expect(within(fullest).getAllByRole('listitem').map((li) => li.textContent.charAt(0))).toEqual(['a', 'b']);
+        });
+
+        test('kinds the menu does not know: after the others, by name', () => {
+            useMenuState.setState({objects: {'ns1/svc/web': {avail: 'up'}, 'ns1/zz/x': {}, 'ns1/aa/y': {}}});
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            const kinds = [...card('objects').querySelectorAll('[data-kind]')].map((k) => k.getAttribute('data-kind'));
+            expect(kinds).toEqual(['svc', 'aa', 'zz']);
+        });
+
+        test('a store of no stats: no snapshot; a list of none answered: none', async () => {
+            answering({'/api/store': () => json({items: [{store: 'tar9', type: 'tar', url: '/srv', share: ['*']}]})});
+            const {unmount} = render(<ClusterView/>, {wrapper: MemoryRouter});
+            await waitFor(() => expect(within(card('stores')).getByRole('list', {name: 'Stores'})).toHaveTextContent(/^tar90 snapshots$/));
+            expect(card('stores')).toHaveTextContent(/^.*0 snapshots/);
+            unmount();
+            answering({'/api/store': () => json({items: null})});
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            await waitFor(() => expect(card('stores')).toHaveTextContent('0 snapshots'));
+            expect(within(card('stores')).getByRole('list', {name: 'Stores'})).toBeEmptyDOMElement();
+        });
+
+        test('a relay of active slots alone: the stale ones not in warn', async () => {
+            relaySlots = [{relay: '', cluster_name: 'prod', nodename: 'p1', updated_at: new Date(Date.now() - 2000).toISOString()}];
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            await waitFor(() => expect(card('relay').querySelector('[data-relay-slots]')).toHaveTextContent('Active slots1Stale slots0'));
+            expect(card('relay').querySelector('.text-state-warn')).toBeNull();
+        });
+
+        test('signed in: the reports of the instances carried while shown', () => {
+            localStorage.setItem('authToken', 'tok');
+            mockRetain.retain.mockClear();
+            mockRetain.release.mockClear();
+            try {
+                const {unmount} = render(<ClusterView/>, {wrapper: MemoryRouter});
+                expect(mockRetain.retain).toHaveBeenCalledWith('tok', expect.any(Array));
+                unmount();
+                expect(mockRetain.release).toHaveBeenCalledTimes(1);
+            } finally {
+                localStorage.removeItem('authToken');
+            }
+        });
+
+        const hostPage = (memory) => [
+            'opensvc_pg_cgroup_exists{namespace="",path="",scope="opensvc"} 1',
+            `opensvc_pg_cgroup_memory_current_bytes{namespace="",path="",scope="opensvc"} ${memory}`,
+            'opensvc_pg_cgroup_memory_current_bytes{namespace="",path="",scope="host"} 4294967296',
+            'opensvc_pg_cgroup_memory_max_bytes{namespace="",path="",scope="host"} 8589934592',
+        ].join('\n');
+        const pgAnswering = (page) => answering({'/api/node/name/': (u) => (/\/metrics\/pg$/.test(u) ? new Response(page, {status: 200}) : json({}))});
+
+        test('nothing used of a metric on any node: its cells empty, a dash, none of the busiest', async () => {
+            pgAnswering(hostPage(0));
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            const byNode = await waitFor(() => within(card('opensvc')).getByRole('table', {name: 'By node'}));
+            const cell = byNode.querySelector('[data-node=n1] [data-metric=memory]');
+            expect(cell).toHaveAttribute('data-level', '0.00');
+            expect(cell).toHaveAttribute('aria-label', expect.stringMatching(/–, 0%/));
+        });
+
+        test('a node using nothing beside one that does: its cell empty, the other\'s full', async () => {
+            answering({'/api/node/name/': (u) => (/\/metrics\/pg$/.test(u)
+                ? new Response(hostPage(u.includes('/n1/') ? 0 : 1024 ** 3), {status: 200})
+                : json({}))});
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            const byNode = await waitFor(() => within(card('opensvc')).getByRole('table', {name: 'By node'}));
+            await waitFor(() => expect(byNode.querySelector('[data-node=n2] [data-metric=memory]')).toHaveAttribute('data-level', '1.00'));
+            expect(byNode.querySelector('[data-node=n1] [data-metric=memory]')).toHaveAttribute('data-level', '0.00');
+        });
+
+        test('a share of the hosts under a tenth: to a tenth of a percent', async () => {
+            pgAnswering(hostPage(100 * 1024 ** 2));
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            await waitFor(() => expect(card('opensvc').querySelector('[data-share=memory]')).toHaveTextContent(/^2\.4% of/));
+        });
     });
 });

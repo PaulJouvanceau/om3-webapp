@@ -16,6 +16,7 @@ import useSidebarAlerts, {
 import {URL_NETWORK, URL_POOL} from '../../config/apiPath.js';
 import {endSession} from '../../app/session-end';
 import useEventStore from '../useEventStore.js';
+import logger from '../../utils/logger.js';
 
 const {sources} = vi.hoisted(() => ({sources: []}));
 
@@ -109,6 +110,16 @@ describe('applySidebarEvent', () => {
         applySidebarEvent(state, 'InstanceMonitorDeleted', {path: 'ns/svc/a', node: 'n2'});
         applySidebarEvent(state, 'ObjectDeleted', {path: 'ns/svc/b'});
         expect(Object.keys(state.orchestrations)).toEqual(['n1:ns/svc/a', 'n2']);
+    });
+
+    test('a monitor saying nothing of an orchestration: none, not done', () => {
+        const state = {objects: {}, nodeStatus: {}, heartbeatStatus: {}, volChildren: {}, clusterConfig: null, orchestrations: {}};
+        applySidebarEvent(state, 'InstanceMonitorUpdated', {path: 'ns/svc/a', node: 'n1', instance_monitor: {state: 'idle'}});
+        applySidebarEvent(state, 'NodeMonitorUpdated', {node: 'n1'});
+        expect(state.orchestrations).toEqual({
+            'n1:ns/svc/a': {path: 'ns/svc/a', node: 'n1', globalExpect: null, orchestrationId: null, since: null, done: false},
+            n1: {node: 'n1', globalExpect: null, orchestrationId: null, since: null, done: false},
+        });
     });
 
     test('applies object, node and heartbeat events, and object deletions', () => {
@@ -462,6 +473,46 @@ describe('useSidebarAlerts', () => {
         });
         expect(sources).toHaveLength(2);
         expect(sources[1].options.headers.Authorization).toBe('Bearer tok2');
+    });
+
+    test('disabled, the sign-in screens: no stream opened, no list polled', async () => {
+        renderHook(() => useSidebarAlerts({enabled: false}));
+        await settle();
+        await act(async () => {
+            vi.advanceTimersByTime(SIDEBAR_USAGE_REFRESH_MS);
+        });
+        expect(sources).toHaveLength(0);
+        expect(usageCalls()).toHaveLength(0);
+    });
+
+    test('a stream failing twice, or of no status, reconnects once; failing after unmount, not at all', async () => {
+        const {unmount} = renderHook(() => useSidebarAlerts());
+        act(() => {
+            sources[0].onerror(undefined);
+            sources[0].onerror({status: 502});
+        });
+        expect(logger.warn).toHaveBeenCalledWith('Sidebar event stream error, reconnecting', '');
+        await act(async () => {
+            vi.advanceTimersByTime(SIDEBAR_RECONNECT_MS);
+        });
+        expect(sources).toHaveLength(2);
+        unmount();
+        act(() => {
+            sources[1].onerror({status: 502});
+        });
+        await act(async () => {
+            vi.advanceTimersByTime(SIDEBAR_RECONNECT_MS * 2);
+        });
+        expect(sources).toHaveLength(2);
+    });
+
+    test('lists answered without items: none', async () => {
+        fetch.mockImplementation(() => answer({}));
+        renderHook(() => useSidebarAlerts());
+        await settle();
+        expect(useMenuState.getState().pools).toEqual([]);
+        expect(useMenuState.getState().networks).toEqual([]);
+        expect(useMenuState.getState().usageReads).toEqual({pools: {read: true, error: null}, networks: {read: true, error: null}});
     });
 
     test('closes the stream on unmount', () => {

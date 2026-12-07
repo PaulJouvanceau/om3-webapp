@@ -58,6 +58,12 @@ describe("requestConsoleTicket", () => {
         expect(global.fetch.mock.calls[0][0]).toBe("/api/node/name/n1/instance/path/ns1/svc/web/console");
     });
 
+    test("asks a graphical console when told to", async () => {
+        global.fetch = vi.fn().mockResolvedValue({ok: true, json: async () => ({ticket: "T", port: 1216})});
+        await requestConsoleTicket({...target, graphics: true});
+        expect(global.fetch.mock.calls[0][0]).toBe("/api/node/name/n1/instance/path/ns1/svc/web/console?rid=container%231&graphics=true");
+    });
+
     test("says why the api refused", async () => {
         global.fetch = vi.fn().mockResolvedValue({
             ok: false,

@@ -62,6 +62,7 @@ describe('the instances up, typed in', () => {
         expect(parseCount('<3')).toEqual({op: '<', value: 3});
         expect(parseCount('')).toBeNull();
         expect(parseCount('  ')).toBeNull();
+        expect(parseCount(null)).toBeNull();
         expect(parseCount('two')).toBeUndefined();
         expect(parseCount('>-1')).toBeUndefined();
     });
@@ -71,6 +72,9 @@ describe('the instances up, typed in', () => {
         expect(countKept(1, parseCount('>0'))).toBe(true);
         expect(countKept(0, parseCount('>0'))).toBe(false);
         expect(countKept(2, parseCount('<=1'))).toBe(false);
+        expect(countKept(1, parseCount('<2'))).toBe(true);
+        expect(countKept(2, parseCount('<2'))).toBe(false);
+        expect(countKept(2, parseCount('>=2'))).toBe(true);
         expect(countKept(2, null)).toBe(true);
         expect(countKept(undefined, parseCount('0'))).toBe(false);
     });

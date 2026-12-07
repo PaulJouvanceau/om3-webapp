@@ -18,6 +18,52 @@ describe('the drafts and arguments of the form', () => {
     });
 });
 
+describe('the fields of a schema, and the values they give back', () => {
+    test('a type that may be null: the type besides; a list of texts as lines, of anything else as JSON', () => {
+        const fields = formFields({
+            type: 'object',
+            properties: {
+                name: {type: ['null', 'string']},
+                tags: {type: 'array', items: {type: 'string'}},
+                ports: {type: 'array', items: {type: 'integer'}},
+            },
+        }, {});
+        expect(fields.map((f) => [f.name, f.kind])).toEqual([['name', 'string'], ['tags', 'lines'], ['ports', 'json']]);
+    });
+
+    test('a schema of no properties nor list of the required: the arguments of the call, none required', () => {
+        expect(formFields({type: 'object', required: 'path'}, {path: 'a', count: 2}).map((f) => [f.name, f.kind, f.required]))
+            .toEqual([['path', 'json', false], ['count', 'json', false]]);
+    });
+
+    test('a value not of the kind of its control: shown as JSON', () => {
+        expect(draftOf({kind: 'lines'}, 'a')).toBe('"a"');
+        expect(draftOf({kind: 'string'}, {a: 1})).toBe('{"a":1}');
+        expect(draftOf({kind: 'lines'}, ['a', 'b'])).toBe('a\nb');
+    });
+
+    test('a box left unticked the call did not set: unset; one it set: false', () => {
+        const fields = [{name: 'force', kind: 'boolean'}];
+        expect(argumentsOf(fields, {force: false}, {})).toEqual({args: {}, errors: {}});
+        expect(argumentsOf(fields, {force: false}, {force: true})).toEqual({args: {force: false}, errors: {}});
+        expect(argumentsOf(fields, {force: true}, {})).toEqual({args: {force: true}, errors: {}});
+    });
+
+    test('a number: left empty unset, not a number an error, else the number', () => {
+        const fields = [{name: 'count', kind: 'number'}];
+        expect(argumentsOf(fields, {count: ' '}, {count: 2})).toEqual({args: {}, errors: {}});
+        expect(argumentsOf(fields, {count: 'many'}, {})).toEqual({args: {}, errors: {count: 'A number is required.'}});
+        expect(argumentsOf(fields, {count: '3'}, {})).toEqual({args: {count: 3}, errors: {}});
+    });
+
+    test('lines: none, and none set by the call, unset; none where the call set some, an empty list', () => {
+        const fields = [{name: 'tags', kind: 'lines'}];
+        expect(argumentsOf(fields, {tags: '\n '}, {})).toEqual({args: {}, errors: {}});
+        expect(argumentsOf(fields, {tags: ''}, {tags: ['a']})).toEqual({args: {tags: []}, errors: {}});
+        expect(argumentsOf(fields, {tags: 'a\n\nb'}, {})).toEqual({args: {tags: ['a', 'b']}, errors: {}});
+    });
+});
+
 describe('the validation by the input schema', () => {
     test('a schema that cannot be compiled: no validator, nothing said by it', () => {
         expect(compileSchema(null)).toBeNull();
@@ -69,6 +115,15 @@ describe('AiArgumentsForm', () => {
         expect(screen.getByText('How to run.')).toBeInTheDocument();
         fireEvent.change(mode, {target: {value: 'safe'}});
         expect(onChange).toHaveBeenCalledWith('mode', 'safe');
+    });
+
+    test('a box: ticked and unticked as told, its error under it', () => {
+        const onChange = vi.fn();
+        const fields = formFields({type: 'object', properties: {force: {type: 'boolean'}}}, {});
+        render(<AiArgumentsForm fields={fields} drafts={{force: false}} errors={{force: 'must be boolean'}} onChange={onChange}/>);
+        fireEvent.click(screen.getByRole('checkbox', {name: 'force'}));
+        expect(onChange).toHaveBeenCalledWith('force', true);
+        expect(screen.getByText('must be boolean')).toBeInTheDocument();
     });
 
     test('an error of no field: shown as an alert under the form', () => {

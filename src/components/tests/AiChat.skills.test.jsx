@@ -3,6 +3,7 @@ import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {axe} from 'vitest-axe';
 import AiChat from '../AiChat.jsx';
+import AiComposer from '../AiComposer.jsx';
 import {MemoryRouter} from 'react-router-dom';
 import {AiChatProvider} from '../../context/AiChatProvider.jsx';
 
@@ -143,6 +144,29 @@ describe('the skills of the assistant, asked with /', () => {
         expect(sent()).toMatchObject({prompt: '/node-maintenance', skill: 'node-maintenance'});
         await screen.findByText('Done.');
         expect(tag('node-maintenance')).toBeNull();
+    });
+
+    test('the option the arrows reach scrolled into sight; a press on an option leaves the focus in the box', async () => {
+        const scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView;
+        try {
+            await renderReady();
+            fireEvent.change(box(), {target: {value: '/'}});
+            await waitFor(() => expect(list()).not.toBeNull());
+            fireEvent.keyDown(box(), {key: 'ArrowDown'});
+            const option = within(list()).getAllByRole('option')[1];
+            expect(scrollIntoView.mock.instances.at(-1)).toBe(option);
+            expect(scrollIntoView).toHaveBeenLastCalledWith({block: 'nearest'});
+            expect(fireEvent.mouseDown(option)).toBe(false);
+        } finally {
+            delete Element.prototype.scrollIntoView;
+        }
+    });
+
+    test('without a provider, the composer says what it needs', () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(() => render(<AiComposer inputRef={{current: null}}/>)).toThrow('AiComposer needs an AiChatProvider');
+        console.error.mockRestore();
     });
 
     test('the words typed after the skill are the message, a click or Tab choosing it, not Shift+Tab', async () => {

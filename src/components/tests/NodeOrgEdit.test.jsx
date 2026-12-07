@@ -1,6 +1,6 @@
 import {act, renderHook, waitFor} from '@testing-library/react';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
-import {useOrgEdit} from '../NodeOrgEdit';
+import {propertyKeyword, useOrgEdit} from '../NodeOrgEdit';
 import {useActionTracker} from '../../app/action-tracker';
 
 /** What the actions tray holds: label, subject, state, reason. */
@@ -68,5 +68,35 @@ describe('useOrgEdit', () => {
         expect(result.current.error).toBe('network down');
         expect(result.current.count).toBe(1);
         expect(tray()).toEqual([['nodePanel.orgEdit.tray:1', 'n1', 'refused', 'network down']]);
+    });
+
+    test('a value typed back to the one written: no longer a change', async () => {
+        const result = await edited();
+        act(() => result.current.change('node.loc_city', 'Paris'));
+        expect(result.current.count).toBe(0);
+        expect(result.current.valueOf('node.loc_city')).toBe('Paris');
+    });
+
+    test('a write refused with no words: its status kept to show', async () => {
+        patch = async () => new Response('', {status: 500});
+        const result = await edited();
+        await act(() => result.current.apply());
+        expect(result.current.error).toBe('HTTP 500');
+    });
+
+    test('the values not read, the daemon saying nothing: its status said, no form', async () => {
+        global.fetch.mockImplementation(async () => new Response('', {status: 503}));
+        const {result} = renderHook(() => useOrgEdit('n1', {reload, t}));
+        await act(() => result.current.start([{name: 'loc_city'}]));
+        expect(result.current.readError).toBe('HTTP 503');
+        expect(result.current.editing).toBe(false);
+    });
+});
+
+describe('propertyKeyword', () => {
+    test('node.<name>, but the environment and the listener port', () => {
+        expect(propertyKeyword('loc_city')).toBe('node.loc_city');
+        expect(propertyKeyword('node_env')).toBe('node.env');
+        expect(propertyKeyword('listener_port')).toBe('listener.port');
     });
 });

@@ -124,6 +124,12 @@ describe('Term', () => {
         render(<Term term="nope">Plain</Term>);
         expect(screen.getByText('Plain')).not.toHaveAttribute('data-term');
     });
+
+    test('no label given: the name of the term, or the key the glossary does not hold', () => {
+        render(<><Term term="node"/><Term term="nope"/></>);
+        expect(screen.getByText('Node')).toHaveAttribute('data-term', 'node');
+        expect(screen.getByText('nope')).not.toHaveAttribute('data-term');
+    });
 });
 
 describe('PageIntro', () => {
@@ -229,5 +235,17 @@ describe('Glossary', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Show the 2 hidden page introductions again'}));
         expect(localStorage.getItem('om3-webapp.hiddenIntros')).toBeNull();
         expect(screen.queryByRole('button', {name: /hidden page introduction/})).not.toBeInTheDocument();
+    });
+
+    test('a term linked to scrolled into view', () => {
+        const scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView;
+        try {
+            renderAt('/glossary#term-frozen', <Glossary/>);
+            expect(scrollIntoView).toHaveBeenCalledWith({block: 'center'});
+            expect(scrollIntoView.mock.instances[0]).toBe(document.getElementById('term-frozen'));
+        } finally {
+            delete Element.prototype.scrollIntoView;
+        }
     });
 });

@@ -37,10 +37,22 @@ vi.mock('../ObjectTabs', () => ({
     ObjectResources: ({path}) => <div data-testid="object-resources">{path}</div>,
     ObjectSchedules: ({path}) => <div data-testid="object-schedules">{path}</div>,
 }));
+vi.mock('../InstanceRecord', async (importOriginal) => ({
+    ...(await importOriginal()),
+    ObjectUsage: ({path}) => <div data-testid="object-usage">{path}</div>,
+}));
+vi.mock('../ClusterUsage', () => ({ClusterUsage: () => <div data-testid="cluster-usage">usage of the cluster</div>}));
+vi.mock('../VolumeFiles', async (importOriginal) => ({
+    ...(await importOriginal()),
+    VolumeFiles: ({path}) => <div data-testid="volume-files">{path}</div>,
+}));
+// The nodes of the cluster, in their order: none read, unless a test says them.
+const mockNodeOrder = vi.hoisted(() => ({value: null}));
+vi.mock('../../hooks/useClusterNodeOrder', () => ({useClusterNodeOrder: () => mockNodeOrder.value}));
 vi.mock('../NetworkDetails', () => ({default: ({name}) => <div data-testid="network-details">{name}</div>}));
 vi.mock('../StorePanel', () => ({
     StoreOverview: ({name}) => <div data-testid="store-overview">{name}</div>,
-    StoreSnapshots: ({name}) => <div data-testid="store-snapshots">{name}</div>,
+    StoreSnapshots: ({name, path}) => <div data-testid="store-snapshots">{name ?? `of ${path}`}</div>,
     StoreConfig: ({name, onDeleted}) => <div data-testid="store-config">{name}<button onClick={() => onDeleted(name)}>delete store</button></div>,
 }));
 vi.mock('../ArrayPanel', () => ({
@@ -388,6 +400,61 @@ describe('record panels', () => {
         fireEvent.click(within(panel).getByRole('button', {name: 'orchestration logs'}));
         expect(screen.getByTestId('search')).toHaveTextContent('peektab=logs');
         expect(within(panel).getByTestId('logs')).toHaveTextContent(/where ORCHESTRATION_ID=0cbb5d5e$/);
+        // Back to all the logs of the object.
+        fireEvent.click(within(panel).getByRole('button', {name: 'Show all the logs'}));
+        expect(within(panel).getByTestId('logs')).toHaveTextContent(/^instance ns1\/svc\/web on node1\+node2$/);
+    });
+
+    test('the cluster: its usage that of opensvc on the nodes; its logs those of the daemons of its nodes, in their order', () => {
+        mockNodeOrder.value = ['node2', 'node1'];
+        try {
+            renderPeek('/nodes?peek=object:cluster&peektab=usage');
+            const panel = screen.getByRole('dialog', {name: 'cluster'});
+            expect(within(panel).getByTestId('cluster-usage')).toBeInTheDocument();
+            expect(within(panel).queryByTestId('object-usage')).not.toBeInTheDocument();
+            fireEvent.click(within(panel).getByRole('tab', {name: 'Logs'}));
+            expect(within(panel).getByTestId('logs')).toHaveTextContent(/^node .* on node2\+node1$/);
+        } finally {
+            mockNodeOrder.value = null;
+        }
+    });
+
+    test('a service has the usage of its instances on a tab', () => {
+        renderPeek('/nodes?peek=object:ns1/svc/web&peektab=usage');
+        expect(within(screen.getByRole('dialog', {name: 'ns1/svc/web'})).getByTestId('object-usage')).toHaveTextContent('ns1/svc/web');
+    });
+
+    test('a vol has its files on a tab', () => {
+        store.set({objectInstanceStatus: {'ns1/vol/data': {n1: {}}}});
+        try {
+            renderPeek('/nodes?peek=object:ns1/vol/data&peektab=files');
+            expect(within(screen.getByRole('dialog', {name: 'ns1/vol/data'})).getByTestId('volume-files')).toHaveTextContent('ns1/vol/data');
+        } finally {
+            store.reset();
+        }
+    });
+
+    test('a service with a sync resource keeping snapshots: the snapshots of the object across the stores on its tab', () => {
+        store.set({objectInstanceStatus: {'ns1/svc/web': {node1: {resources: {'sync#1': {type: 'sync.store'}}}}}});
+        try {
+            renderPeek('/objects?peek=object:ns1/svc/web&peektab=snapshots');
+            expect(within(screen.getByRole('dialog', {name: 'ns1/svc/web'})).getByTestId('store-snapshots')).toHaveTextContent('of ns1/svc/web');
+        } finally {
+            store.reset();
+        }
+    });
+
+    test('the root namespace: its configuration, at /, deleted by those who may write it', () => {
+        mockGrants.value = {squatter: null};
+        store.set({objectStatus: {'/': {avail: 'n/a'}}});
+        try {
+            renderPeek('/objects?peek=namespace:root');
+            fireEvent.click(within(screen.getByRole('dialog', {name: 'root'})).getByRole('button', {name: 'Namespace actions'}));
+            expect(within(screen.getByRole('menu', {name: 'Namespace actions'})).getByRole('menuitem', {name: 'Delete'})).toBeEnabled();
+        } finally {
+            mockGrants.value = {};
+            store.reset();
+        }
     });
 
     test('an array opens on its overview, its configuration on a tab; deleted there, its panel closed', () => {

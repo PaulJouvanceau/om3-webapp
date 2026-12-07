@@ -223,4 +223,90 @@ describe('ContainerLogs', () => {
             Object.assign(URL, saved);
         }
     });
+
+    /** A body whose chunks the test sends: `push(text)`, `fail(error)`. */
+    const held = () => {
+        const pending = [];
+        const control = {
+            push: (text) => pending.shift().resolve({value: new TextEncoder().encode(text), done: false}),
+            fail: (error) => pending.shift().reject(error),
+            end: () => pending.shift().resolve({done: true}),
+            waiting: () => pending.length,
+        };
+        control.answer = () => ({ok: true, status: 200, body: {getReader: () => ({
+            read: () => new Promise((resolve, reject) => pending.push({resolve, reject})),
+        })}});
+        return control;
+    };
+
+    test('another error of the daemon: said with its status', async () => {
+        answers(() => ({ok: false, status: 500}));
+        render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']}/>);
+        expect(await screen.findByText('HTTP error! status: 500')).toBeInTheDocument();
+    });
+
+    test('the last line of a stream ended without its line end: shown all the same', async () => {
+        answers(ok(['one\ntwo'], {ends: true}));
+        render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']} upNodes={[]}/>);
+        await waitFor(() => expect(lines()).toEqual(['one', 'two']));
+    });
+
+    test('a search matching none of the lines: said so', async () => {
+        answers(ok(['level=info ready\n']));
+        render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']}/>);
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        fireEvent.change(screen.getByPlaceholderText('Search logs...'), {target: {value: 'panic'}});
+        expect(screen.getByText('No logs match current filters')).toBeInTheDocument();
+    });
+
+    test('no longer followed: the lines coming counted on the button back to the end, which follows again', async () => {
+        const stream = held();
+        answers(stream.answer);
+        render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']}/>);
+        await waitFor(() => expect(stream.waiting()).toBe(1));
+        await act(async () => stream.push('one\n'));
+        fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+        expect(screen.getByRole('button', {name: 'Follow'})).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', {name: 'Latest lines'})).toBeInTheDocument();
+        await act(async () => stream.push('two\nthree\n'));
+        fireEvent.click(screen.getByRole('button', {name: '2 new lines'}));
+        expect(screen.getByRole('button', {name: 'Following'})).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Follow'}));
+        expect(screen.getByRole('button', {name: 'Following'})).toBeInTheDocument();
+    });
+
+    test.each([
+        ['a chunk', (stream) => stream.push('late\n')],
+        ['an error', (stream) => stream.fail(Object.assign(new Error('aborted'), {name: 'AbortError'}))],
+    ])('paused while a read waits, %s coming after: not shown, nothing read again', async (_, after) => {
+        const stream = held();
+        answers(stream.answer);
+        render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']} upNodes={['n1']}/>);
+        await waitFor(() => expect(stream.waiting()).toBe(1));
+        await act(async () => stream.push('one\n'));
+        fireEvent.click(screen.getByRole('button', {name: 'Pause'}));
+        await act(async () => after(stream));
+        expect(lines()).toEqual(['one']);
+        expect(screen.queryByText(/were lost/)).not.toBeInTheDocument();
+        await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test('a stream that lasted, then ended while up: read again after a second, not later as one ending at once', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        try {
+            const stream = held();
+            answers(stream.answer, ok([]));
+            render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']} upNodes={['n1']}/>);
+            await waitFor(() => expect(stream.waiting()).toBe(1));
+            await act(async () => { await vi.advanceTimersByTimeAsync(11000); });
+            await act(async () => stream.end());
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

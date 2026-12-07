@@ -72,6 +72,11 @@ describe("Highlight", () => {
     // The character itself matched whole.
     expect(marked("x-İ-y", "i̇")).toEqual({ text: "x-İ-y", marks: ["İ"] });
   });
+
+  test("a match begun inside a character an earlier match marked: not marked again", () => {
+    // "İİİ" lowered "i̇i̇i̇": the dot then an i, twice, the second from inside the second İ.
+    expect(marked("İİİ", "\u0307i")).toEqual({ text: "İİİ", marks: ["İİ"] });
+  });
 });
 
 function Search() {
@@ -100,6 +105,30 @@ describe("GlobalSearch", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
     expect(screen.getByRole("dialog", { name: "Search the cluster" })).toBeInTheDocument();
+  });
+
+  test("over another modal dialog, / left to it; Ctrl K opens the palette still", () => {
+    renderSearch();
+    const modal = document.body.appendChild(document.createElement("div"));
+    modal.setAttribute("aria-modal", "true");
+    try {
+      expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(true);
+      expect(screen.queryByRole("dialog", { name: "Search the cluster" })).not.toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+      expect(screen.getByRole("dialog", { name: "Search the cluster" })).toBeInTheDocument();
+    } finally {
+      modal.remove();
+    }
+  });
+
+  test("on a Mac, the shortcut said with its command key", () => {
+    const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    try {
+      renderSearch();
+      expect(screen.getByRole("button", { name: /Search the cluster/ }).querySelector("kbd")).toHaveTextContent("⌘K");
+    } finally {
+      platform.mockRestore();
+    }
   });
 
   test("in a field, Ctrl K and / its own: no palette, the key not taken", () => {
@@ -418,6 +447,49 @@ describe("GlobalSearch, the palette itself", () => {
     middle.focus();
     expect(fireEvent.keyDown(middle, { key: "Tab" })).toBe(true);
     expect(middle).toHaveFocus();
+  });
+
+  test("the arrows wrap around the results, the active one scrolled into view; none, the arrows and Enter do nothing", async () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      renderSearch();
+      open();
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "dns" } });
+      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      const last = screen.getAllByRole("option")[1]!;
+      expect(last).toHaveAttribute("aria-selected", "true");
+      expect(scrolled.at(-1)).toBe(last);
+      // Delete forgets a record shown recently, not a result.
+      expect(fireEvent.keyDown(input, { key: "Delete" })).toBe(true);
+      expect(screen.getAllByRole("option")).toHaveLength(2);
+      fireEvent.change(input, { target: { value: "zzz" } });
+      await screen.findByText("Nothing matches “zzz”.");
+      expect(fireEvent.keyDown(input, { key: "ArrowDown" })).toBe(true);
+      expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true);
+      expect(screen.getByRole("dialog", { name: "Search the cluster" })).toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  test("a kind that could not be read said in its group; more of a kind in scope than shown, said to refine", async () => {
+    const many: SearchIndex = {
+      entries: Array.from({ length: 25 }, (_, i) => ({ kind: "node" as const, id: `n${String(i)}`, label: `n${String(i)}`, context: [] })),
+      failed: ["network"],
+    };
+    renderSearch(vi.fn(() => Promise.resolve(many)));
+    open();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "n" } });
+    expect(await screen.findByText(/This kind could not be read\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show more nodes" }));
+    expect(screen.getAllByRole("option")).toHaveLength(20);
+    expect(screen.getByText("More match: refine the search.")).toBeInTheDocument();
   });
 
   test("more of a kind than the few shown: a button shows them all, the field keeping the focus", async () => {

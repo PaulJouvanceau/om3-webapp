@@ -228,6 +228,74 @@ describe('Resources', () => {
         expect(rows()[0][4]).toMatch(/^warn/);
     });
 
+    test('sorted by node, resource, type, flags and label; a third click the first way again', async () => {
+        renderView();
+        await waitFor(() => expect(rows()).toHaveLength(4));
+        const sort = (name) => fireEvent.click(within(table()).getByRole('button', {name: new RegExp(`^${name}`)}));
+        const key = (r) => `${r[1]} ${r[2]}`;
+        sort('Node');
+        expect(rows().map(key)).toEqual(['n1 container#1', 'n1 fs#1', 'n2 fs#1', 'n2 ip#0']);
+        sort('Resource');
+        expect(rows().map(key)).toEqual(['n1 container#1', 'n1 fs#1', 'n2 fs#1', 'n2 ip#0']);
+        sort('Resource');
+        expect(rows().map(key)).toEqual(['n2 ip#0', 'n2 fs#1', 'n1 fs#1', 'n1 container#1']);
+        sort('Resource');
+        expect(rows().map(key)).toEqual(['n1 container#1', 'n1 fs#1', 'n2 fs#1', 'n2 ip#0']);
+        sort('Type');
+        expect(rows().map((r) => r[3])).toEqual(['container.docker', 'fs.flag', 'fs.flag', 'ip.host']);
+        sort('Flags');
+        expect(rows().map((r) => r[5])).toEqual(['–', '–', 'disabled', 'monitored, 2 restarts left']);
+        sort('Label');
+        expect(rows().map((r) => r[6])).toEqual(['', '', '/srv/web', '/srv/web']);
+    });
+
+    test('a filter cleared from its popover: every line again', async () => {
+        renderView();
+        await waitFor(() => expect(rows()).toHaveLength(4));
+        pick('Node', 'n2');
+        expect(rows()).toHaveLength(2);
+        fireEvent.click(screen.getByRole('button', {name: 'Clear the Node filter'}));
+        expect(rows()).toHaveLength(4);
+    });
+
+    test('Refresh reads the list again', async () => {
+        renderView();
+        await waitFor(() => expect(rows()).toHaveLength(4));
+        answers = [{status: 200, body: {kind: 'ResourceList', items: ITEMS.slice(0, 2)}}];
+        fireEvent.click(screen.getByRole('button', {name: 'Refresh'}));
+        await waitFor(() => expect(rows()).toHaveLength(2));
+    });
+
+    test('no list answered: no resource said', async () => {
+        answers = [{status: 200, body: {kind: 'ResourceList', items: null}}];
+        renderView();
+        expect(await screen.findByText('No resource reported.')).toBeInTheDocument();
+    });
+
+    test('refused with nothing said: its HTTP status', async () => {
+        global.fetch = vi.fn(async () => new Response('', {status: 502}));
+        renderView();
+        expect(await screen.findByText('The resources could not be read: HTTP 502')).toBeInTheDocument();
+    });
+
+    test('no session: the reports of the instances not asked for', async () => {
+        localStorage.removeItem('authToken');
+        renderView();
+        await screen.findByRole('table', {name: 'The resources of the cluster'});
+        expect(mockRetain).not.toHaveBeenCalled();
+    });
+
+    test('a resource of no status: unknown, a dash for its status, not among the statuses to filter by', async () => {
+        answers = [{status: 200, body: {kind: 'ResourceList', items: [...ITEMS, item('ns1/svc/web', 'n1', 'app#1', '')]}}];
+        renderView();
+        await waitFor(() => expect(rows()).toHaveLength(5));
+        const line = within(table()).getAllByRole('row').find((r) => r.textContent.includes('app#1'));
+        // Said unknown to a screen reader, a dash in sight.
+        expect(within(line).getAllByRole('cell')[5]).toHaveTextContent(/^unknown–$/);
+        expect(within(screen.getByRole('group', {name: 'Status'})).getAllByRole('checkbox').map((c) => c.closest('span.flex').textContent))
+            .toEqual(['downdown1', 'upup2', 'warnwarn1']);
+    });
+
     test('read again once the instances report, a burst read once', async () => {
         vi.useFakeTimers({shouldAdvanceTime: true});
         renderView();

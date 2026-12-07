@@ -117,6 +117,40 @@ describe('TokenPage', () => {
         expect(screen.getByRole('button', {name: 'Create token'})).toBeEnabled();
     });
 
+    test('refused with no words: its status said', async () => {
+        global.fetch = vi.fn().mockResolvedValue(answer(500, undefined));
+        localStorage.setItem('refreshToken', 'r');
+        show();
+        fireEvent.click(screen.getByRole('button', {name: 'Create token'}));
+        expect(await screen.findByText('No token: HTTP 500')).toBeInTheDocument();
+    });
+
+    test('a lifetime typed; none, Enter creates nothing', async () => {
+        localStorage.setItem('refreshToken', 'r');
+        global.fetch = vi.fn().mockResolvedValue(answer(200, {access_token: 'tok'}));
+        show('');
+        const lifetime = screen.getByRole('textbox', {name: 'Lifetime'});
+        fireEvent.change(lifetime, {target: {value: ''}});
+        expect(screen.getByRole('button', {name: 'Create token'})).toBeDisabled();
+        fireEvent.submit(lifetime.closest('form'));
+        expect(global.fetch).not.toHaveBeenCalled();
+        fireEvent.change(lifetime, {target: {value: '2h'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Create token'}));
+        await screen.findByRole('textbox', {name: 'Token'});
+        expect(global.fetch.mock.calls[0][0]).toBe('/api/auth/token?access_duration=2h&refresh=false');
+    });
+
+    test('a role picked then unpicked: all the grants again; a role of no namespace listed, none to narrow to', () => {
+        mockGrants.value = {admin: null, guest: ['ns3']};
+        show('');
+        fireEvent.click(screen.getByRole('checkbox', {name: 'admin'}));
+        expect(screen.queryByRole('combobox', {name: 'Namespace'})).toBeNull();
+        expect(screen.queryByText('None picked: the token carries all your grants.')).toBeNull();
+        fireEvent.click(screen.getByRole('checkbox', {name: 'admin'}));
+        expect(screen.getByRole('checkbox', {name: 'admin'})).not.toBeChecked();
+        expect(screen.getByText('None picked: the token carries all your grants.')).toBeInTheDocument();
+    });
+
     test('storage refused: no session read, the username and password asked', () => {
         const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
             throw new Error('denied');

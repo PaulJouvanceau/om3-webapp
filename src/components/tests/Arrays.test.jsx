@@ -15,14 +15,15 @@ vi.mock('../../hooks/useGrants', () => ({
 }));
 // The panel and the wizard, on their own tested elsewhere: here, what they are given.
 vi.mock('../RecordPanels', () => ({
-    ArrayDetailPanel: ({name, onDeleted}) => (name ? (
-        <div data-testid="array-panel">{name}<button onClick={() => onDeleted(name)}>deleted</button></div>
+    ArrayDetailPanel: ({name, onDeleted, onClose}) => (name ? (
+        <div data-testid="array-panel">{name}<button onClick={() => onDeleted(name)}>deleted</button><button onClick={onClose}>close panel</button></div>
     ) : null),
 }));
 vi.mock('../SectionWizard', () => ({
-    SectionWizard: ({section, items, nodes, onSaved}) => (
+    SectionWizard: ({section, items, nodes, onSaved, onClose}) => (
         <div role="dialog" aria-label="New array" data-section={section} data-taken={items.map((i) => i.name).join(' ')} data-nodes={nodes.join(' ')}>
             <button onClick={() => onSaved('xt1')}>save xt1</button>
+            <button onClick={onClose}>cancel</button>
         </div>
     ),
 }));
@@ -251,5 +252,34 @@ describe('Arrays', () => {
         fireEvent.click(within(screen.getByTestId('array-panel')).getByRole('button', {name: 'deleted'}));
         expect(screen.queryByTestId('array-panel')).toBeNull();
         await waitFor(() => expect(cards(list).map((c) => c.getAttribute('data-array'))).toEqual(['emc1']));
+    });
+
+    test('the last one deleted, the daemon answering no list: the panel closed, none said', async () => {
+        items = [{name: 'pure1', type: 'pure'}];
+        render(<Arrays/>, {wrapper: MemoryRouter});
+        await screen.findByRole('list', {name: 'Arrays'});
+        fireEvent.click(screen.getByRole('button', {name: 'Open the array pure1'}));
+        items = null;
+        fireEvent.click(within(screen.getByTestId('array-panel')).getByRole('button', {name: 'deleted'}));
+        expect(await screen.findByText('No array: the cluster configuration declares none.')).toBeInTheDocument();
+        expect(screen.queryByTestId('array-panel')).toBeNull();
+    });
+
+    test('its panel closed: no array selected', async () => {
+        render(<Arrays/>, {wrapper: MemoryRouter});
+        await screen.findByRole('list', {name: 'Arrays'});
+        fireEvent.click(screen.getByRole('button', {name: 'Open the array pure1'}));
+        fireEvent.click(screen.getByRole('button', {name: 'close panel'}));
+        expect(screen.queryByTestId('array-panel')).toBeNull();
+    });
+
+    test('the wizard cancelled: closed, nothing added', async () => {
+        render(<Arrays/>, {wrapper: MemoryRouter});
+        const list = await screen.findByRole('list', {name: 'Arrays'});
+        fireEvent.click(list.querySelector('[data-new-array]'));
+        await screen.findByRole('dialog', {name: 'New array'});
+        fireEvent.click(screen.getByRole('button', {name: 'cancel'}));
+        expect(screen.queryByRole('dialog', {name: 'New array'})).toBeNull();
+        expect(cards(list).map((c) => c.getAttribute('data-array'))).toEqual(['emc1', 'pure1']);
     });
 });

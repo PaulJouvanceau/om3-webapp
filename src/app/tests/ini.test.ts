@@ -51,4 +51,10 @@ describe("the sections of a file as om3 reads them", () => {
     // An inline comment no quote: the value continued.
     expect(headers("[a]\nk = v # c\n    [1]\n[b]")).toEqual(["a", "b"]);
   });
+
+  test("a quoted value closed on its line continues nothing; a line neither key nor section skipped", () => {
+    expect(headers('[a]\nk = """x"""\n    [b]')).toEqual(["a", "b"]);
+    expect(headers("[a]\nk = `x`\n    [b]")).toEqual(["a", "b"]);
+    expect(headers("[a]\nstray words\n    [b]")).toEqual(["a", "b"]);
+  });
 });

@@ -74,4 +74,63 @@ describe('usePgReadings', () => {
         expect(reads).toBeGreaterThan(before);
         second.unmount();
     });
+
+    const urls = () => fetch.mock.calls.map(([url]) => String(url));
+
+    test('no node asked for: nothing read, nothing told', async () => {
+        answers = [page(100, 1000000)];
+        const {result} = renderHook(() => usePgReadings([]));
+        await settle();
+        expect(reads).toBe(0);
+        expect(result.current.totals).toEqual({});
+        expect(result.current.errors).toEqual({});
+    });
+
+    test('an object asked for on a node another view reads already: read at once, its groups asked by path', async () => {
+        answers = [page(100, 1000000)];
+        const node = renderHook(() => usePgReadings(['n1']));
+        await settle();
+        expect(urls()).toEqual(['/api/node/name/n1/metrics/pg']);
+        const object = renderHook(() => usePgReadings(['n1'], {paths: ['ns1/svc/web']}));
+        await settle();
+        expect(urls()).toEqual(['/api/node/name/n1/metrics/pg', '/api/node/name/n1/metrics/pg?path=ns1%2Fsvc%2Fweb']);
+        object.unmount();
+        node.unmount();
+    });
+
+    test('an object two views ask for, one leaving: still asked by path for the other', async () => {
+        answers = [page(100, 1000000)];
+        const first = renderHook(() => usePgReadings(['n1'], {paths: ['ns1/svc/web']}));
+        const second = renderHook(() => usePgReadings(['n1'], {paths: ['ns1/svc/web']}));
+        await settle();
+        first.unmount();
+        const before = reads;
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(12000);
+        });
+        expect(reads).toBeGreaterThan(before);
+        expect(urls().at(-1)).toBe('/api/node/name/n1/metrics/pg?path=ns1%2Fsvc%2Fweb');
+        second.unmount();
+    });
+
+    test('a node failing: why told; no longer asked for while its read failed, nothing told', async () => {
+        fetch.mockImplementation(async () => new Response('down', {status: 500}));
+        const {result, unmount} = renderHook(() => usePgReadings(['n1']));
+        await settle();
+        expect(result.current.errors).toEqual({n1: 'HTTP 500'});
+        unmount();
+        // Read again, the view leaving before the answer: the failure kept to itself.
+        let fail;
+        fetch.mockImplementation(() => new Promise((_, reject) => {
+            fail = reject;
+        }));
+        const left = renderHook(() => usePgReadings(['n1']));
+        await settle();
+        left.unmount();
+        await act(async () => fail(new Error('Failed to fetch')));
+        fetch.mockImplementation(() => new Promise(() => {}));
+        const next = renderHook(() => usePgReadings(['n1']));
+        expect(next.result.current.errors).toEqual({});
+        next.unmount();
+    });
 });

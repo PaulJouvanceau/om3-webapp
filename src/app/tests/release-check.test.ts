@@ -47,6 +47,13 @@ describe("compareVersions, pre-releases in words and numbers", () => {
     expect(compareVersions("1.0.0-alpha", "1.0.0-beta")).toBe(-1);
     expect(compareVersions("1.0.0-beta", "1.0.0-alpha")).toBe(1);
   });
+
+  test("the fewer parts the earlier: a missing number a zero, a shorter pre-release before a longer one", () => {
+    expect(compareVersions("1.0.0", "1.0")).toBe(0);
+    expect(compareVersions("1.1.0", "1.0")).toBe(1);
+    expect(compareVersions("1.0.0-rc", "1.0.0-rc.1")).toBe(-1);
+    expect(compareVersions("1.0.0-rc.1", "1.0.0-rc")).toBe(1);
+  });
 });
 
 describe("the opt-in to the release check", () => {

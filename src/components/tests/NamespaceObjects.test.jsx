@@ -155,4 +155,20 @@ describe('NamespaceObjects', () => {
         expect(items).toContain('delete');
         expect(items.every((item) => ['abort', 'delete', 'purge'].includes(item))).toBe(true);
     });
+
+    test('an object unchecked, or all unchecked at once: no longer selected', () => {
+        renderList('services');
+        const web = screen.getByRole('checkbox', {name: 'Select object prod/svc/web'});
+        fireEvent.click(web);
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        fireEvent.click(web);
+        expect(web).not.toBeChecked();
+        expect(screen.getByText('Select objects to act on them')).toBeInTheDocument();
+        const all = screen.getByRole('checkbox', {name: 'Select all the Services'});
+        fireEvent.click(all);
+        expect(screen.getByText('2 selected')).toBeInTheDocument();
+        fireEvent.click(all);
+        expect(screen.getByRole('checkbox', {name: 'Select object prod/svc/api'})).not.toBeChecked();
+        expect(screen.getByText('Select objects to act on them')).toBeInTheDocument();
+    });
 });

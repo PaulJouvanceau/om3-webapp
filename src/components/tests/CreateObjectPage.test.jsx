@@ -104,6 +104,40 @@ describe('CreateObjectPage', () => {
         await waitFor(() => expect(where()).toBe('/objects?list=secrets&sel=test-ns%2Fsec%2Ftls&tab=keys'));
     });
 
+    test('a service created: over the services, the first list, which the address leaves unnamed', async () => {
+        sessionStorage.setItem('om3-webapp.create.d6.from', '/objects?list=services&namespace=test-ns');
+        renderPage('/create?kind=svc&ns=test-ns&draft=d6');
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'web'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Next'}));
+        fireEvent.click(await screen.findByRole('button', {name: 'Next'}));
+        fireEvent.click(await screen.findByRole('button', {name: 'Create'}));
+        await waitFor(() => expect(where()).toBe('/objects?namespace=test-ns&sel=test-ns%2Fsvc%2Fweb'));
+    });
+
+    test('no kind nor namespace in its address, or a kind not created here: a service of the root namespace', async () => {
+        renderPage('/create?kind=ccfg&draft=d7');
+        expect(region().querySelector('[data-kind=svc]')).toHaveAttribute('aria-pressed', 'true');
+        expect(within(region()).getByRole('button', {name: 'root', pressed: true})).toBeInTheDocument();
+    });
+
+    test('back to the first step: the step gone from the address', async () => {
+        renderPage('/create?kind=svc&ns=test-ns&draft=d8');
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'web'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Next'}));
+        await waitFor(() => expect(where()).toContain('step=from'));
+        fireEvent.click(screen.getByRole('button', {name: 'Back'}));
+        await waitFor(() => expect(where()).not.toContain('step='));
+        expect(where()).toContain('draft=d8');
+    });
+
+    test('no session: the stream of the objects not asked for', () => {
+        localStorage.removeItem('authToken');
+        stream.retain.mockClear();
+        const {unmount} = renderPage('/create?kind=svc&ns=test-ns&draft=d9');
+        expect(stream.retain).not.toHaveBeenCalled();
+        unmount();
+    });
+
     test('cancelled, back where it was opened from; opened in a tab of its own, to the objects', async () => {
         sessionStorage.setItem('om3-webapp.create.d4.from', '/objects?list=volumes');
         const {unmount} = renderPage('/create?kind=vol&ns=test-ns&draft=d4');

@@ -190,6 +190,31 @@ describe('SecCertificate', () => {
         expect(dialog).toHaveTextContent('The current certificate is replaced; the private key is kept.');
     });
 
+    test('create over a certificate with no private key: said the certificate is replaced, no key to keep', async () => {
+        daemon();
+        show({keyNames: ['certificate']});
+        const dialog = await askCreate();
+        expect(dialog).toHaveTextContent('The current certificate is replaced.');
+        expect(dialog).not.toHaveTextContent('the private key is kept');
+    });
+
+    test('force renew from the menu: asked first; cancelled, or the dialog closed, nothing sent', async () => {
+        daemon();
+        show({keyNames: ['certificate']});
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', {name: 'Force renew'}));
+        const dialog = screen.getByRole('dialog', {name: `Force renew: ${PATH}`});
+        expect(within(dialog).getByRole('button', {name: 'Force renew'})).toBeDisabled();
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'}));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', {name: 'Force renew'}));
+        fireEvent.keyDown(screen.getByRole('dialog'), {key: 'Escape'});
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(tray()).toEqual([]);
+    });
+
     test.each([
         [true, 'Certificate renewed: expires in 10 days'],
         [false, 'Certificate not renewed: valid until 2027-01-01'],

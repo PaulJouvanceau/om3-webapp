@@ -74,4 +74,33 @@ describe('HeartbeatRelays', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Refresh'}));
         expect(await screen.findByText(/This node is not a relay/)).toBeInTheDocument();
     });
+
+    test('a slot of no write time: stale, its write time blank', async () => {
+        served = () => json({kind: 'RelayStatusList', items: [
+            {relay: 'dev3n1', cluster_id: 'c9', cluster_name: 'prod', nodename: 'p1', node_addr: '10.0.0.9:4000'},
+        ]});
+        render(<HeartbeatRelays/>);
+        const table = await screen.findByRole('table', {name: 'Slots held by dev3n1'});
+        const row = within(table).getAllByRole('row')[1];
+        expect(row).toHaveAttribute('data-state', 'stale');
+        expect(within(row).getAllByRole('cell').at(-1)).toBeEmptyDOMElement();
+    });
+
+    test('an answer listing no slot, from a node not naming itself: not a relay', async () => {
+        global.fetch = vi.fn(async (url) => {
+            const u = String(url);
+            if (u === '/api/cluster/status?selector=cluster') return json({cluster: {config: {id: 'c1', name: 'dev3', nodes: ['dev3n1']}}});
+            if (u === '/api/relay/status') return json({kind: 'RelayStatusList'});
+            return json({detail: 'not found'}, 404);
+        });
+        render(<HeartbeatRelays/>);
+        expect(await screen.findByText(/This node is not a relay/)).toBeInTheDocument();
+        expect(screen.getByRole('heading', {level: 2})).toHaveTextContent(/^Slots held by$/);
+    });
+
+    test('a failure with nothing in its body: its status said', async () => {
+        served = () => new Response('', {status: 502});
+        render(<HeartbeatRelays/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502');
+    });
 });

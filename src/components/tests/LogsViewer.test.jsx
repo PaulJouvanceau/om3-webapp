@@ -159,6 +159,14 @@ describe('LogsViewer', () => {
             }
         });
 
+        test('given no node: nothing read', async () => {
+            mockSuccessfulFetch([]);
+            render(<LogsViewer/>);
+            await act(async () => {});
+            expect(global.fetch).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', {name: 'Following'})).toBeInTheDocument();
+        });
+
         test('shows loading spinner during fetch', async () => {
             global.fetch = vi.fn(() => new Promise(() => {
             }));
@@ -403,6 +411,19 @@ describe('LogsViewer', () => {
             expect(screen.getByText('DEBUG')).toBeInTheDocument();
             expect(screen.getByText('GET')).toBeInTheDocument();
             expect(screen.getByText('/api/test')).toBeInTheDocument();
+        });
+
+        test('a JSON entry of no message nor level: the journal message, at info; of neither message, an empty line', async () => {
+            mockSuccessfulFetch([
+                {JSON: JSON.stringify({time: baseTs}), MESSAGE: 'from the journal', __REALTIME_TIMESTAMP: baseTs * 1000},
+                {JSON: JSON.stringify({time: baseTs + 1, level: 'warn'}), __REALTIME_TIMESTAMP: (baseTs + 1) * 1000},
+            ]);
+            renderComponent();
+            const line = (await screen.findByText('from the journal')).closest('.log-line');
+            expect(line).toHaveTextContent('INFO');
+            const lines = findLogsContainer().querySelectorAll('.log-line');
+            expect(lines).toHaveLength(2);
+            expect(lines[1]).toHaveTextContent(/WARN$/);
         });
 
         test('deduplicates logs by timestamp', async () => {
@@ -760,6 +781,21 @@ describe('LogsViewer', () => {
             expect(age()).toBeNull();
         });
 
+        test('the follow button: following, stopped; not following, back to the end and following', async () => {
+            const push = controlledStreams();
+            renderComponent();
+            await push({__REALTIME_TIMESTAMP: Date.now() * 1000, MESSAGE: 'first'});
+            await screen.findByText('first');
+            const container = findLogsContainer();
+            scrolledTo(container, 490);
+            fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+            expect(screen.getByRole('button', {name: 'Follow'})).toHaveAttribute('aria-pressed', 'false');
+            container.scrollTop = 0;
+            fireEvent.click(screen.getByRole('button', {name: 'Follow'}));
+            expect(container.scrollTop).toBe(1000);
+            expect(screen.getByRole('button', {name: 'Following'})).toHaveAttribute('aria-pressed', 'true');
+        });
+
         test('back at the end by scrolling, following again', async () => {
             const push = controlledStreams();
             renderComponent();
@@ -1023,6 +1059,35 @@ describe('LogsViewer', () => {
             expect(reads).toEqual({n1: 1, n2: 2});
         });
 
+        test('cut after a line came: read again after the first wait, not a longer one', async () => {
+            vi.useFakeTimers({shouldAdvanceTime: true});
+            try {
+                const now = Date.now();
+                const cutAfterALine = () => {
+                    let reads = 0;
+                    return {
+                        getReader: () => ({
+                            read: () => (reads++ === 0
+                                ? Promise.resolve({value: new TextEncoder().encode(line(now, 'one')), done: false})
+                                : Promise.reject(new TypeError('network error'))),
+                            releaseLock: vi.fn(),
+                        }),
+                    };
+                };
+                answers(cutAfterALine, () => new MockReadableStream([line(now + 1, 'back')]));
+                renderComponent();
+                await waitFor(() => expect(screen.getByText(/was lost: reconnecting/)).toBeInTheDocument());
+                expect(logReads()).toBe(1);
+                await act(async () => {
+                    await vi.advanceTimersByTimeAsync(1100);
+                });
+                expect(logReads()).toBe(2);
+                await waitFor(() => expect(findLogsContainer()).toHaveTextContent('back'));
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         test('closed meanwhile, the viewer reads nothing again', async () => {
             answers(() => new MockReadableStream([], 0, {ends: true}));
             const {unmount} = renderComponent();
@@ -1091,6 +1156,43 @@ describe('LogsViewer', () => {
             expect(first.tagName).toBe('LI');
             expect(second.tagName).toBe('LI');
             expect(first.closest('ul')).toBe(second.closest('ul'));
+        });
+
+        test('a line picked while another is still highlighted: highlighted its whole while, from its pick', async () => {
+            vi.useFakeTimers({shouldAdvanceTime: true});
+            try {
+                const ts = Date.now() * 1000;
+                mockSuccessfulFetch(Array.from({length: 5}, (_, i) => ({__REALTIME_TIMESTAMP: ts + i * 1000, MESSAGE: `Line ${i + 1}`})));
+                renderComponent();
+                await screen.findByText('Line 5');
+                findLogsContainer().scrollTo = vi.fn();
+                const search = screen.getByPlaceholderText('Search logs...');
+                const pick = async (text) => {
+                    fireEvent.change(search, {target: {value: text}});
+                    fireEvent.click(await screen.findByText(text));
+                    act(() => {
+                        vi.advanceTimersByTime(100);
+                    });
+                };
+                await pick('Line 2');
+                act(() => {
+                    vi.advanceTimersByTime(1500);
+                });
+                await pick('Line 4');
+                const line = () => screen.getByText('Line 4').closest('.log-line');
+                expect(line()).toHaveClass('bg-accent-soft');
+                // The while of the first pick over: the second still highlighted.
+                act(() => {
+                    vi.advanceTimersByTime(1000);
+                });
+                expect(line()).toHaveClass('bg-accent-soft');
+                act(() => {
+                    vi.advanceTimersByTime(1000);
+                });
+                expect(line()).not.toHaveClass('bg-accent-soft');
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         test('a line picked while another is being scrolled to: only the last one scrolled to', async () => {

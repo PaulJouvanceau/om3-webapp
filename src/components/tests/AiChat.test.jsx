@@ -30,7 +30,7 @@ vi.mock('../../context/AuthProvider.jsx', () => ({useAuth: () => mocks.auth}));
 vi.mock('../../hooks/useClusterConfig.js', () => ({
     default: () => ({
         clusterId: mocks.clusterId,
-        clusterName: 'Lab cluster',
+        clusterName: mocks.clusterName ?? 'Lab cluster',
         agentUrl: 'https://agent.example.com:8090',
         loaded: Boolean(mocks.clusterId),
     }),
@@ -421,6 +421,56 @@ describe('AI chatbot page', () => {
         expect(screen.getByRole('button', {name: 'Send'})).toBeEnabled();
     });
     // As in oc3: one conversation at a time, no button to delete them all.
+    test('the deletion dialog cancelled deletes nothing; a deletion refused says why, the dialog open', async () => {
+        await renderReady();
+        fireEvent.click(screen.getByRole('button', {name: 'Delete Previous diagnostic'}));
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Cancel'}));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(mocks.client.deleteConversation).not.toHaveBeenCalled();
+        mocks.client.deleteConversation.mockRejectedValueOnce(new AiAgentError('http_error', 'Conversation locked.', 409));
+        fireEvent.click(screen.getByRole('button', {name: 'Delete Previous diagnostic'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Confirm deletion'}));
+        expect(await within(screen.getByRole('dialog')).findByText('Conversation locked.')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Previous diagnostic'})).toBeInTheDocument();
+    });
+    test('without a provider, the page says what it needs', () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            expect(() => render(<AiChat/>)).toThrow('AiChat needs an AiChatProvider');
+        } finally {
+            console.error.mockRestore();
+        }
+    });
+    test('a cluster of no name told: said the cluster', async () => {
+        mocks.clusterName = '';
+        try {
+            await renderReady();
+            expect(screen.getByText('Cluster')).toBeInTheDocument();
+            expect(screen.queryByText('Lab cluster')).toBeNull();
+        } finally {
+            mocks.clusterName = undefined;
+        }
+    });
+    test('what the assistant can do, in a dialog closed by its cross', async () => {
+        mocks.client.listTools = vi.fn().mockResolvedValue([]);
+        await renderReady();
+        fireEvent.click(screen.getByRole('button', {name: 'What the assistant can do'}));
+        const dialog = await screen.findByRole('dialog', {name: 'What the assistant can do'});
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Close'}));
+        expect(screen.queryByRole('dialog', {name: 'What the assistant can do'})).not.toBeInTheDocument();
+    });
+    test('an untitled conversation renamed: the field empty at first, the name typed saved', async () => {
+        mocks.client.createConversation.mockResolvedValue({id: 'new', title: ''});
+        await renderReady();
+        fireEvent.click(screen.getByRole('button', {name: 'New conversation'}));
+        await waitFor(() => expect(screen.getByRole('button', {name: 'Rename the conversation'})).toBeEnabled());
+        fireEvent.click(screen.getByRole('button', {name: 'Rename the conversation'}));
+        const field = screen.getByRole('textbox', {name: 'Conversation title'});
+        expect(field).toHaveValue('');
+        fireEvent.change(field, {target: {value: 'Named'}});
+        fireEvent.blur(field);
+        await waitFor(() => expect(mocks.client.renameConversation).toHaveBeenCalledWith('new', 'Named', expect.any(Object)));
+    });
     test('offers no deletion of every conversation at once', async () => {
         await renderReady();
         expect(screen.queryByRole('button', {name: /delete all/i})).not.toBeInTheDocument();

@@ -119,6 +119,18 @@ describe("the session", () => {
     expect(localTime(now)).toBe(`2026-11-16T15:40:12${sign}${hours}:${minutes}`);
   });
 
+  it("writes a negative offset, west of Greenwich, with a minus and its minutes", () => {
+    const date = new Date(now);
+    date.getTimezoneOffset = () => 330;
+    expect(localTime(date)).toMatch(/-05:30$/);
+  });
+
+  it("writes a positive offset, east of Greenwich, with a plus", () => {
+    const date = new Date(now);
+    date.getTimezoneOffset = () => -60;
+    expect(localTime(date)).toMatch(/\+01:00$/);
+  });
+
   it("names the rows ticked in the list, with their count", () => {
     const context = interfaceContext("/objects", new URLSearchParams(), {
       checked: { kind: "objects", ids: ["test/svc/a", "test/svc/b", "hello"] },

@@ -1,5 +1,5 @@
 import i18n from '../../i18n';
-import {actionLabel, NODE_ACTIONS, OBJECT_ACTIONS, INSTANCE_ACTIONS, RESOURCE_ACTIONS, objectActionsFor} from '../actions';
+import {actionLabel, NODE_ACTIONS, OBJECT_ACTIONS, INSTANCE_ACTIONS, RESOURCE_ACTIONS, objectActionsFor, isKeyKindAction} from '../actions';
 
 describe('actionLabel', () => {
     afterEach(async () => {
@@ -75,5 +75,13 @@ describe('objectActionsFor the key kinds', () => {
     test('a registry and a store, as om registry and om store: deleted or purged, nothing started', () => {
         expect(names('registry')).toEqual(['delete', 'purge']);
         expect(names('store')).toEqual(['delete', 'purge']);
+    });
+});
+
+describe('isKeyKindAction', () => {
+    test('offers the actions of a key kind, and none for a kind that is not a key', () => {
+        expect(isKeyKindAction('sec', 'delete')).toBe(true);
+        expect(isKeyKindAction('sec', 'purge')).toBe(false);
+        expect(isKeyKindAction('svc', 'delete')).toBe(false);
     });
 });

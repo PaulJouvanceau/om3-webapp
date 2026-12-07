@@ -138,6 +138,22 @@ describe('the confirmation card', () => {
         }
     });
 
+    test('a file of no object path, cut short; a section deleted holding no key read: each said', async () => {
+        const card = await reload(pendingConfirmation({
+            tool: {name: 'write_cluster_config', title: 'Write', destructive: true},
+            arguments: {text: '[DEFAULT]'},
+            preview: {
+                summary: {text: 'Write the cluster configuration', key: 'unknown_sentence', params: {}},
+                deleted: [{section: 'fs#3', keys: []}],
+                content: {media_type: 'text/plain', text: '[DEFAULT]\nid = 1\n', truncated: true},
+            },
+        }));
+        expect(within(card).getByText('Deletes the section fs#3, which holds no key read.')).toBeInTheDocument();
+        expect(within(card).queryByRole('list', {name: 'fs#3'})).toBeNull();
+        expect(within(card).getByRole('group', {name: 'Configuration file'})).toHaveTextContent('id = 1');
+        expect(within(card).getByText('The file is cut to keep the preview bounded.')).toBeInTheDocument();
+    });
+
     test('shows the arguments, and why, when the preview failed', async () => {
         mocks.client.run.mockImplementationOnce(replayRun('confirmation_preview_error'));
         const card = await ask('Set env.a of web');

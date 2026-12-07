@@ -60,6 +60,21 @@ describe("where Back and Forward go", () => {
     observePanelEntry(2, entry("C"), false);
     expect(forwardTarget()).toBeNull();
   });
+  test("a navigation of its own back in the history: the entries past it dropped, Forward going nowhere", () => {
+    observePanelEntry(1, entry("A"), true);
+    observePanelEntry(2, entry("B"), true);
+    observePanelEntry(3, entry("C"), true);
+    observePanelEntry(1, entry("A"), false);
+    observePanelEntry(2, entry("D"), true);
+    expect(forwardTarget()).toBeNull();
+    expect(Object.keys(JSON.parse(sessionStorage.getItem("om3.panelNav")!) as object)).toEqual(["1", "2"]);
+  });
+  test("the entries far from the one shown are forgotten, the history kept bounded", () => {
+    observePanelEntry(0, entry("A"), true);
+    observePanelEntry(1, entry("B"), true);
+    observePanelEntry(300, entry("C"), false);
+    expect(Object.keys(JSON.parse(sessionStorage.getItem("om3.panelNav")!) as object)).toEqual(["300"]);
+  });
 });
 
 /** A view whose records open over it, as the views have. */

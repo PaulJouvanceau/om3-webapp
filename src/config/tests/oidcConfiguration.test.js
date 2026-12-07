@@ -269,6 +269,28 @@ describe('oidcConfiguration (browser environment)', () => {
         );
     });
 
+    test('an IPv4 issuer next to the private ranges told public, one in them private', async () => {
+        const said = async (ip) => {
+            console.warn.mockClear();
+            await oidcConfiguration({openid: {issuer: `https://${ip}`, client_id: 'test-client'}});
+            return console.warn.mock.calls.map(([message]) => message).find((m) => m.startsWith('Issuer URL must'));
+        };
+        const PRIVATE = "Issuer URL must not point to a private or loopback IP address.";
+        const PUBLIC = "Issuer URL must use a domain name, not an IP address.";
+        expect(await said('172.15.0.1')).toBe(PUBLIC);
+        expect(await said('172.16.0.1')).toBe(PRIVATE);
+        expect(await said('172.31.0.1')).toBe(PRIVATE);
+        expect(await said('172.32.0.1')).toBe(PUBLIC);
+        expect(await said('169.1.0.1')).toBe(PUBLIC);
+        expect(await said('169.254.0.1')).toBe(PRIVATE);
+    });
+
+    test('a well-known configuration telling no scopes: the default ones asked', async () => {
+        fetch.mockResolvedValueOnce({ok: true, json: async () => ({issuer: 'https://auth.example.com'})});
+        const result = await oidcConfiguration({openid: {issuer: 'https://auth.example.com', client_id: 'test-client'}});
+        expect(result.scope).toBe('openid profile email offline_access opensvc:om3 opensvc:om3:root opensvc:om3:guest opensvc:badscope');
+    });
+
     test('falls back to default config when issuer is an IPv6 address', async () => {
         const authInfo = {openid: {issuer: 'https://[::1]', client_id: 'test-client'}};
         const result = await oidcConfiguration(authInfo);

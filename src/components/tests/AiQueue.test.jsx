@@ -149,6 +149,19 @@ describe('the message queued while the agent answers', () => {
         expect(box()).toHaveValue('');
     });
 
+    test('the replacement asked closed by Escape: the message queued kept, what is typed too', async () => {
+        await start();
+        type('Second');
+        fireEvent.click(screen.getByRole('button', {name: 'Queue'}));
+        type('Second, rather');
+        fireEvent.click(screen.getByRole('button', {name: 'Queue'}));
+        const dialog = await screen.findByRole('dialog', {name: 'Replace the queued message'});
+        fireEvent.keyDown(dialog, {key: 'Escape'});
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(within(queued()).getByText('Second')).toBeInTheDocument();
+        expect(box()).toHaveValue('Second, rather');
+    });
+
     test('waits for the decision on a confirmation, the card saying so', async () => {
         await start(replayRun('confirmation'));
         const card = await screen.findByRole('region', {name: 'Action waiting for confirmation'});

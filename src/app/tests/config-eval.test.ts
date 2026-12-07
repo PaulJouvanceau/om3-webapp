@@ -34,5 +34,6 @@ describe("what a keyword evaluates to, in words", () => {
     expect(evaluatedText({ keyword: "nodes", value: "*", evaluated: ["n1", "n2"], evaluated_text: "n1 n2" })).toBe("n1 n2");
     expect(evaluatedText({ keyword: "nodes", value: "*", evaluated: ["n1", "n2"] })).toBe('["n1","n2"]');
     expect(evaluatedText({ keyword: "x", value: "" })).toBe("");
+    expect(evaluatedText({ keyword: "name", value: "{svcname}", evaluated: "web" })).toBe("web");
   });
 });
