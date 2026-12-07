@@ -1,0 +1,223 @@
+import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
+import {MemoryRouter, useLocation} from 'react-router-dom';
+import {vi} from 'vitest';
+import Instances, {commonInstanceActions} from '../Instances';
+import useEventStore from '../../hooks/useEventStore.js';
+import {useMenuState} from '../../hooks/useSidebarAlerts';
+
+const {mockRetain, mockRelease} = vi.hoisted(() => ({mockRetain: vi.fn(), mockRelease: vi.fn()}));
+vi.mock('../../eventSourceManager', () => ({
+    retainEventReception: (...args) => {
+        mockRetain(...args);
+        return mockRelease;
+    },
+}));
+
+// The confirmation dialogs are tested on their own: here, what is confirmed.
+vi.mock('../ActionDialogManager', () => ({
+    default: ({pendingAction, target, names}) => (pendingAction === null ? null : (
+        <div role="alertdialog" aria-label={`${pendingAction.action} ${target}`}>
+            <ul aria-label="names">{(names ?? []).map((n) => <li key={n}>{n}</li>)}</ul>
+        </div>
+    )),
+}));
+
+const ZERO = '0001-01-01T00:00:00Z';
+const STATUSES = {
+    'ns1/svc/web': {
+        n1: {avail: 'up', overall: 'up', provisioned: 'true', frozen_at: ZERO, stopped_at: ZERO, last_started_at: '2026-12-07T10:00:00Z'},
+        n2: {avail: 'down', overall: 'down', provisioned: 'true', frozen_at: ZERO, stopped_at: ZERO},
+    },
+    'ns1/svc/db': {n1: {avail: 'down', overall: 'warn', provisioned: 'false', frozen_at: '2026-12-07T09:00:00Z', stopped_at: ZERO}},
+    'ns1/cfg/conf': {n1: {avail: 'n/a', overall: 'n/a', provisioned: 'n/a'}},
+};
+const MONITORS = {
+    'n1:ns1/svc/web': {state: 'idle', global_expect: 'none', local_expect: 'started', is_ha_leader: true},
+    'n2:ns1/svc/web': {state: 'idle'},
+    'n1:ns1/svc/db': {state: 'start failed', global_expect: 'started'},
+};
+const CONFIGS = {'ns1/svc/web': {n1: {topology: 'failover', orchestrate: 'ha'}}};
+// The objects, as their status says them: web up, db down and degraded, frozen; conf none of its own.
+const OBJECTS = {
+    'ns1/svc/web': {avail: 'up', overall: 'up', frozen: 'unfrozen', provisioned: 'true'},
+    'ns1/svc/db': {avail: 'down', overall: 'warn', frozen: 'frozen', provisioned: 'false'},
+};
+
+function Search() {
+    return <output data-testid="search">{decodeURIComponent(useLocation().search)}</output>;
+}
+
+describe('Instances', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        localStorage.setItem('authToken', 'tok');
+        useEventStore.setState({objectStatus: OBJECTS, objectInstanceStatus: STATUSES, instanceMonitor: MONITORS, instanceConfig: CONFIGS});
+        useMenuState.setState({objects: {'ns1/svc/web': {avail: 'up'}, 'ns1/svc/db': {avail: 'down'}}, volChildren: {}});
+    });
+
+    afterEach(() => localStorage.clear());
+
+    const renderView = (url = '/instances') => render(<MemoryRouter initialEntries={[url]}><Instances/><Search/></MemoryRouter>);
+    const table = () => screen.getByRole('table', {name: 'The instances of the cluster'});
+    const keys = () => within(table()).getAllByRole('row').slice(1).map((r) => r.getAttribute('data-instance')).filter(Boolean);
+    const row = (key) => table().querySelector(`[data-instance="${key}"]`);
+
+    test('a line per instance of every object on every node, live from the event stream', () => {
+        renderView();
+        expect(mockRetain).toHaveBeenCalledWith('tok', expect.arrayContaining(['InstanceStatusUpdated', 'InstanceMonitorUpdated']));
+        expect(keys()).toEqual(['ns1/cfg/conf@n1', 'ns1/svc/db@n1', 'ns1/svc/web@n1', 'ns1/svc/web@n2']);
+        const web = within(row('ns1/svc/web@n1'));
+        expect(web.getByRole('button', {name: 'ns1/svc/web'})).toBeInTheDocument();
+        expect(web.getByRole('button', {name: 'n1'})).toBeInTheDocument();
+        expect(row('ns1/svc/web@n1')).toHaveTextContent('leader');
+        expect(row('ns1/svc/web@n1')).toHaveTextContent('idle · started');
+        expect(row('ns1/svc/web@n1')).toHaveTextContent('ha · failover');
+        // Down, its object up on another node: passive, no issue.
+        expect(row('ns1/svc/web@n2')).toHaveTextContent('passive');
+        // Its monitor failed, a global expect, frozen, not provisioned, degraded.
+        const db = row('ns1/svc/db@n1');
+        expect(db).toHaveTextContent('start failed');
+        expect(db).toHaveTextContent('started');
+        // Not provisioned, the instance and its object: each its mark.
+        expect(within(db).getAllByRole('img', {name: /not provisioned/i})).toHaveLength(2);
+        expect(screen.getByText('4 / 4')).toBeInTheDocument();
+    });
+
+    test('the instances of an object together, the object once, its cell across their rows', () => {
+        renderView();
+        const spanned = [...table().querySelectorAll('td[data-object-span]:not([data-object-status])')]
+            .map((td) => [td.textContent, td.rowSpan, td.closest('tr').getAttribute('data-instance')]);
+        expect(spanned).toEqual([['ns1/cfg/conf', 1, 'ns1/cfg/conf@n1'], ['ns1/svc/db', 1, 'ns1/svc/db@n1'], ['ns1/svc/web', 2, 'ns1/svc/web@n1']]);
+        // The second instance of web: under the cell of the first, its own one for its card on a phone alone.
+        const second = row('ns1/svc/web@n2');
+        expect(second.querySelector('td[data-object-span]')).toBeNull();
+        expect(within(second).getByRole('button', {name: 'ns1/svc/web', hidden: true}).closest('td')).toHaveClass('hidden', 'max-md:flex');
+    });
+
+    test('a body per object, its instances: hovered, the object cell lit with the row; arrows across the groups', () => {
+        renderView();
+        const bodies = [...table().querySelectorAll('tbody[data-object-group]')]
+            .map((body) => [...body.querySelectorAll('tr')].map((r) => r.getAttribute('data-instance')));
+        expect(bodies).toEqual([['ns1/cfg/conf@n1'], ['ns1/svc/db@n1'], ['ns1/svc/web@n1', 'ns1/svc/web@n2']]);
+        // The hover of a group, in the classes of the table (index.css draws them).
+        expect(table().className).toContain('[&>tbody[data-object-group]:hover>tr>td[data-object-span]]:bg-row-hover');
+        expect(table().className).toContain('[&>tbody[data-object-group]:has(>tr>td[data-object-span]:hover)>tr]:bg-row-hover');
+        // Down from the last instance of an object, the first of the next: the rows one list to the keys.
+        const db = row('ns1/svc/db@n1');
+        db.focus();
+        fireEvent.keyDown(db, {key: 'ArrowDown'});
+        expect(document.activeElement).toBe(row('ns1/svc/web@n1'));
+        fireEvent.keyDown(document.activeElement, {key: 'End'});
+        expect(document.activeElement).toBe(row('ns1/svc/web@n2'));
+        fireEvent.keyDown(document.activeElement, {key: 'Home'});
+        expect(document.activeElement).toBe(row('ns1/cfg/conf@n1'));
+    });
+
+    test('sorted by another column, the objects by their first instance, their instances together', () => {
+        renderView();
+        fireEvent.click(screen.getByRole('button', {name: /^Status/}));
+        // down first: db@n1, then web, whose n2 is down, with its n1 up next to it; n/a last.
+        expect(keys()).toEqual(['ns1/svc/db@n1', 'ns1/svc/web@n2', 'ns1/svc/web@n1', 'ns1/cfg/conf@n1']);
+        expect(table().querySelector('[data-instance="ns1/svc/web@n2"] td[data-object-span]').rowSpan).toBe(2);
+        expect(table().querySelector('[data-instance="ns1/svc/web@n2"] td[data-object-status]').rowSpan).toBe(2);
+    });
+
+    test('the status of the object, as the objects list draws it, once over its instances', () => {
+        renderView();
+        const status = (key) => row(key).querySelector('td[data-object-status]');
+        expect(status('ns1/svc/web@n1')).toHaveTextContent(/^up$/);
+        expect(status('ns1/svc/web@n1').rowSpan).toBe(2);
+        // The second instance under the cell of the first: its own copy for its card on a phone alone.
+        expect(status('ns1/svc/web@n2')).toBeNull();
+        // db: down, degraded, frozen, not provisioned, as on the objects list.
+        const db = within(status('ns1/svc/db@n1'));
+        expect(status('ns1/svc/db@n1')).toHaveTextContent('down');
+        expect(db.getByRole('img', {name: /degraded/i})).toBeInTheDocument();
+        expect(db.getByRole('img', {name: /not provisioned/i})).toBeInTheDocument();
+        // No status of its own: n/a.
+        expect(status('ns1/cfg/conf@n1')).toHaveTextContent('n/a');
+    });
+
+    test('sorted and filtered by the status of the object', () => {
+        renderView();
+        fireEvent.click(screen.getByRole('button', {name: /^Object status/}));
+        expect(keys()).toEqual(['ns1/svc/db@n1', 'ns1/cfg/conf@n1', 'ns1/svc/web@n1', 'ns1/svc/web@n2']);
+        cleanup();
+        renderView('/instances?objectStatus=up');
+        expect(keys()).toEqual(['ns1/svc/web@n1', 'ns1/svc/web@n2']);
+    });
+
+    test('the overall state of each instance in a column of its own, sorted and filtered by it', () => {
+        renderView();
+        expect(screen.getByRole('button', {name: /^Overall/})).toBeInTheDocument();
+        const overall = (key) => row(key).querySelector('td[data-overall]');
+        // db: down, but warn overall; no degraded mark by its availability, its column says it.
+        expect(overall('ns1/svc/db@n1')).toHaveTextContent('warn');
+        const instanceStatus = overall('ns1/svc/db@n1').previousElementSibling;
+        expect(within(instanceStatus).queryByRole('img', {name: /degraded/i})).not.toBeInTheDocument();
+        // Its object degraded, said in the status of the object.
+        expect(within(row('ns1/svc/db@n1').querySelector('td[data-object-status]')).getByRole('img', {name: /degraded/i})).toBeInTheDocument();
+        expect(overall('ns1/svc/web@n1')).toHaveTextContent('up');
+        expect(overall('ns1/cfg/conf@n1')).toHaveTextContent('n/a');
+        fireEvent.click(screen.getByRole('button', {name: /^Overall/}));
+        expect(keys()).toEqual(['ns1/svc/web@n2', 'ns1/svc/web@n1', 'ns1/cfg/conf@n1', 'ns1/svc/db@n1']);
+        cleanup();
+        renderView('/instances?overall=warn');
+        expect(keys()).toEqual(['ns1/svc/db@n1']);
+    });
+
+    test('a line clicked opens its instance panel, for its details', () => {
+        renderView();
+        fireEvent.click(row('ns1/svc/web@n2').querySelectorAll('td')[3]);
+        expect(screen.getByTestId('search').textContent).toMatch(/peek=instance.*ns1\/svc\/web@n2/);
+    });
+
+    test('Problems only: down for no reason, in warn or degraded, its monitor failed', () => {
+        renderView();
+        fireEvent.click(screen.getAllByRole('checkbox', {name: 'Problems only'})[0]);
+        expect(keys()).toEqual(['ns1/svc/db@n1']);
+        expect(screen.getByTestId('search')).toHaveTextContent('problems=1');
+    });
+
+    test('filtered from the address, by node and marks; by words; sorted', () => {
+        renderView('/instances?node=n1&marks=leader');
+        expect(keys()).toEqual(['ns1/svc/web@n1']);
+        cleanupAndRender('/instances?kind=cfg');
+        expect(keys()).toEqual(['ns1/cfg/conf@n1']);
+        cleanupAndRender('/instances');
+        fireEvent.change(screen.getAllByRole('searchbox')[0], {target: {value: 'db'}});
+        expect(keys()).toEqual(['ns1/svc/db@n1']);
+    });
+
+    function cleanupAndRender(url) {
+        cleanup();
+        renderView(url);
+    }
+
+    test('instances selected: the actions every one takes, confirmed with their names', async () => {
+        renderView();
+        fireEvent.click(within(row('ns1/svc/web@n1')).getByRole('checkbox'));
+        fireEvent.click(within(row('ns1/svc/db@n1')).getByRole('checkbox'));
+        expect(screen.getAllByText('2 selected')[0]).toBeInTheDocument();
+        await act(async () => fireEvent.click(screen.getAllByRole('button', {name: 'Actions on the instances selected'})[0]));
+        await act(async () => fireEvent.click(screen.getByRole('menuitem', {name: /^Freeze/})));
+        const dialog = screen.getByRole('alertdialog', {name: /^freeze/});
+        expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['ns1/svc/db@n1', 'ns1/svc/web@n1']);
+    });
+
+    test('commonInstanceActions: the actions all take; the cluster its freeze alone; clear where all failed', () => {
+        const line = (kind, marks = []) => ({kind, marks});
+        expect(commonInstanceActions([])).toEqual([]);
+        expect(commonInstanceActions([line('ccfg'), line('svc')]).map((a) => a.name)).toEqual(['freeze', 'unfreeze']);
+        expect(commonInstanceActions([line('cfg'), line('sec')]).map((a) => a.name)).toContain('key install');
+        expect(commonInstanceActions([line('cfg'), line('svc')]).map((a) => a.name)).not.toContain('key install');
+        expect(commonInstanceActions([line('svc', ['failed'])])[0].name).toBe('clear');
+        expect(commonInstanceActions([line('svc', ['failed']), line('svc')]).map((a) => a.name)).not.toContain('clear');
+    });
+
+    test('nothing reported: said so', () => {
+        useEventStore.setState({objectInstanceStatus: {}, instanceMonitor: {}, instanceConfig: {}});
+        renderView();
+        expect(screen.getByText('No instance reported.')).toBeInTheDocument();
+    });
+});

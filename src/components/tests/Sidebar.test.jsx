@@ -32,8 +32,8 @@ const setCompact = (compact) => {
     }));
 };
 
-const CLUSTER = ['Links', 'Nodes', 'Namespaces', 'Networks', 'Pools', 'Stores', 'Arrays', 'Resources'];
-const OBJECTS = ['Services', 'Volumes', 'Configs', 'Secrets', 'Users', 'Registries'];
+const CLUSTER = ['Links', 'Nodes', 'Namespaces', 'Networks', 'Pools', 'Stores', 'Arrays'];
+const OBJECTS = ['Services', 'Volumes', 'Configs', 'Secrets', 'Users', 'Registries', 'Instances', 'Resources'];
 const section = (name) => screen.getByRole('region', {name});
 /** The entries of a section: the links of its list, not its title. */
 const linkNames = (element) => within(within(element).getByRole('list')).getAllByRole('link').map((link) => link.textContent);
@@ -69,7 +69,7 @@ describe('Sidebar', () => {
         expect(link.querySelector('svg')).not.toBeNull();
     });
 
-    test('three sections: the cluster, its links, nodes, namespaces, networks, pools, stores, arrays and resources; the objects, their title all of them, then by kind; the help, its glossary, its book and its about', () => {
+    test('three sections: the cluster, its links, nodes, namespaces, networks, pools, stores and arrays; the objects, their title all of them, then by kind, then their instances and resources; the help, its glossary, its book and its about', () => {
         renderSidebar();
         expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Cluster', 'Relay', 'Objects', 'Help']);
         expect(linkNames(section('Help'))).toEqual(['Glossary', 'Documentation(opens in a new tab)', 'About']);
@@ -101,7 +101,7 @@ describe('Sidebar', () => {
         renderSidebar();
         const hrefs = Object.fromEntries(screen.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]));
         expect(hrefs).toEqual({
-            Cluster: '/cluster', Relay: '/relay', Links: '/heartbeats', Nodes: '/nodes', Namespaces: '/namespaces', Networks: '/network', Pools: '/pools', Stores: '/stores', Arrays: '/arrays', Resources: '/resources',
+            Cluster: '/cluster', Relay: '/relay', Links: '/heartbeats', Nodes: '/nodes', Namespaces: '/namespaces', Networks: '/network', Pools: '/pools', Stores: '/stores', Arrays: '/arrays', Instances: '/instances', Resources: '/resources',
             Objects: '/objects?list=any', Services: '/objects', Volumes: '/objects?list=volumes',
             Configs: '/objects?list=configs', Secrets: '/objects?list=secrets', Users: '/objects?list=users', Registries: '/objects?list=registries',
             'AI assistant': '/ai',

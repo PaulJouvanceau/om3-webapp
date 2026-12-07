@@ -1373,6 +1373,7 @@
       "kinds": "Kinds",
       "namespaces": "Namespaces",
       "pools": "Pools",
+      "instances": "Instances",
       "resources": "Resources",
       "stores": "Stores",
       "arrays": "Arrays",
@@ -3169,6 +3170,40 @@
     "stale": "Not read again ({{message}}): the tombstones below are as last read.",
     "footer": "Read again {{seconds}} s after each read, while this page is shown. A node still publishing the configuration deleted holds a version the record makes it drop."
   },
+  "instances": {
+    "caption": "The instances of the cluster",
+    "filter": "Filter the instances",
+    "kind": "Kind",
+    "count": "{{shown}} / {{total}}",
+    "empty": "No instance reported.",
+    "noMatch": "No instance matches.",
+    "problemsOnly": "Problems only",
+    "rail": "Filters",
+    "columns": {
+      "object": "Object",
+      "objectStatus": "Object status",
+      "monitor": "Monitor",
+      "orchestrate": "Orchestration",
+      "started": "Last started"
+    },
+    "marks": {
+      "title": "Marks",
+      "frozen": "frozen",
+      "stopped": "stopped",
+      "notProvisioned": "not provisioned",
+      "leader": "leader",
+      "failed": "monitor failed"
+    },
+    "selection": {
+      "all": "Select all the instances",
+      "one": "Select {{path}} on {{node}}",
+      "hint": "Select instances to act on them",
+      "clear": "Clear",
+      "actions": "Actions on the instances selected",
+      "subject_one": "{{count}} instance",
+      "subject_other": "{{count}} instances"
+    }
+  },
   "resources": {
     "caption": "The resources of the cluster",
     "loading": "Reading the resources",
@@ -3804,6 +3839,7 @@
       "pools": "Storage pools are where volumes get their disk space: a directory, an LVM volume group, a ZFS pool or a storage array, for example.",
       "stores": "Backup stores hold copies (snapshots) of your services' data and configuration, so you can restore them later, even on another node.",
       "arrays": "The storage arrays on which the cluster creates the disks of its Pure, Symmetrix, TrueNAS… pools. Each one is declared in the cluster configuration, with the address the nodes reach it at and the credentials to use.",
+      "instances": "An instance is an object on one node: a service or a volume has one on each node it may run on. This lists every instance of every object, one line each, with its state, what the daemon is doing with it and when it last started. Click a line for the details of the instance.",
       "resources": "This lists every resource of every service and volume, on every node: filesystems, IP addresses, disks, containers, applications. Problems only keeps what is down or in warn, leaving out the passive nodes of a failover service, down as they should be.",
       "relay": "A relay is a third server the nodes of a cluster send their heartbeats through when they cannot reach each other directly, across sites for example. Any node can serve as a relay to other clusters: this page lists, for the node answering, the clusters and nodes writing to it, and whether they wrote lately.",
       "objects-services": "Services (svc) are the applications the cluster keeps running. Each one is built from resources, such as an IP address, a filesystem and a container. A service has one instance on each node it is allowed to run on.",

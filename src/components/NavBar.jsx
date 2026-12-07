@@ -32,6 +32,7 @@ const PAGE_NAMES = {
     create: "createObject.title",
     glossary: "nav.routes.glossary",
     heartbeats: "nav.routes.heartbeats",
+    instances: "nav.routes.instances",
     kinds: "nav.routes.kinds",
     namespaces: "nav.routes.namespaces",
     network: "nav.routes.networks",

@@ -1373,6 +1373,7 @@
       "kinds": "Types",
       "namespaces": "Namespaces",
       "pools": "Pools",
+      "instances": "Instances",
       "resources": "Ressources",
       "stores": "Dépôts",
       "arrays": "Baies de stockage",
@@ -3169,6 +3170,40 @@
     "stale": "Non relus ({{message}}) : les tombstones ci-dessous sont ceux de la dernière lecture.",
     "footer": "Relus {{seconds}} s après chaque lecture, tant que cette page est affichée. Un nœud qui publie encore la configuration supprimée détient une version que l'enregistrement lui fait abandonner."
   },
+  "instances": {
+    "caption": "Les instances du cluster",
+    "filter": "Filtrer les instances",
+    "kind": "Type",
+    "count": "{{shown}} / {{total}}",
+    "empty": "Aucune instance signalée.",
+    "noMatch": "Aucune instance ne correspond.",
+    "problemsOnly": "Problèmes seulement",
+    "rail": "Filtres",
+    "columns": {
+      "object": "Objet",
+      "objectStatus": "État de l'objet",
+      "monitor": "Moniteur",
+      "orchestrate": "Orchestration",
+      "started": "Dernier démarrage"
+    },
+    "marks": {
+      "title": "Marques",
+      "frozen": "gelée",
+      "stopped": "arrêtée",
+      "notProvisioned": "non provisionnée",
+      "leader": "leader",
+      "failed": "moniteur en échec"
+    },
+    "selection": {
+      "all": "Sélectionner toutes les instances",
+      "one": "Sélectionner {{path}} sur {{node}}",
+      "hint": "Sélectionnez des instances pour agir dessus",
+      "clear": "Effacer",
+      "actions": "Actions sur les instances sélectionnées",
+      "subject_one": "{{count}} instance",
+      "subject_other": "{{count}} instances"
+    }
+  },
   "resources": {
     "caption": "Les ressources du cluster",
     "loading": "Lecture des ressources",
@@ -3804,6 +3839,7 @@
       "pools": "Les pools de stockage fournissent aux volumes leur espace disque : un répertoire, un groupe de volumes LVM, un pool ZFS ou une baie de stockage, par exemple.",
       "stores": "Les dépôts de sauvegarde conservent des copies (instantanés) des données et de la configuration de vos services, pour les restaurer plus tard, même sur un autre nœud.",
       "arrays": "Les baies de stockage sur lesquelles le cluster crée les disques de ses pools Pure, Symmetrix, TrueNAS… Chaque baie est déclarée dans la configuration du cluster, avec l'adresse par laquelle les nœuds la joignent et les identifiants à utiliser.",
+      "instances": "Une instance est un objet sur un nœud : un service ou un volume en a une sur chaque nœud où il peut tourner. Cette page liste chaque instance de chaque objet, une ligne chacune, avec son état, ce que le démon en fait et son dernier démarrage. Cliquez une ligne pour le détail de l'instance.",
       "resources": "Cette page liste chaque ressource de chaque service et volume, sur chaque nœud : systèmes de fichiers, adresses IP, disques, conteneurs, applications. « Problèmes seulement » ne garde que ce qui est down ou en warn, hors nœuds passifs d'un service failover, down comme prévu.",
       "relay": "Un relais est un serveur tiers par lequel les nœuds d'un cluster font passer leurs heartbeats quand ils ne peuvent pas se joindre directement, entre deux sites par exemple. Tout nœud peut servir de relais à d'autres clusters : cette page liste, pour le nœud qui répond, les clusters et les nœuds qui y écrivent, et s'ils l'ont fait récemment.",
       "objects-services": "Les services (svc) sont les applications que le cluster maintient en marche. Chacun est composé de ressources, comme une adresse IP, un système de fichiers et un conteneur. Un service a une instance sur chaque nœud où il est autorisé à tourner.",

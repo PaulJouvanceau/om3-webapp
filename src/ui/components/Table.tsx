@@ -224,9 +224,10 @@ export function toggleCheckbox(row: HTMLElement): boolean {
   return true;
 }
 
-/** The next row of `row`'s body that opens something, by `key`: Up, Down, Home or End; null if none. */
+/** The next row of `row`'s table that opens something, by `key`: Up, Down, Home or End; null if none. */
 function rowBy(row: HTMLElement, key: string): HTMLElement | null {
-  const rows = [...(row.parentElement?.querySelectorAll<HTMLElement>(":scope > tr[tabindex='0']") ?? [])];
+  // Of the whole table: its rows may be in several bodies, a group of rows each.
+  const rows = [...(row.closest("table")?.querySelectorAll<HTMLElement>(":scope > tbody > tr[tabindex='0']") ?? [])];
   const at = rows.indexOf(row);
   switch (key) {
     case "ArrowDown":

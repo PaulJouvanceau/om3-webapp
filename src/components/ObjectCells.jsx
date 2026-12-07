@@ -285,19 +285,24 @@ export const DatastoreCells = ({objectName, columns = KEY_COLUMNS}) => {
 /** The keys of an object, how many and their size: the first two cells of DatastoreCells. */
 export const KeyCells = ({objectName}) => <DatastoreCells objectName={objectName} columns={["keys", "keysSize"]}/>;
 
-/** The status cell of an object row, read on its own from the store: its availability and marks. */
-export const ObjectStatusCell = ({objectName}) => {
+/** The status of an object, read on its own from the store: its availability and marks. */
+export const ObjectStatusMarks = ({objectName}) => {
     const objectData = useObjectData(objectName);
     const isDegraded = useEventStore((s) => s.objectStatus?.[objectName]?.overall === "warn");
     return (
-        <Cell className="whitespace-nowrap">
-            <StatusMarks
-                avail={objectData.avail}
-                isDegraded={isDegraded}
-                isNotProvisioned={objectData.isNotProvisioned}
-                frozen={objectData.frozen}
-                globalExpect={objectData.globalExpect}
-            />
-        </Cell>
+        <StatusMarks
+            avail={objectData.avail}
+            isDegraded={isDegraded}
+            isNotProvisioned={objectData.isNotProvisioned}
+            frozen={objectData.frozen}
+            globalExpect={objectData.globalExpect}
+        />
     );
 };
+
+/** The status cell of an object row (ObjectStatusMarks). */
+export const ObjectStatusCell = ({objectName}) => (
+    <Cell className="whitespace-nowrap">
+        <ObjectStatusMarks objectName={objectName}/>
+    </Cell>
+);

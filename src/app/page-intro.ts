@@ -22,6 +22,7 @@ export function introPage(pathname: string, search: string): string | null {
     case "/pools":
     case "/stores":
     case "/arrays":
+    case "/instances":
     case "/resources":
     case "/relay":
       return path.slice(1);
