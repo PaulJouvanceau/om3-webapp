@@ -304,7 +304,8 @@
       "resize": "Resize",
       "cap": "Cap",
       "evict": "Evict",
-      "unstop": "Unstop"
+      "unstop": "Unstop",
+      "keyInstall": "Key install"
     }
   },
   "alerts": {
@@ -1038,6 +1039,17 @@
       "submit": "Rename",
       "renaming": "Renaming",
       "fromView": "Renamed from the key view (Rename)."
+    },
+    "install": {
+      "menu": "Reinstall",
+      "all": "All the keys",
+      "picked_one": "The key checked",
+      "picked_other": "The {{count}} keys checked",
+      "everyNode_one": "On the node",
+      "everyNode_other": "On every node ({{count}})",
+      "subjectAll": "the keys of {{path}} on {{nodes}}",
+      "subjectPicked_one": "{{count}} key of {{path}} on {{nodes}}",
+      "subjectPicked_other": "{{count}} keys of {{path}} on {{nodes}}"
     }
   },
   "containerLogs": {
@@ -2665,7 +2677,8 @@
     "subjects": {
       "cluster": "the cluster",
       "instance": "{{path}} on {{node}}",
-      "resource": "{{rid}} of {{path}} on {{node}}"
+      "resource": "{{rid}} of {{path}} on {{node}}",
+      "key": "{{key}} of {{path}} on {{node}}"
     },
     "states": {
       "running": "Running",
@@ -2899,7 +2912,8 @@
       "syncUpdateEither": "Copy the changes of its datasets to the peers, or back them up into their stores.",
       "syncFullStore": "Back up its whole datasets into their stores.",
       "syncFullEither": "Copy its whole datasets to the peers, or back them up into their stores.",
-      "unstop": "Lower the flags a stop raised on the instance, starting nothing: the daemon may start it again on its own."
+      "unstop": "Lower the flags a stop raised on the instance, starting nothing: the daemon may start it again on its own.",
+      "keyInstall": "Install the keys of the datastore again in the volumes of this node that project them, without writing any."
     },
     "resource": {
       "start": "Bring up the resources picked.",

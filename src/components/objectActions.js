@@ -68,8 +68,12 @@ export function actionUrl({path, action, node, rid}) {
     return `${instance}/${endpoint}`;
 }
 
-/** The instance actions asking for no configuration in particular: they change nothing of it. */
-const UNSTAMPED = [CLEAR_ACTION.name, "status", "info"];
+/**
+ * The instance actions asking for no configuration in particular: they change nothing
+ * of it. The keys of a datastore installed again ask for none either, the daemon
+ * taking no stamp there.
+ */
+const UNSTAMPED = [CLEAR_ACTION.name, "status", "info", "key install"];
 
 /** What an action runs on, for its options: the object, instances, resources of instances. */
 export const actionScope = ({node, rid}) => (rid !== undefined ? "resource" : node !== undefined ? "instance" : "object");
@@ -82,7 +86,7 @@ export const actionScope = ({node, rid}) => (rid !== undefined ? "resource" : no
  * instance not holding it yet, but for the ones only reading it (a refresh of the
  * status, the info). The cluster object's actions take none.
  */
-export function actionRequest({path, action, node, rid, options}) {
+export function actionRequest({path, action, node, rid, key, options}) {
     const url = actionUrl({path, action, node, rid});
     if (parseObjectPath(path).kind === "ccfg" && rid === undefined) return {url};
     const scope = actionScope({node, rid});
@@ -90,6 +94,8 @@ export function actionRequest({path, action, node, rid, options}) {
     const params = new URLSearchParams(query);
     const stamp = scope === "object" || UNSTAMPED.includes(action) ? undefined : configStamp(path);
     if (stamp !== undefined) params.append("config_updated_at", stamp);
+    // The key of a datastore installed again, all of them when none.
+    if (action === "key install" && key) params.append("name", key);
     const extra = params.toString();
     return {
         url: extra === "" ? url : `${url}${url.includes("?") ? "&" : "?"}${extra}`,
@@ -101,8 +107,9 @@ export function actionRequest({path, action, node, rid, options}) {
 const UNTRACKED = ["status", CLEAR_ACTION.name];
 
 /** What an action acts on, in words, for the actions tray. */
-export function actionSubject({path, node, rid}) {
+export function actionSubject({path, node, rid, key}) {
     if (parseObjectPath(path).kind === "ccfg" && rid === undefined) return node ?? i18n.t("actionTray.subjects.cluster");
+    if (key) return i18n.t("actionTray.subjects.key", {key, path, node});
     if (rid !== undefined) return i18n.t("actionTray.subjects.resource", {rid, path, node});
     if (node !== undefined) return i18n.t("actionTray.subjects.instance", {path, node});
     return path;

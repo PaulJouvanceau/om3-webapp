@@ -19,7 +19,7 @@ import {Button} from "../ui/components/Button";
 import {MenuButton} from "../ui/components/MenuButton";
 import {Spinner} from "../ui/components/Spinner";
 import {BoltIcon, CloseIcon} from "../ui/icons";
-import {INSTANCE_ACTIONS, OBJECT_ACTIONS, RESOURCE_ACTIONS, actionLabel, objectActionsFor} from "../constants/actions";
+import {INSTANCE_ACTIONS, OBJECT_ACTIONS, RESOURCE_ACTIONS, actionLabel, instanceActionsFor, objectActionsFor} from "../constants/actions";
 import {OrchestrationBadge, orchestrationOf} from "./OrchestrationBadge";
 import {cn} from "../ui/cn";
 import {PolicyTag} from "../ui/components/PolicyTag";
@@ -276,7 +276,7 @@ const ObjectStatus = ({path, onOrchestrationLogs, linkNode, linkResource, openCe
         if (kind === "ccfg") return INSTANCE_ACTIONS.filter((a) => a.name === "freeze" || a.name === "unfreeze");
         const l = nodes.map(instanceOf);
         // Freeze and unfreeze both, as on an object: either is harmless where it changes nothing.
-        return [...(l.some((i) => i.failed) ? [CLEAR_ACTION] : []), ...INSTANCE_ACTIONS];
+        return [...(l.some((i) => i.failed) ? [CLEAR_ACTION] : []), ...instanceActionsFor(kind)];
     };
     /**
      * The button of the action a note asks for, where the menus offer it

@@ -1,5 +1,5 @@
 import i18n from '../../i18n';
-import {actionLabel, NODE_ACTIONS, OBJECT_ACTIONS, INSTANCE_ACTIONS, RESOURCE_ACTIONS, objectActionsFor, isKeyKindAction} from '../actions';
+import {actionLabel, NODE_ACTIONS, OBJECT_ACTIONS, INSTANCE_ACTIONS, RESOURCE_ACTIONS, objectActionsFor, isKeyKindAction, instanceActionsFor} from '../actions';
 
 describe('actionLabel', () => {
     afterEach(async () => {
@@ -43,6 +43,7 @@ describe('INSTANCE_ACTIONS', () => {
         'boot', 'delete', 'freeze', 'info', 'provision', 'install', 'prstart', 'prstop', 'restart',
         'run', 'shutdown', 'start', 'startstandby', 'status', 'stop', 'pg/reset', 'pg/update',
         'ingest', 'full', 'resync', 'split', 'update', 'unfreeze', 'unprovision', 'unstop',
+        'key/install',
     ];
 
     test('each posts to a path om3 serves', () => {
@@ -75,6 +76,20 @@ describe('objectActionsFor the key kinds', () => {
     test('a registry and a store, as om registry and om store: deleted or purged, nothing started', () => {
         expect(names('registry')).toEqual(['delete', 'purge']);
         expect(names('store')).toEqual(['delete', 'purge']);
+    });
+});
+
+describe('instanceActionsFor', () => {
+    const names = (kind) => instanceActionsFor(kind).map((a) => a.name);
+
+    test('the keys installed again: an action of the cfg, sec and usr instances alone', () => {
+        for (const kind of ['cfg', 'sec', 'usr']) expect(names(kind)).toContain('key install');
+        for (const kind of ['svc', 'vol', 'registry', 'store']) expect(names(kind)).not.toContain('key install');
+    });
+
+    test('the actions of every kind kept, for a service as for a datastore', () => {
+        expect(names('svc')).toEqual(INSTANCE_ACTIONS.filter((a) => !a.kinds).map((a) => a.name));
+        expect(names('sec')).toContain('start');
     });
 });
 

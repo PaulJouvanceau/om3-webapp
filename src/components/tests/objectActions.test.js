@@ -27,6 +27,14 @@ describe('the request of an action', () => {
             .toEqual({url: '/api/node/name/n1/instance/path/ns1/svc/web/action/start?rid=fs%231%2Cfs%232&force=true'});
     });
 
+    test('the keys of a datastore installed again on a node: the key named, all of them when none, no configuration asked for', () => {
+        recordConfigWrite('ns1/sec/tls', written('2026-10-23T09:00:00.123456789Z'));
+        expect(actionRequest({path: 'ns1/sec/tls', action: 'key install', node: 'n1', key: 'tls.crt'}))
+            .toEqual({url: '/api/node/name/n1/instance/path/ns1/sec/tls/action/key/install?name=tls.crt'});
+        expect(actionRequest({path: 'ns1/sec/tls', action: 'key install', node: 'n1'}))
+            .toEqual({url: '/api/node/name/n1/instance/path/ns1/sec/tls/action/key/install'});
+    });
+
     test('the cluster object takes none: its freeze is the cluster\'s', () => {
         expect(actionRequest({path: 'root/ccfg/cluster', action: 'freeze', options: {force: true}}))
             .toEqual({url: '/api/cluster/action/freeze'});

@@ -15,6 +15,8 @@ vi.mock('../../eventSourceManager.jsx', () => ({
     retainEventReception: vi.fn(() => () => {}),
     configureEventSource: vi.fn(),
 }));
+// The nodes of the cluster, those the keys are installed again on.
+vi.mock('../../hooks/useClusterNodeOrder', () => ({useClusterNodeOrder: vi.fn(() => ['n1', 'n2'])}));
 
 const mockLocalStorage = {
     getItem: vi.fn(() => 'mock-token'),
@@ -225,6 +227,26 @@ describe('KeysSection', () => {
         expect(deleted).toEqual(['k2']);
     });
 
+    test('the keys checked, installed again from the header; none checked, all of them', async () => {
+        mockFetch({keys: [{name: 'k1', size: 1}, {name: 'k2', size: 1}]});
+        await renderAndWait('root/cfg/cfg1', 2);
+        await act(async () => user.click(screen.getByRole('button', {name: 'Reinstall'})));
+        expect(screen.getByText('All the keys')).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', {name: /On every node \(2\)/})).toBeInTheDocument();
+        await act(async () => user.keyboard('{Escape}'));
+        await act(async () => user.click(screen.getByRole('checkbox', {name: 'Select key k2'})));
+        await act(async () => user.click(screen.getByRole('button', {name: 'Reinstall'})));
+        expect(screen.getByText('The key checked')).toBeInTheDocument();
+        await act(async () => user.click(screen.getByRole('menuitem', {name: 'n2'})));
+        expect(screen.getByRole('dialog', {name: /key install/i})).toHaveTextContent('1 key of root/cfg/cfg1 on n2');
+    });
+
+    test('a registry: its keys installed by no volume, no reinstall', async () => {
+        mockFetch({keys: [{name: 'k1', size: 1}]});
+        await renderAndWait('root/registry/hub', 1);
+        expect(screen.queryByRole('button', {name: 'Reinstall'})).not.toBeInTheDocument();
+    });
+
     test('the keys checked, removed together once confirmed; nothing checked, a hint', async () => {
         const deleted = [];
         mockFetch({
@@ -235,10 +257,12 @@ describe('KeysSection', () => {
             }},
         });
         await renderAndWait('root/cfg/cfg1', 3);
-        // In the header of the list, left of the Add button.
+        // In the header of the list, left of the keys installed again and of the Add button.
         const hint = screen.getByText('Check keys to select them.');
         const add = screen.getByRole('button', {name: 'Add new key'});
-        expect(hint.parentElement.nextElementSibling).toBe(add);
+        const reinstall = screen.getByRole('button', {name: 'Reinstall'});
+        const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(before(hint, reinstall) && before(reinstall, add)).toBe(true);
         await act(async () => {
             await user.click(screen.getByRole('checkbox', {name: 'Select key k1'}));
             await user.click(screen.getByRole('checkbox', {name: 'Select key k3'}));
@@ -247,7 +271,7 @@ describe('KeysSection', () => {
         expect(screen.queryByRole('dialog', {name: /View key/})).not.toBeInTheDocument();
         const remove = screen.getByRole('button', {name: 'Remove 2 keys'});
         expect(remove).toHaveClass('bg-state-down');
-        expect(remove.parentElement.nextElementSibling).toBe(add);
+        expect(before(remove, reinstall) && before(reinstall, add)).toBe(true);
         expect(screen.queryByText('Check keys to select them.')).not.toBeInTheDocument();
         await act(async () => {
             await user.click(remove);

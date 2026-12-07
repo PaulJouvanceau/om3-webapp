@@ -19,7 +19,7 @@ import KeysSection from "./KeysSection";
 import {DatastoreFacts} from "./DatastoreFacts";
 import InstanceCard from "./InstanceCard.jsx";
 import LogsViewer from "./LogsViewer";
-import {INSTANCE_ACTIONS, KEY_KINDS, OBJECT_ACTIONS, actionLabel} from "../constants/actions";
+import {INSTANCE_ACTIONS, KEY_KINDS, OBJECT_ACTIONS, actionLabel, instanceActionsFor} from "../constants/actions";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
 import {orchestrationOf} from "./OrchestrationBadge";
 import {postAction} from "./objectActions";
@@ -420,7 +420,7 @@ const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrc
     }, [objectInstanceStatus, instanceMonitor, decodedObjectName]);
 
     // Freeze and unfreeze both, as on an object: either is harmless where it changes nothing.
-    const batchFilteredActions = INSTANCE_ACTIONS;
+    const batchFilteredActions = instanceActionsFor(kind);
 
     const showKeys = KEY_KINDS.includes(kind);
 
@@ -556,7 +556,7 @@ const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrc
                                 selectedNodes={selectedNodes}
                                 toggleNode={toggleNode}
                                 actionInProgress={actionInProgress}
-                                actions={INSTANCE_ACTIONS}
+                                actions={batchFilteredActions}
                                 onAction={handleIndividualNodeActionClick}
                                 getNodeState={getNodeState}
                                 instanceName={name}

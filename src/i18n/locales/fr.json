@@ -304,7 +304,8 @@
       "resize": "Redimensionner",
       "cap": "Plafonner",
       "evict": "Évincer",
-      "unstop": "Lever l'arrêt"
+      "unstop": "Lever l'arrêt",
+      "keyInstall": "Réinstaller les clés"
     }
   },
   "alerts": {
@@ -1038,6 +1039,17 @@
       "submit": "Renommer",
       "renaming": "Renommage",
       "fromView": "Le renommage se fait depuis la vue de la clé (Renommer)."
+    },
+    "install": {
+      "menu": "Réinstaller",
+      "all": "Toutes les clés",
+      "picked_one": "La clé cochée",
+      "picked_other": "Les {{count}} clés cochées",
+      "everyNode_one": "Sur le nœud",
+      "everyNode_other": "Sur chaque nœud ({{count}})",
+      "subjectAll": "les clés de {{path}} sur {{nodes}}",
+      "subjectPicked_one": "{{count}} clé de {{path}} sur {{nodes}}",
+      "subjectPicked_other": "{{count}} clés de {{path}} sur {{nodes}}"
     }
   },
   "containerLogs": {
@@ -2665,7 +2677,8 @@
     "subjects": {
       "cluster": "le cluster",
       "instance": "{{path}} sur {{node}}",
-      "resource": "{{rid}} de {{path}} sur {{node}}"
+      "resource": "{{rid}} de {{path}} sur {{node}}",
+      "key": "{{key}} de {{path}} sur {{node}}"
     },
     "states": {
       "running": "En cours",
@@ -2899,7 +2912,8 @@
       "syncUpdateEither": "Copier les changements de ses jeux de données vers les pairs, ou les sauvegarder dans leurs dépôts.",
       "syncFullStore": "Sauvegarder tous ses jeux de données dans leurs dépôts.",
       "syncFullEither": "Copier tous ses jeux de données vers les pairs, ou les sauvegarder dans leurs dépôts.",
-      "unstop": "Retirer les marques posées par un arrêt sur l'instance, sans rien démarrer : le démon peut la redémarrer de lui-même."
+      "unstop": "Retirer les marques posées par un arrêt sur l'instance, sans rien démarrer : le démon peut la redémarrer de lui-même.",
+      "keyInstall": "Réinstaller les clés du datastore dans les volumes de ce nœud qui les projettent, sans en écrire aucune."
     },
     "resource": {
       "start": "Démarrer les ressources choisies.",

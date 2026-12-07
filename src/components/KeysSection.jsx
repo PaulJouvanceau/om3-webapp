@@ -21,6 +21,7 @@ import {hasPemCertificate} from "../utils/x509";
 import {PLAIN_FORMAT, encodeText, parseBlobContent} from "../utils/blob-content";
 import CertificateDetails from "./CertificateDetails";
 import {SecCertificate} from "./SecCertificate";
+import {KeysInstall} from "./KeysInstall";
 import {Trans, useTranslation} from "react-i18next";
 import {LAST_MODIFIED_HEADER, STATUS_MODIFIED, readProblem, withWriteParams} from "../app/config-write";
 import {authFetch} from "../services/auth-fetch.js";
@@ -1024,6 +1025,9 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                         disabled={actionLoading || keysLoading}
                         onWritten={fetchKeys}
                     />
+                )}
+                {safeKeys.length > 0 && (
+                    <KeysInstall path={decodedObjectName} picked={pickedKeys} disabled={actionLoading || keysLoading}/>
                 )}
                 <IconButton
                     label={t("keys.add")}

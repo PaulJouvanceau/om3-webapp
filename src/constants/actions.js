@@ -12,6 +12,7 @@ import {
     FileIcon,
     GearIcon,
     InfoIcon,
+    KeyIcon,
     PauseIcon,
     PlayIcon,
     PowerIcon,
@@ -134,7 +135,15 @@ export const INSTANCE_ACTIONS = [
     {name: "pg update", group: "adminPg", icon: icon(RefreshIcon), endpoint: "pg/update"},
     {name: "pg reset", group: "adminPg", icon: icon(ResetIcon), endpoint: "pg/reset"},
     {name: "delete", group: "admin", icon: icon(TrashIcon), endpoint: "delete", color: "red"},
+
+    // Operator, the keys of a datastore: installed again in the volumes of the node
+    // projecting them, a key or all of them (`om <path> key install`). Offered from
+    // the keys of the datastore, which has no instance menu.
+    {name: "key install", group: "operatorInstance", icon: icon(KeyIcon), endpoint: "key/install", kinds: ["cfg", "sec", "usr"]},
 ];
+
+/** Of the instance actions, those an instance of an object of `kind` takes. */
+export const instanceActionsFor = (kind, actions = INSTANCE_ACTIONS) => actions.filter((a) => !a.kinds || a.kinds.includes(kind));
 
 /** The driver group of a resource type, "sync.rsync" → "sync"; a type of no driver, its group. */
 const groupOf = (type) => String(type).split(".")[0];
