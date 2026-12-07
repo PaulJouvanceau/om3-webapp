@@ -791,9 +791,7 @@
       "trayLabel": "Configurer"
     },
     "relays": {
-      "title": "Relais",
       "refresh": "Rafraîchir",
-      "reading": "Lecture des relais",
       "readError": "Impossible de lire les relais : {{message}}",
       "served": "Emplacements hébergés par {{node}}",
       "columns": {
@@ -3807,6 +3805,7 @@
       "stores": "Les dépôts de sauvegarde conservent des copies (instantanés) des données et de la configuration de vos services, pour les restaurer plus tard, même sur un autre nœud.",
       "arrays": "Les baies de stockage sur lesquelles le cluster crée les disques de ses pools Pure, Symmetrix, TrueNAS… Chaque baie est déclarée dans la configuration du cluster, avec l'adresse par laquelle les nœuds la joignent et les identifiants à utiliser.",
       "resources": "Cette page liste chaque ressource de chaque service et volume, sur chaque nœud : systèmes de fichiers, adresses IP, disques, conteneurs, applications. « Problèmes seulement » ne garde que ce qui est down ou en warn, hors nœuds passifs d'un service failover, down comme prévu.",
+      "relay": "Un relais est un serveur tiers par lequel les nœuds d'un cluster font passer leurs heartbeats quand ils ne peuvent pas se joindre directement, entre deux sites par exemple. Tout nœud peut servir de relais à d'autres clusters : cette page liste, pour le nœud qui répond, les clusters et les nœuds qui y écrivent, et s'ils l'ont fait récemment.",
       "objects-services": "Les services (svc) sont les applications que le cluster maintient en marche. Chacun est composé de ressources, comme une adresse IP, un système de fichiers et un conteneur. Un service a une instance sur chaque nœud où il est autorisé à tourner.",
       "objects-volumes": "Les volumes (vol) sont l'espace de stockage demandé par un service. Le cluster crée chaque volume dans un pool de stockage quand le service est provisionné.",
       "objects-configs": "Les configs (cfg) contiennent des réglages et des fichiers qui ne sont pas secrets. Les services les utilisent comme fichiers ou variables d'environnement. La configuration du cluster lui-même est listée ici aussi.",

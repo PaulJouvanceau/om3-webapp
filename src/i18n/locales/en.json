@@ -791,9 +791,7 @@
       "trayLabel": "Configure"
     },
     "relays": {
-      "title": "Relay",
       "refresh": "Refresh",
-      "reading": "Reading the relays",
       "readError": "Could not read the relays: {{message}}",
       "served": "Slots held by {{node}}",
       "columns": {
@@ -3807,6 +3805,7 @@
       "stores": "Backup stores hold copies (snapshots) of your services' data and configuration, so you can restore them later, even on another node.",
       "arrays": "The storage arrays on which the cluster creates the disks of its Pure, Symmetrix, TrueNAS… pools. Each one is declared in the cluster configuration, with the address the nodes reach it at and the credentials to use.",
       "resources": "This lists every resource of every service and volume, on every node: filesystems, IP addresses, disks, containers, applications. Problems only keeps what is down or in warn, leaving out the passive nodes of a failover service, down as they should be.",
+      "relay": "A relay is a third server the nodes of a cluster send their heartbeats through when they cannot reach each other directly, across sites for example. Any node can serve as a relay to other clusters: this page lists, for the node answering, the clusters and nodes writing to it, and whether they wrote lately.",
       "objects-services": "Services (svc) are the applications the cluster keeps running. Each one is built from resources, such as an IP address, a filesystem and a container. A service has one instance on each node it is allowed to run on.",
       "objects-volumes": "Volumes (vol) are storage that a service asks for. The cluster creates each volume in a storage pool when the service is provisioned.",
       "objects-configs": "Configs (cfg) hold settings and files that are not secret. Services use them as files or environment variables. The cluster's own configuration is listed here too.",

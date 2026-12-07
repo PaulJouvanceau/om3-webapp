@@ -95,7 +95,20 @@ describe('HeartbeatRelays', () => {
         });
         render(<HeartbeatRelays/>);
         expect(await screen.findByText(/This node is not a relay/)).toBeInTheDocument();
-        expect(screen.getByRole('heading', {level: 2})).toHaveTextContent(/^Slots held by$/);
+        expect(document.querySelector('[data-relay-node]')).toHaveTextContent(/^Slots held by$/);
+    });
+
+    test('laid out as the other pages: titled by the top bar, the width of the view, the table the page', async () => {
+        render(<HeartbeatRelays/>);
+        const table = await screen.findByRole('table', {name: 'Slots held by dev3n1'});
+        expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+        const page = document.querySelector('[data-box="relays"]');
+        expect(page).toHaveClass('p-4', 'space-y-3');
+        expect(page).not.toHaveClass('max-w-4xl');
+        // Not a relay: an empty row of the table, as an empty list of the other pages.
+        expect(within(table).getByText(/This node is not a relay/).closest('td')).toHaveAttribute('colspan', '5');
+        // Which node answers, said over the table as its caption says it to a screen reader.
+        expect(document.querySelector('[data-relay-node]')).toHaveTextContent('Slots held by dev3n1');
     });
 
     test('a failure with nothing in its body: its status said', async () => {

@@ -1,4 +1,4 @@
-import React, {useId, useRef, useState} from "react";
+import React, {useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {getResponseErrorMessage} from "../services/api.jsx";
 import {readClusterStatus} from "../hooks/clusterStatusOnce";
@@ -6,10 +6,9 @@ import {usePagePoll} from "../hooks/usePagePoll";
 import {servedSlots} from "../app/heartbeat-relays";
 import {Alert} from "../ui/components/Alert";
 import {Button} from "../ui/components/Button";
-import {Spinner} from "../ui/components/Spinner";
 import {StatusBadge} from "../ui/components/StatusBadge";
 import {RelativeTime} from "../ui/components/RelativeTime";
-import {Table, HeaderRow, HeaderCell, Row, Cell} from "../ui/components/Table";
+import {Table, HeaderRow, HeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
 import {RefreshIcon} from "../ui/icons";
 import {authFetch} from "../services/auth-fetch.js";
 
@@ -17,8 +16,6 @@ import {authFetch} from "../services/auth-fetch.js";
 export const RELAY_POLL_MS = 10_000;
 
 const URL_RELAY_STATUS = "/api/relay/status";
-
-const BOX = "rounded-(--radius-panel) border border-line bg-surface-raised p-2 text-data";
 
 /** The state of a slot held, as its badge shows it: written lately, or not. */
 const SERVED_MARK = {active: "up", stale: "warn"};
@@ -59,7 +56,6 @@ async function readRelays() {
  */
 export default function HeartbeatRelays() {
     const {t, i18n} = useTranslation();
-    const titleId = useId();
     const [state, setState] = useState({data: null, error: null, loading: true});
     const [reads, setReads] = useState(0);
     // Refused once, never asked again while the page shows: the grants of a user stay.
@@ -85,57 +81,56 @@ export default function HeartbeatRelays() {
 
     const {data, error, loading} = state;
 
+    // Laid out as the other pages of the menu: titled by the top bar, the width of the
+    // view, its tools in a bar over the table, the table itself the page.
     return (
-        <div className="mx-auto max-w-4xl space-y-4 p-4" data-box="relays">
-            <div className="flex items-center justify-between gap-2">
-                <h1 id={titleId} className="text-lg font-semibold">{t("heartbeats.relays.title")}</h1>
-                {!refused && (
-                    <Button size="sm" icon={loading ? <Spinner label={t("heartbeats.relays.reading")}/> : <RefreshIcon className="h-3.5 w-3.5"/>}
-                            onClick={() => setReads((n) => n + 1)} disabled={loading}>
+        <div className="p-4 space-y-3" data-box="relays">
+            {!refused && (
+                <div className="flex items-center justify-between gap-2">
+                    <p className="text-ink-muted" data-relay-node="">{data ? t("heartbeats.relays.served", {node: data.node}) : ""}</p>
+                    <Button
+                        size="sm"
+                        icon={<RefreshIcon className={loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}/>}
+                        onClick={() => setReads((n) => n + 1)}
+                        disabled={loading}
+                    >
                         {t("heartbeats.relays.refresh")}
                     </Button>
-                )}
-            </div>
+                </div>
+            )}
             {refused && <p className="text-ink-muted">{t("heartbeats.relays.refused")}</p>}
             {error && <Alert tone="error">{t("heartbeats.relays.readError", {message: error})}</Alert>}
 
             {/* The slots this node holds as a relay: not one, the usual case, nothing wrong. */}
             {data && (
-                <section aria-labelledby={`${titleId}-served`} className="space-y-2" data-relay-served="">
-                    <h2 id={`${titleId}-served`} className="font-semibold">{t("heartbeats.relays.served", {node: data.node})}</h2>
+                <Table sticky cards data-relay-served="">
+                    <caption className="sr-only">{t("heartbeats.relays.served", {node: data.node})}</caption>
+                    <thead>
+                    <HeaderRow>
+                        <HeaderCell>{t("heartbeats.relays.columns.cluster")}</HeaderCell>
+                        <HeaderCell>{t("common.node")}</HeaderCell>
+                        <HeaderCell>{t("heartbeats.relays.columns.state")}</HeaderCell>
+                        <HeaderCell>{t("heartbeats.relays.columns.addr")}</HeaderCell>
+                        <HeaderCell>{t("heartbeats.relays.columns.written")}</HeaderCell>
+                    </HeaderRow>
+                    </thead>
+                    <tbody>
                     {data.served.length === 0 ? (
-                        <p className="text-ink-muted">{t("heartbeats.relays.notRelay")}</p>
-                    ) : (
-                        <div className={BOX}>
-                            <Table aria-label={t("heartbeats.relays.served", {node: data.node})}>
-                                <thead>
-                                <HeaderRow>
-                                    <HeaderCell>{t("heartbeats.relays.columns.cluster")}</HeaderCell>
-                                    <HeaderCell>{t("common.node")}</HeaderCell>
-                                    <HeaderCell>{t("heartbeats.relays.columns.state")}</HeaderCell>
-                                    <HeaderCell>{t("heartbeats.relays.columns.addr")}</HeaderCell>
-                                    <HeaderCell>{t("heartbeats.relays.columns.written")}</HeaderCell>
-                                </HeaderRow>
-                                </thead>
-                                <tbody>
-                                {data.served.map((slot) => (
-                                    <Row key={`${slot.cluster} ${slot.node} ${slot.addr}`} data-served={`${slot.cluster}/${slot.node}`} data-state={slot.state}>
-                                        <Cell>{slot.cluster}</Cell>
-                                        <Cell className="font-medium">{slot.node}</Cell>
-                                        <Cell>
-                                            <StatusBadge state={SERVED_MARK[slot.state]} label={t(`heartbeats.relays.served_state.${slot.state}`)} className="w-auto"/>
-                                        </Cell>
-                                        <Cell className="font-mono text-data text-ink-muted">{slot.addr}</Cell>
-                                        <Cell>{slot.updatedAt ? <RelativeTime value={slot.updatedAt} locale={i18n.language}/> : ""}</Cell>
-                                    </Row>
-                                ))}
-                                </tbody>
-                            </Table>
-                        </div>
-                    )}
-                </section>
+                        <EmptyRow colSpan={5}>{t("heartbeats.relays.notRelay")}</EmptyRow>
+                    ) : data.served.map((slot) => (
+                        <Row key={`${slot.cluster} ${slot.node} ${slot.addr}`} data-served={`${slot.cluster}/${slot.node}`} data-state={slot.state}>
+                            <Cell>{slot.cluster}</Cell>
+                            <Cell className="font-medium">{slot.node}</Cell>
+                            <Cell>
+                                <StatusBadge state={SERVED_MARK[slot.state]} label={t(`heartbeats.relays.served_state.${slot.state}`)} className="w-auto"/>
+                            </Cell>
+                            <Cell className="font-mono text-data text-ink-muted">{slot.addr}</Cell>
+                            <Cell>{slot.updatedAt ? <RelativeTime value={slot.updatedAt} locale={i18n.language}/> : ""}</Cell>
+                        </Row>
+                    ))}
+                    </tbody>
+                </Table>
             )}
-
         </div>
     );
 }

@@ -23,6 +23,7 @@ export function introPage(pathname: string, search: string): string | null {
     case "/stores":
     case "/arrays":
     case "/resources":
+    case "/relay":
       return path.slice(1);
     case "/network":
       return "networks";
