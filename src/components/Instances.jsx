@@ -51,19 +51,50 @@ const EVENTS = ["ObjectStatusUpdated", "InstanceStatusUpdated", "ObjectDeleted",
 /** The words of why an instance down is no issue (quietReason). */
 const QUIET_WORDS = {stopped: "statusBoard.marks.stopped", passive: "resources.passive"};
 
+/**
+ * Narrower, the orchestrate and the topology of an instance in one column, as the
+ * objects list folds them (MOBILE_QUERY there); wider, a column each, as it shows them.
+ */
+const ORCHESTRATION_FOLDED_QUERY = "(max-width:899.95px)";
+
+// How the object is orchestrated, right after its name: read with it, once over its instances.
 const COLUMNS = [
     {key: "object", labelKey: "instances.columns.object"},
+    {key: "orchestrate", labelKey: "instances.columns.orchestrate"},
     {key: "objectStatus", labelKey: "instances.columns.objectStatus"},
     {key: "node", labelKey: "common.node"},
     {key: "status", labelKey: "common.status"},
     // Named as the filter of the objects list names it.
     {key: "overall", labelKey: "objects.filters.fields.overall"},
     {key: "monitor", labelKey: "instances.columns.monitor"},
-    {key: "orchestrate", labelKey: "instances.columns.orchestrate"},
     {key: "started", labelKey: "instances.columns.started"},
 ];
 
+/** The columns with room for them: the orchestrate and the topology apart, named as the objects list names them. */
+const SPLIT_COLUMNS = COLUMNS.flatMap((column) => column.key === "orchestrate"
+    ? [{key: "orchestrate", labelKey: "objects.columns.orchestrate"}, {key: "topology", labelKey: "objects.columns.topology"}]
+    : [column]);
+
+/**
+ * How each object is orchestrated and laid out, by its path: the values of all its
+ * instances, shown or not, once each ("ha", "failover"); alike but for a configuration
+ * not yet on every node, none there. Said once over its instances, and sorted by.
+ */
+const orchestrationOf = (lines) => {
+    const values = new Map();
+    for (const l of lines) {
+        const object = values.get(l.object) ?? {orchestrate: new Set(), topology: new Set()};
+        if (l.orchestrate) object.orchestrate.add(l.orchestrate);
+        if (l.topology) object.topology.add(l.topology);
+        values.set(l.object, object);
+    }
+    return new Map([...values].map(([path, {orchestrate, topology}]) => [path, {orchestrate: [...orchestrate].join(", "), topology: [...topology].join(", ")}]));
+};
+
 const byText = (key) => (a, b) => String(a[key]).localeCompare(String(b[key]));
+/** By the value of `key` of the object of each line (orchestrationOf), not of the instance. */
+const byObjectText = (key) => (a, b, perObject) =>
+    (perObject.get(a.object)?.[key] ?? "").localeCompare(perObject.get(b.object)?.[key] ?? "");
 const SORTS = {
     object: (a, b) => byText("object")(a, b) || byText("node")(a, b),
     node: (a, b) => byText("node")(a, b) || byText("object")(a, b),
@@ -71,7 +102,8 @@ const SORTS = {
     status: (a, b) => byText("avail")(a, b) || SORTS.object(a, b),
     overall: (a, b) => byText("overall")(a, b) || SORTS.object(a, b),
     monitor: (a, b) => byText("monitorState")(a, b) || SORTS.object(a, b),
-    orchestrate: (a, b) => byText("orchestrate")(a, b) || byText("topology")(a, b) || SORTS.object(a, b),
+    orchestrate: (a, b, perObject) => byObjectText("orchestrate")(a, b, perObject) || byObjectText("topology")(a, b, perObject) || SORTS.object(a, b),
+    topology: (a, b, perObject) => byObjectText("topology")(a, b, perObject) || byObjectText("orchestrate")(a, b, perObject) || SORTS.object(a, b),
     started: (a, b) => byText("startedAt")(a, b) || SORTS.object(a, b),
 };
 
@@ -134,6 +166,8 @@ const Instances = () => {
         }, {replace: true});
     }, [chosen, problemsOnly, setParams]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
+    const orchestrationFolded = useMediaQuery(ORCHESTRATION_FOLDED_QUERY);
+    const columns = orchestrationFolded ? COLUMNS : SPLIT_COLUMNS;
     const [sortColumn, setSortColumn] = useState("object");
     const [sortDirection, setSortDirection] = useState("asc");
     const peek = usePeek();
@@ -148,6 +182,7 @@ const Instances = () => {
     const configs = useEventStore((s) => s.instanceConfig);
     const objects = useMenuState((s) => s.objects);
     const lines = useMemo(() => instanceLines(statuses, monitors, configs, objects), [statuses, monitors, configs, objects]);
+    const perObject = useMemo(() => orchestrationOf(lines), [lines]);
 
     // The values of each filter the lines have, and those kept still to untick.
     const options = useMemo(() => Object.fromEntries(INSTANCE_FILTERS.map((key) => {
@@ -164,8 +199,8 @@ const Instances = () => {
         // Sorted, then the instances of each object together, where its first one is.
         return groupedByObject(lines
             .filter((l) => INSTANCE_FILTERS.every((key) => keeps(key, l)) && (!problemsOnly || isProblem(l)) && searched(l))
-            .sort((a, b) => (sortDirection === "asc" ? sort(a, b) : -sort(a, b))));
-    }, [lines, chosen, problemsOnly, searched, sortColumn, sortDirection]);
+            .sort((a, b) => (sortDirection === "asc" ? sort(a, b, perObject) : -sort(a, b, perObject))));
+    }, [lines, perObject, chosen, problemsOnly, searched, sortColumn, sortDirection]);
     const counts = useMemo(() => facetCounts(lines, {
         match: (l) => (!problemsOnly || isProblem(l)) && searched(l),
         facets: Object.fromEntries(INSTANCE_FILTERS.map((key) => [key, {selected: chosen[key], valuesOf: INSTANCE_VALUES[key]}])),
@@ -277,16 +312,35 @@ const Instances = () => {
                         <HeaderCell className="w-8">
                             <Checkbox checked={allSelected} onChange={(e) => selectAll(e.target.checked)} aria-label={t("instances.selection.all")}/>
                         </HeaderCell>
-                        {COLUMNS.map(({key, labelKey}) => (
-                            <SortHeaderCell key={key} label={t(labelKey)} active={sortColumn === key} direction={sortDirection} onSort={() => sortBy(key)}/>
+                        {columns.map(({key, labelKey}) => (
+                            // Sorted by the topology, folded: the column of both says it.
+                            <SortHeaderCell key={key} label={t(labelKey)}
+                                            active={sortColumn === key || (orchestrationFolded && key === "orchestrate" && sortColumn === "topology")}
+                                            direction={sortDirection} onSort={() => sortBy(key)}/>
                         ))}
                     </HeaderRow>
                     </thead>
                     {/* A body per object, its instances: hovered, its object cell lit with the row (GROUP_HOVER). */}
-                    {objectGroups(drawn.rows(shown)).map((group) => (
+                    {objectGroups(drawn.rows(shown)).map((group) => {
+                    // How the object is orchestrated and laid out, once over its instances, as its name.
+                    const {orchestrate, topology} = perObject.get(group[0].object) ?? {orchestrate: "", topology: ""};
+                    return (
                     <tbody key={group[0].object} data-object-group="">
                     {group.map((l, i) => {
                         const span = i === 0 ? group.length : 0;
+                        // Once over the instances of the object, its cells across their rows; on a
+                        // phone, a card each instance, its own copy, as the object's.
+                        const objectCell = (props, children) => span > 0
+                            ? <Cell rowSpan={span} data-object-span={span} className="whitespace-nowrap align-top text-ink-muted" {...props}>{children}</Cell>
+                            : <Cell className="hidden whitespace-nowrap text-ink-muted max-md:flex">{children}</Cell>;
+                        const orchestration = orchestrationFolded
+                            ? objectCell({"data-orchestration": ""}, [orchestrate, topology].filter(Boolean).join(" · ") || "–")
+                            : (
+                                <>
+                                    {objectCell({"data-orchestrate": ""}, orchestrate || "–")}
+                                    {objectCell({"data-topology": ""}, topology || "–")}
+                                </>
+                            );
                         return (
                         // A click on the line opens its instance panel, the details of the instance.
                         <Row key={l.key} data-instance={l.key} onActivate={() => peek("instance", instanceId(l.object, l.node))}
@@ -308,6 +362,7 @@ const Instances = () => {
                                     <Cell rowSpan={span} data-object-span={span} className="whitespace-nowrap align-top">
                                         <CrossLink kind="object" id={l.object}>{l.object}</CrossLink>
                                     </Cell>
+                                    {orchestration}
                                     {/* The status of the object, as the objects list draws it, once over its instances. */}
                                     <Cell rowSpan={span} data-object-span={span} data-object-status="" className="whitespace-nowrap align-top">
                                         <ObjectStatusMarks objectName={l.object}/>
@@ -318,6 +373,7 @@ const Instances = () => {
                                     <Cell className="hidden whitespace-nowrap max-md:flex">
                                         <CrossLink kind="object" id={l.object}>{l.object}</CrossLink>
                                     </Cell>
+                                    {orchestration}
                                     <Cell className="hidden whitespace-nowrap max-md:flex">
                                         <ObjectStatusMarks objectName={l.object}/>
                                     </Cell>
@@ -351,9 +407,6 @@ const Instances = () => {
                                 </span>
                                 {l.localExpect && <SideText> · {l.localExpect}</SideText>}
                             </Cell>
-                            <Cell className="whitespace-nowrap text-ink-muted">
-                                {[l.orchestrate, l.topology].filter(Boolean).join(" · ") || "–"}
-                            </Cell>
                             <Cell className="whitespace-nowrap">
                                 {l.startedAt ? <RelativeTime value={l.startedAt} locale={i18n.language}/> : <span className="text-ink-muted">–</span>}
                             </Cell>
@@ -361,12 +414,13 @@ const Instances = () => {
                         );
                     })}
                     </tbody>
-                    ))}
+                    );
+                    })}
                     {(drawn.shown < drawn.total || shown.length === 0) && (
                         <tbody>
-                        <MoreRows rows={drawn} colSpan={COLUMNS.length + 1}/>
+                        <MoreRows rows={drawn} colSpan={columns.length + 1}/>
                         {shown.length === 0 && (
-                            <EmptyRow colSpan={COLUMNS.length + 1}>{lines.length === 0 ? t("instances.empty") : t("instances.noMatch")}</EmptyRow>
+                            <EmptyRow colSpan={columns.length + 1}>{lines.length === 0 ? t("instances.empty") : t("instances.noMatch")}</EmptyRow>
                         )}
                         </tbody>
                     )}

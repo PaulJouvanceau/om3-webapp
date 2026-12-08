@@ -71,7 +71,8 @@ describe('Instances', () => {
         expect(web.getByRole('button', {name: 'n1'})).toBeInTheDocument();
         expect(row('ns1/svc/web@n1')).toHaveTextContent('leader');
         expect(row('ns1/svc/web@n1')).toHaveTextContent('idle · started');
-        expect(row('ns1/svc/web@n1')).toHaveTextContent('ha · failover');
+        expect(row('ns1/svc/web@n1').querySelector('td[data-orchestrate]')).toHaveTextContent(/^ha$/);
+        expect(row('ns1/svc/web@n1').querySelector('td[data-topology]')).toHaveTextContent(/^failover$/);
         // Down, its object up on another node: passive, no issue.
         expect(row('ns1/svc/web@n2')).toHaveTextContent('passive');
         // Its monitor failed, a global expect, frozen, not provisioned, degraded.
@@ -85,7 +86,7 @@ describe('Instances', () => {
 
     test('the instances of an object together, the object once, its cell across their rows', () => {
         renderView();
-        const spanned = [...table().querySelectorAll('td[data-object-span]:not([data-object-status])')]
+        const spanned = [...table().querySelectorAll('td[data-object-span]:not([data-object-status]):not([data-orchestrate]):not([data-topology])')]
             .map((td) => [td.textContent, td.rowSpan, td.closest('tr').getAttribute('data-instance')]);
         expect(spanned).toEqual([['ns1/cfg/conf', 1, 'ns1/cfg/conf@n1'], ['ns1/svc/db', 1, 'ns1/svc/db@n1'], ['ns1/svc/web', 2, 'ns1/svc/web@n1']]);
         // The second instance of web: under the cell of the first, its own one for its card on a phone alone.
@@ -120,6 +121,51 @@ describe('Instances', () => {
         expect(keys()).toEqual(['ns1/svc/db@n1', 'ns1/svc/web@n2', 'ns1/svc/web@n1', 'ns1/cfg/conf@n1']);
         expect(table().querySelector('[data-instance="ns1/svc/web@n2"] td[data-object-span]').rowSpan).toBe(2);
         expect(table().querySelector('[data-instance="ns1/svc/web@n2"] td[data-object-status]').rowSpan).toBe(2);
+    });
+
+    test('the orchestrate and the topology a column each, as on the objects list, once over the instances of an object; sorted by either', () => {
+        renderView();
+        expect(screen.getByRole('button', {name: /^Orchestrate/})).toBeInTheDocument();
+        // Right after the object, read with its name.
+        const headers = within(table()).getAllByRole('columnheader').map((th) => th.textContent.replace(/[▲▼]/g, '').trim()).filter(Boolean);
+        expect(headers.slice(0, 4)).toEqual(['Object', 'Orchestrate', 'Topology', 'Object status']);
+        const cells = [...row('ns1/svc/web@n1').querySelectorAll('td')].slice(1, 5).map((td) => td.textContent);
+        expect(cells).toEqual(['ns1/svc/web', 'ha', 'failover', 'up']);
+        // web: its configuration known on n1 alone, said once across both its rows.
+        const web = row('ns1/svc/web@n1');
+        expect(web.querySelector('td[data-orchestrate]').rowSpan).toBe(2);
+        expect(web.querySelector('td[data-topology]')).toHaveTextContent(/^failover$/);
+        expect(web.querySelector('td[data-topology]').rowSpan).toBe(2);
+        expect(row('ns1/svc/web@n2').querySelector('td[data-orchestrate]')).toBeNull();
+        expect(row('ns1/svc/web@n2').querySelector('td[data-topology]')).toBeNull();
+        // Filtered to n2, whose configuration is not known yet: the object's all the same.
+        fireEvent.change(screen.getAllByRole('searchbox')[0], {target: {value: 'n2'}});
+        expect(row('ns1/svc/web@n2').querySelector('td[data-topology]')).toHaveTextContent(/^failover$/);
+        fireEvent.change(screen.getAllByRole('searchbox')[0], {target: {value: ''}});
+        fireEvent.click(screen.getByRole('button', {name: /^Topology/}));
+        // web alone has a topology: "–" before "failover", its instances together.
+        expect(keys().slice(-2)).toEqual(['ns1/svc/web@n1', 'ns1/svc/web@n2']);
+        expect(row('ns1/svc/db@n1').querySelector('td[data-topology]')).toHaveTextContent('–');
+    });
+
+    test('narrower, the orchestrate and the topology in one column, as the objects list folds them', () => {
+        const original = window.matchMedia;
+        window.matchMedia = (query) => ({
+            matches: query === '(max-width:899.95px)',
+            addEventListener() {},
+            removeEventListener() {},
+        });
+        try {
+            renderView();
+            expect(screen.getByRole('button', {name: /^Orchestration/})).toBeInTheDocument();
+            expect(screen.queryByRole('button', {name: /^Topology/})).toBeNull();
+            expect(row('ns1/svc/web@n1').querySelector('td[data-orchestration]')).toHaveTextContent('ha · failover');
+            expect(row('ns1/svc/web@n1').querySelector('td[data-orchestration]').rowSpan).toBe(2);
+            expect(row('ns1/svc/web@n2').querySelector('td[data-orchestration]')).toBeNull();
+            expect(row('ns1/svc/web@n1').querySelector('td[data-topology]')).toBeNull();
+        } finally {
+            window.matchMedia = original;
+        }
     });
 
     test('the status of the object, as the objects list draws it, once over its instances', () => {
