@@ -1713,6 +1713,21 @@ describe('eventSourceManager', () => {
             expect(mockStore.removeInstanceStatus.mock.calls).toEqual([['a/svc/x', 'n2']]);
         });
 
+        test('a kind asked and not listened to: replayed unseen, nothing of it dropped', () => {
+            mockStore.objectInstanceStatus = {'a/svc/x': {n1: status}};
+            mockStore.instanceMonitor = {'n1:a/svc/x': {}};
+            mockEventSource.addEventListener.mockClear();
+            const es = eventSourceManager.createEventSource(
+                `${URL_NODE_EVENT}?cache=true&replay_done=true&filter=InstanceConfigUpdated,path=a%2Fsvc%2Fx&filter=InstanceMonitorUpdated,path=a%2Fsvc%2Fx&filter=InstanceStatusUpdated,path=a%2Fsvc%2Fx`,
+                'fake-token', ['InstanceConfigUpdated']);
+            es.onopen();
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n1', instance_config: {}});
+            fire(getHandler(es, 'ReplayDone'), {count: 3});
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceStatus).not.toHaveBeenCalled();
+            expect(mockStore.removeInstanceMonitor).not.toHaveBeenCalled();
+        });
+
         test('a configuration not replayed: its instance dropped; reconnected, replayed anew', () => {
             mockStore.instanceConfig = {'a/svc/x': {n1: {}, n2: {}}};
             const es = open('cache=true&replay_done=true&filter=InstanceConfigUpdated');
@@ -1760,6 +1775,31 @@ describe('eventSourceManager', () => {
             expect(query).toContain('filter=ObjectStatusUpdated,path=ns1%2Fsvc%2Fweb');
             expect(query).toContain('filter=InstanceConfigUpdated,path=ns1%2Fsvc%2Fweb');
             expect(query).not.toMatch(/filter=ObjectStatusUpdated(&|$)/);
+        });
+
+        test('a claim on an object listens to every event it asks, whatever kinds it names', () => {
+            const capacity = eventSourceManager.claimsQuery([{filters: ['InstanceConfigUpdated'], objectName: 'ns1/svc/web'}]);
+            const status = eventSourceManager.claimsQuery([{filters: ['InstanceStatusUpdated', 'InstanceMonitorUpdated'], objectName: 'ns1/svc/web'}]);
+            expect(status.query).toBe(capacity.query);
+            expect([...status.types].sort()).toEqual([...capacity.types].sort());
+            for (const kind of ['ObjectStatusUpdated', 'InstanceStatusUpdated', 'InstanceMonitorUpdated', 'InstanceConfigUpdated', 'InstanceMonitorDeleted']) {
+                expect(capacity.types).toContain(kind);
+            }
+        });
+
+        test('a tab of a panel for another of the same object: the stream kept, still listening to what the new one needs', async () => {
+            mockEventSource.addEventListener.mockClear();
+            const releaseCapacity = eventSourceManager.retainEventReception('tok', ['InstanceConfigUpdated'], 'ns1/svc/web');
+            await settle();
+            releaseCapacity();
+            const releaseStatus = eventSourceManager.retainEventReception('tok', ['InstanceStatusUpdated', 'InstanceMonitorUpdated'], 'ns1/svc/web');
+            await settle();
+            expect(openedUrls()).toHaveLength(1);
+            const listened = mockEventSource.addEventListener.mock.calls.map(([type]) => type);
+            expect(listened).toContain('InstanceStatusUpdated');
+            expect(listened).toContain('InstanceMonitorUpdated');
+            releaseStatus();
+            await settle();
         });
 
         test('a panel over a list widens the stream, and closing it narrows it back', async () => {

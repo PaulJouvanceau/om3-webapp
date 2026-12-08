@@ -603,9 +603,14 @@ const heldInstances = (kind) => {
     return Object.entries(map ?? {}).flatMap(([path, byNode]) => Object.keys(byNode ?? {}).map((node) => [path, node]));
 };
 
-/** The replay of a stream followed: `opened` as it (re)opens, `saw` each instance replayed, `done` at its end. */
-export const replayTracker = (url) => {
-    const scopes = replayScopes(url);
+/**
+ * The replay of a stream followed: `opened` as it (re)opens, `saw` each instance
+ * replayed, `done` at its end. Judged only of the kinds `listened` (all, none given):
+ * one asked and not listened to is replayed unseen, and nothing of it is dropped.
+ */
+export const replayTracker = (url, listened = null) => {
+    const scopes = Object.fromEntries(Object.entries(replayScopes(url))
+        .filter(([kind]) => listened === null || listened.includes(kind)));
     let seen = null;
     return {
         opened: () => {
@@ -743,7 +748,9 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
     clearBuffers();
     Object.assign(buffers, deletions);
     if (Object.values(deletions).some((list) => list.length > 0)) scheduleFlush();
-    const replay = replayTracker(url);
+    // With the deletions of what they update, as the query asks them (createQueryString, claimsQuery).
+    const validApiFilters = withDeletions(filters.filter(f => Object.values(EVENT_TYPES).includes(f)));
+    const replay = replayTracker(url, validApiFilters);
 
     logger.info('🔗 Creating EventSource with URL:', url);
     currentEventSource = new EventSourcePolyfill(url, {
@@ -778,8 +785,6 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
     };
 
     // Add event handlers for all API events in the filters
-    // With the deletions of what they update, as the query asks them (createQueryString, claimsQuery).
-    const validApiFilters = withDeletions(filters.filter(f => Object.values(EVENT_TYPES).includes(f)));
     validApiFilters.forEach(eventType => {
         addEventListener(currentEventSource, eventType, (data) => {
             // Process each event type
@@ -1224,7 +1229,8 @@ export const configureEventSource = (token, objectName = null, filters = DEFAULT
     const queryString = createQueryString(filters, objectName, useCache);
     const url = `${URL_NODE_EVENT}?${queryString}`;
     closeEventSource();
-    currentEventSource = createEventSource(url, token, filters);
+    // An object's: every event of it asked (OBJECT_SPECIFIC_FILTERS), each listened to.
+    currentEventSource = createEventSource(url, token, objectName ? OBJECT_SPECIFIC_FILTERS : filters);
 };
 
 export const startEventReception = (token, filters = DEFAULT_FILTERS, objectName = null, useCache = true) => {
@@ -1249,19 +1255,27 @@ let claimsQueued = false;
 
 const validTypes = (filters) => withDeletions(filters.filter(f => Object.values(EVENT_TYPES).includes(f)));
 
-/** The query string and the event types of the union of the claims. */
+/**
+ * The query string and the event types of the union of the claims. The types, those
+ * the query asks, no more, no less: a claim on an object asks every event of it
+ * (OBJECT_SPECIFIC_FILTERS), each listened to, whatever kinds it names. The same
+ * query, the same listeners: a stream kept as the claims change keeps the right ones,
+ * and every instance its replay says is seen (replayTracker), none dropped unheard.
+ */
 export const claimsQuery = (claims) => {
     const queryFilters = new Set();
     const types = new Set();
     for (const {filters, objectName} of claims) {
-        const valid = validTypes(filters);
-        valid.forEach(type => types.add(type));
         if (objectName) {
-            OBJECT_SPECIFIC_FILTERS.forEach(filter => queryFilters.add(
-                `${encodeURIComponent(filter)},path=${encodeURIComponent(objectName)}`
-            ));
+            OBJECT_SPECIFIC_FILTERS.forEach(filter => {
+                types.add(filter);
+                queryFilters.add(`${encodeURIComponent(filter)},path=${encodeURIComponent(objectName)}`);
+            });
         } else {
-            valid.forEach(filter => queryFilters.add(encodeURIComponent(filter)));
+            validTypes(filters).forEach(filter => {
+                types.add(filter);
+                queryFilters.add(encodeURIComponent(filter));
+            });
         }
     }
     const query = `cache=true&replay_done=true&${[...queryFilters].sort().map(filter => `filter=${filter}`).join('&')}`;
