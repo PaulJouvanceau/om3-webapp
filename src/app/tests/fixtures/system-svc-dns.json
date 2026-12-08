@@ -6,11 +6,11 @@
   "target": 2
  },
  "frozen": "unfrozen",
- "instances": {
+ "instance": {
   "dev3n1": {
    "config": {
     "app": "default",
-    "claims": {
+    "claim": {
      "cpu": -1,
      "memory": -1
     },
@@ -27,7 +27,7 @@
     "orchestrate": "ha",
     "placement_policy": "nodes order",
     "priority": 50,
-    "resources": {
+    "resource": {
      "container#config": {
       "is_disabled": false,
       "is_monitored": false,
@@ -95,7 +95,7 @@
      "dev3n2"
     ],
     "stonith": false,
-    "subsets": {},
+    "subset": {},
     "topology": "flex",
     "updated_at": "2026-03-06T16:32:29.425529028+01:00",
     "wait_syncs_timeout": 600000000000
@@ -123,7 +123,7 @@
     "last_started_at": "2026-10-12T11:21:56.540231976+02:00",
     "overall": "down",
     "provisioned": "true",
-    "resources": {
+    "resource": {
      "container#config": {
       "info": {
        "id": "2ce6a906a0cf344a6da09711d148773c0c50b340297bf4b4bc0bac7cf4afad04",
@@ -211,7 +211,7 @@
   "dev3n2": {
    "config": {
     "app": "default",
-    "claims": {
+    "claim": {
      "cpu": -1,
      "memory": -1
     },
@@ -228,7 +228,7 @@
     "orchestrate": "ha",
     "placement_policy": "nodes order",
     "priority": 50,
-    "resources": {
+    "resource": {
      "container#config": {
       "is_disabled": false,
       "is_monitored": false,
@@ -296,7 +296,7 @@
      "dev3n2"
     ],
     "stonith": false,
-    "subsets": {},
+    "subset": {},
     "topology": "flex",
     "updated_at": "2026-03-06T16:32:29.425529028+01:00",
     "wait_syncs_timeout": 600000000000
@@ -324,7 +324,7 @@
     "last_started_at": "2026-10-12T11:21:56.221159245+02:00",
     "overall": "down",
     "provisioned": "true",
-    "resources": {
+    "resource": {
      "container#config": {
       "info": {
        "id": "20747c30929a4171b37daad5789454e1aed3e5c439f93ba149560cc1c2e378b5",

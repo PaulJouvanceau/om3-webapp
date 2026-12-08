@@ -42,7 +42,7 @@ export interface KeyUse {
 }
 
 /** The instance configurations as the event store keeps them, by object and node. */
-type InstanceConfigs = Record<string, Record<string, { resources?: Record<string, { uses?: string[] } | undefined> } | undefined> | undefined>;
+type InstanceConfigs = Record<string, Record<string, { resource?: Record<string, { uses?: string[] } | undefined> } | undefined> | undefined>;
 
 /** The kinds holding keys a service reads. */
 const DATASTORE_KINDS = ["cfg", "sec", "usr"];
@@ -76,7 +76,7 @@ export function datastoreReaders(configs: InstanceConfigs, store: string): Datas
   for (const [object, byNode] of Object.entries(configs ?? {})) {
     if (object === store) continue;
     for (const node of Object.keys(byNode ?? {}).sort()) {
-      const resources = byNode?.[node]?.resources ?? {};
+      const resources = byNode?.[node]?.resource ?? {};
       const rids = Object.keys(resources)
         .filter((rid) => (resources[rid]?.uses ?? []).some((use) => namesDatastore(use, store)))
         .sort();

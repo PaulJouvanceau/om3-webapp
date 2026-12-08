@@ -24,7 +24,7 @@ vi.mock('../../eventSourceManager.jsx', () => ({
 
 /** Answers the object, its nodes not frozen as the stream of the menu says them. */
 const answer = (object) => {
-    useMenuState.setState({nodeStatus: Object.fromEntries(Object.keys(object.instances).map((node) => [node, {}]))});
+    useMenuState.setState({nodeStatus: Object.fromEntries(Object.keys(object.instance).map((node) => [node, {}]))});
     mockApiFetch.mockImplementation(() => Promise.resolve({data: object}));
 };
 
@@ -122,8 +122,8 @@ describe('ObjectStatus, edges', () => {
         const at = '2026-10-28T10:00:00Z';
         answer({
             avail: 'down', overall: 'down', topology: 'failover', orchestrate: 'ha',
-            instances: {n1: {
-                status: {avail: 'down', overall: 'down', stopped_at: at, resources: {'fs#1': {status: 'down', type: 'fs.flag'}}},
+            instance: {n1: {
+                status: {avail: 'down', overall: 'down', stopped_at: at, resource: {'fs#1': {status: 'down', type: 'fs.flag'}}},
                 monitor: {state: 'idle', updated_at: at},
             }},
         });
@@ -138,7 +138,7 @@ describe('ObjectStatus, edges', () => {
 
     test('two instances of three picked: said by their nodes', async () => {
         const three = structuredClone(dns);
-        three.instances.dev3n3 = structuredClone(three.instances.dev3n2);
+        three.instance.dev3n3 = structuredClone(three.instance.dev3n2);
         three.scope = [...three.scope, 'dev3n3'];
         answer(three);
         render(<ObjectStatus path="system/svc/dns"/>);
@@ -152,7 +152,7 @@ describe('ObjectStatus, edges', () => {
 
     test('a resource of no type picked: the actions of its group offered', async () => {
         const untyped = structuredClone(dns);
-        for (const instance of Object.values(untyped.instances)) delete instance.status.resources['container#janitor'].type;
+        for (const instance of Object.values(untyped.instance)) delete instance.status.resource['container#janitor'].type;
         answer(untyped);
         render(<ObjectStatus path="system/svc/dns"/>);
         await screen.findByRole('table');

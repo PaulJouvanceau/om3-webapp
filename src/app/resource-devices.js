@@ -56,7 +56,7 @@ export function resourceDevices(byNode, rid) {
 /** The files a resource lists in its status on its nodes: a row each, by node then by name. */
 export function resourceFiles(instances, rid, nodes) {
     return nodes
-        .flatMap((node) => (instances?.[node]?.resources?.[rid]?.files ?? []).map((f) => ({node, ...f})))
+        .flatMap((node) => (instances?.[node]?.resource?.[rid]?.files ?? []).map((f) => ({node, ...f})))
         .filter((f) => f.name)
         .sort((a, b) => a.node.localeCompare(b.node) || a.name.localeCompare(b.name));
 }

@@ -51,11 +51,11 @@ const isNodeFrozen = (status) => !!status?.frozen_at && status?.frozen_at !== ZE
  * ("key=value", a node kept by any of them). Several values of each kept at once.
  */
 export const NODE_FILTERS = ["state", "frozen", "env", "version", "label"];
-const nodeValues = ({monitor, status, info}) => ({
+const nodeValues = ({monitor, status, agent, info}) => ({
     state: [monitor?.state || "unknown"],
     frozen: [isNodeFrozen(status) ? "frozen" : "thawed"],
     env: info?.env ? [info.env] : [],
-    version: status?.agent ? [status.agent] : [],
+    version: agent?.version ? [agent.version] : [],
     label: labelsText(info?.labels).split(" ").filter(Boolean),
 });
 
@@ -72,6 +72,7 @@ const NodesTable = () => {
     // The node answering the API, read once a session: its agent is the reference.
     const apiNode = useApiNode();
     const nodeStatus = useEventStore((state) => state.nodeStatus);
+    const nodeAgent = useEventStore((state) => state.nodeAgent);
     const nodeStats = useEventStore((state) => state.nodeStats);
     const nodeMonitor = useEventStore((state) => state.nodeMonitor);
 
@@ -131,6 +132,7 @@ const NodesTable = () => {
 
     const nodeEventTypes = useMemo(() => [
         "NodeStatusUpdated",
+        "NodeAgentUpdated",
         "NodeMonitorUpdated",
         "NodeStatsUpdated",
         // A node dropped by the cluster: its line turns to "?", as om mon shows it.
@@ -246,7 +248,7 @@ const NodesTable = () => {
             } else if (sortColumn === "swap_avail") {
                 diff = (nodeStats[a]?.swap_avail || 0) - (nodeStats[b]?.swap_avail || 0);
             } else if (sortColumn === "version") {
-                diff = (nodeStatus[a]?.agent || '').localeCompare(nodeStatus[b]?.agent || '');
+                diff = (nodeAgent[a]?.version || '').localeCompare(nodeAgent[b]?.version || '');
             } else if (sortColumn === "env") {
                 diff = (nodeInfo[a]?.env || '').localeCompare(nodeInfo[b]?.env || '');
             } else if (sortColumn === "labels") {
@@ -262,20 +264,20 @@ const NodesTable = () => {
             }
             return sortDirection === "asc" ? diff : -diff;
         });
-    }, [clusterNodes, nodeStatus, nodeStats, nodeMonitor, nodeInfo, sortColumn, sortDirection]);
+    }, [clusterNodes, nodeStatus, nodeAgent, nodeStats, nodeMonitor, nodeInfo, sortColumn, sortDirection]);
 
     // The nodes the name searched and the filters keep; each value of the filters
     // counted under the others, in the rail or the popovers.
-    const valuesOf = (node) => nodeValues({monitor: nodeMonitor[node], status: nodeStatus[node], info: nodeInfo[node]});
+    const valuesOf = (node) => nodeValues({monitor: nodeMonitor[node], status: nodeStatus[node], agent: nodeAgent[node], info: nodeInfo[node]});
     // The filters the list applies, as it applies them, for a question to the assistant,
     // with the values the nodes have, a link naming no other.
     const appliedFilters = useMemo(() => ({
         chosen: filters,
         contains: {name: search.trim()},
         offered: Object.fromEntries(NODE_FILTERS.map((key) => [key, [...new Set(sortedNodes.flatMap((node) => nodeValues({
-            monitor: nodeMonitor[node], status: nodeStatus[node], info: nodeInfo[node],
+            monitor: nodeMonitor[node], status: nodeStatus[node], agent: nodeAgent[node], info: nodeInfo[node],
         })[key]))]])),
-    }), [filters, search, sortedNodes, nodeMonitor, nodeStatus, nodeInfo]);
+    }), [filters, search, sortedNodes, nodeMonitor, nodeStatus, nodeAgent, nodeInfo]);
     useShareListFilters("nodes", appliedFilters);
     const counts = facetCounts(sortedNodes, {
         match: (node) => matches(search, node),
@@ -350,8 +352,8 @@ const NodesTable = () => {
     const columns = nodeColumns(layout);
     // The version most nodes run: a node running another marked, once its column is dropped.
     const version = useMemo(
-        () => commonVersion(Object.values(nodeStatus).map((s) => s?.agent), nodeStatus[apiNode]?.agent),
-        [nodeStatus, apiNode],
+        () => commonVersion(Object.values(nodeAgent).map((a) => a?.version), nodeAgent[apiNode]?.version),
+        [nodeAgent, apiNode],
     );
 
     // A node added, and the actions on the nodes selected: over the table, or at the head of the rail.
@@ -473,6 +475,7 @@ const NodesTable = () => {
                                 nodename={nodename}
                                 stats={nodeStats[nodename]}
                                 status={nodeStatus[nodename]}
+                                agent={nodeAgent[nodename]}
                                 monitor={nodeMonitor[nodename]}
                                 info={nodeInfo[nodename]}
                                 isSelected={selectedNodes.includes(nodename)}

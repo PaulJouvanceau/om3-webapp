@@ -16,6 +16,7 @@ describe('useEventStore', () => {
             useEventStore.setState({
                 clusterNodes: null,
                 nodeStatus: {},
+                nodeAgent: {},
                 nodeMonitor: {},
                 nodeStats: {},
                 objectStatus: {},
@@ -33,6 +34,7 @@ describe('useEventStore', () => {
     test('should initialize with default state', () => {
         const s = useEventStore.getState();
         expect(s.nodeStatus).toEqual({});
+        expect(s.nodeAgent).toEqual({});
         expect(s.nodeMonitor).toEqual({});
         expect(s.nodeStats).toEqual({});
         expect(s.objectStatus).toEqual({});
@@ -49,6 +51,7 @@ describe('useEventStore', () => {
     describe('simple setters (shallowEqual guard)', () => {
         const cases = [
             ['setNodeStatuses', 'nodeStatus'],
+            ['setNodeAgents', 'nodeAgent'],
             ['setNodeMonitors', 'nodeMonitor'],
             ['setNodeStats', 'nodeStats'],
             ['setHeartbeatStatuses', 'heartbeatStatus'],
@@ -829,12 +832,14 @@ describe('useEventStore', () => {
         test('drops what a node reported, the other nodes kept', () => {
             useEventStore.setState({
                 nodeStatus: {n1: {agent: 'a'}, n2: {agent: 'b'}},
+                nodeAgent: {n1: {version: 'v1'}, n2: {version: 'v2'}},
                 nodeMonitor: {n1: {state: 'idle'}, n2: {state: 'idle'}},
                 nodeStats: {n1: {score: 1}},
             });
             useEventStore.getState().removeNode('n1');
             const s = useEventStore.getState();
             expect(s.nodeStatus).toEqual({n2: {agent: 'b'}});
+            expect(s.nodeAgent).toEqual({n2: {version: 'v2'}});
             expect(s.nodeMonitor).toEqual({n2: {state: 'idle'}});
             expect(s.nodeStats).toEqual({});
         });
@@ -885,6 +890,7 @@ describe('useEventStore', () => {
         test('a node gone out of the cluster: what it reported goes, its replayed statuses are not taken', () => {
             useEventStore.setState({
                 nodeStatus: {n1: {agent: 'a'}, gone: {agent: 'b'}},
+                nodeAgent: {n1: {version: 'v1'}, gone: {version: 'v2'}},
                 nodeMonitor: {gone: {state: 'idle'}},
                 nodeStats: {gone: {score: 1}},
                 heartbeatStatus: {n1: {}, gone: {}},
@@ -893,6 +899,7 @@ describe('useEventStore', () => {
             useEventStore.getState().forgetNodesOutOf(['n1']);
             let s = useEventStore.getState();
             expect(s.nodeStatus).toEqual({n1: {agent: 'a'}});
+            expect(s.nodeAgent).toEqual({n1: {version: 'v1'}});
             expect(s.nodeMonitor).toEqual({});
             expect(s.nodeStats).toEqual({});
             expect(s.heartbeatStatus).toEqual({n1: {}});
@@ -900,7 +907,9 @@ describe('useEventStore', () => {
             // The daemon replays the last status of the node gone: not taken.
             useEventStore.getState().setNodeStatuses({...s.nodeStatus, gone: {agent: 'b'}});
             useEventStore.getState().setNodeStats({gone: {score: 1}});
+            useEventStore.getState().setNodeAgents({...s.nodeAgent, gone: {version: 'v2'}});
             s = useEventStore.getState();
+            expect(s.nodeAgent).toEqual({n1: {version: 'v1'}});
             expect(s.nodeStatus).toEqual({n1: {agent: 'a'}});
             expect(s.nodeStats).toEqual({});
         });

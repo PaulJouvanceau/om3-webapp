@@ -42,7 +42,7 @@ describe('ResourceSessionLinks', () => {
 
     test('its type unsaid by the row, read from the instances of the object', () => {
         useEventStore.setState({objectInstanceStatus: {'ns1/svc/vm': {
-            n1: {resources: {'container#1': {type: 'container.kvm'}}},
+            n1: {resource: {'container#1': {type: 'container.kvm'}}},
         }}});
         renderLinks({path: 'ns1/svc/vm', rid: 'container#1'});
         expect(screen.getByRole('button', {name: 'Open the display of container#1'})).toBeInTheDocument();

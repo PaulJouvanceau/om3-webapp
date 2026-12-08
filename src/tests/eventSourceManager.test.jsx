@@ -108,6 +108,7 @@ describe('eventSourceManager', () => {
             setNetworkStatus: vi.fn(),
         };
         mockStore.setNodeStatuses = makeSetter('nodeStatus');
+        mockStore.setNodeAgents = makeSetter('nodeAgent');
         mockStore.setNodeMonitors = makeSetter('nodeMonitor');
         mockStore.setNodeStats = makeSetter('nodeStats');
         mockStore.setObjectStatuses = makeSetter('objectStatus');
@@ -172,7 +173,7 @@ describe('eventSourceManager', () => {
             const es = createES();
             expect(EventSourcePolyfill).toHaveBeenCalled();
             // The events of its filters, and the end of the replay (ReplayDone).
-            expect(es.addEventListener).toHaveBeenCalledTimes(14);
+            expect(es.addEventListener).toHaveBeenCalledTimes(15);
             expect(es.addEventListener).toHaveBeenCalledWith('ReplayDone', expect.any(Function));
         });
 
@@ -533,6 +534,7 @@ describe('eventSourceManager', () => {
     describe('Event processing and buffer management', () => {
         test.each([
             ['NodeStatusUpdated', 'node_status', 'setNodeStatuses', {status: 'up'}],
+            ['NodeAgentUpdated', 'agent', 'setNodeAgents', {version: 'v3.0.1', api: '5.0.0', config_compat: 3, data_compat: 2}],
             ['NodeMonitorUpdated', 'node_monitor', 'setNodeMonitors', {monitor: 'active'}],
             ['NodeStatsUpdated', 'node_stats', 'setNodeStats', {cpu: 50, memory: 70}],
         ])('should process %s events', (eventType, field, setter, value) => {
@@ -1106,6 +1108,8 @@ describe('eventSourceManager', () => {
                     () => expect(mockStore.setNodeStatuses).toHaveBeenCalledWith(expect.objectContaining({n1: {b: 2}}))],
                 ['NodeMonitorUpdated', (v) => ({node: 'n1', node_monitor: v}),
                     () => expect(mockStore.setNodeMonitors).toHaveBeenCalledWith(expect.objectContaining({n1: {b: 2}}))],
+                ['NodeAgentUpdated', (v) => ({node: 'n1', agent: v}),
+                    () => expect(mockStore.setNodeAgents).toHaveBeenCalledWith(expect.objectContaining({n1: {b: 2}}))],
                 ['NodeStatsUpdated', (v) => ({node: 'n1', node_stats: v}),
                     () => expect(mockStore.setNodeStats).toHaveBeenCalledWith(expect.objectContaining({n1: {b: 2}}))],
                 ['DaemonHeartbeatUpdated', (v) => ({node: 'n1', heartbeat: v}),

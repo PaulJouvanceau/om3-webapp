@@ -58,9 +58,9 @@ describe('ObjectSnapshots', () => {
         });
         // n2 runs the object, n1 stands by; n3 has no store.
         useEventStore.setState({objectInstanceStatus: {[PATH]: {
-            n1: {avail: 'down', resources: {'sync#1': {type: 'sync.store'}}},
-            n2: {avail: 'up', resources: {'sync#1': {type: 'sync.store'}, 'fs#1': {type: 'fs.flag'}}},
-            n3: {avail: 'down', resources: {'fs#1': {type: 'fs.flag'}}},
+            n1: {avail: 'down', resource: {'sync#1': {type: 'sync.store'}}},
+            n2: {avail: 'up', resource: {'sync#1': {type: 'sync.store'}, 'fs#1': {type: 'fs.flag'}}},
+            n3: {avail: 'down', resource: {'fs#1': {type: 'fs.flag'}}},
         }}});
     });
 
@@ -225,8 +225,8 @@ describe('ObjectSnapshots', () => {
 
     test('the nodes holding a store, none running the object: offered by name', async () => {
         useEventStore.setState({objectInstanceStatus: {[PATH]: {
-            n3: {avail: 'down', resources: {'sync#1': {type: 'sync.store'}}},
-            n1: {avail: 'down', resources: {'sync#1': {type: 'sync.store'}}},
+            n3: {avail: 'down', resource: {'sync#1': {type: 'sync.store'}}},
+            n1: {avail: 'down', resource: {'sync#1': {type: 'sync.store'}}},
         }}});
         renderSnapshots();
         expect([...screen.getByLabelText('Read from').options].map((o) => o.textContent)).toEqual(['n1', 'n3']);

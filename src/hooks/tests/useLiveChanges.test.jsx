@@ -122,7 +122,7 @@ describe('the changes of an object, from the stream of the views', () => {
     });
 
     test('the status of one resource: its own changes only, by value', () => {
-        const status = (fs, ip) => ({'ns/svc/a': {n1: {resources: {'fs#1': {status: fs}, 'ip#1': {status: ip}}}}});
+        const status = (fs, ip) => ({'ns/svc/a': {n1: {resource: {'fs#1': {status: fs}, 'ip#1': {status: ip}}}}});
         act(() => {
             useEventStore.setState({objectInstanceStatus: status('up', 'up')});
         });

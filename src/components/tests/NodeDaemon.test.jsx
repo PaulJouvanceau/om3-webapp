@@ -39,7 +39,7 @@ const daemonOf = () => ({
     collector: {state: 'starting'},
     scheduler: {state: 'failed', max_running: 2},
     heartbeat: {streams: [
-        {id: 'hb#1.rx', type: 'unicast', state: 'running', created_at: 'h1', peers: {'': {is_beating: true}}},
+        {id: 'hb#1.rx', type: 'unicast', state: 'running', created_at: 'h1', peer: {'': {is_beating: true}}},
         {id: 'hb#2.rx', type: 'multicast', state: 'running', created_at: 'h2'},
     ]},
 });

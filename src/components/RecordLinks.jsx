@@ -33,7 +33,7 @@ export const ResourceSessionLinks = ({path, rid, node, type}) => {
     const peek = usePeek();
     const grants = useGrants();
     const known = useEventStore((s) => Object.values(s.objectInstanceStatus?.[path] ?? {})
-        .map((instance) => instance?.resources?.[rid]?.type).find(Boolean));
+        .map((instance) => instance?.resource?.[rid]?.type).find(Boolean));
     if (!mayOpenSession(grants, path)) return null;
     return sessionKinds(rid, type ?? known).map((session) => {
         const Icon = SESSION_ICONS[session];

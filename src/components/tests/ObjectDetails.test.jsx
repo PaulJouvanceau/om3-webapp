@@ -177,26 +177,26 @@ const buildState = (overrides = {}) => ({
             node1: {
                 avail: 'up',
                 frozen_at: null,
-                resources: {
+                resource: {
                     res1: {status: 'up', label: 'R1', type: 'disk', provisioned: {state: 'true'}, running: true},
                 },
             },
             node2: {
                 avail: 'down',
                 frozen_at: null,
-                resources: {
+                resource: {
                     res2: {status: 'warn', label: 'R2', type: 'compute', provisioned: {state: 'true'}, running: false},
                 },
             },
         },
     },
     instanceMonitor: {
-        'node1:root/svc/svc1': {state: 'running', global_expect: 'placed@node1', resources: {}},
-        'node2:root/svc/svc1': {state: 'idle', global_expect: 'none', resources: {}},
+        'node1:root/svc/svc1': {state: 'running', global_expect: 'placed@node1', resource: {}},
+        'node2:root/svc/svc1': {state: 'idle', global_expect: 'none', resource: {}},
     },
     instanceConfig: {
         'root/svc/svc1': {
-            node1: {resources: {res1: {is_monitored: true, is_disabled: false, is_standby: false, restart: 0}}},
+            node1: {resource: {res1: {is_monitored: true, is_disabled: false, is_standby: false, restart: 0}}},
         },
     },
     ...BASE_FNS(),
@@ -213,7 +213,7 @@ const fullMockState = {
             node1: {
                 avail: 'up',
                 frozen_at: null,
-                resources: {
+                resource: {
                     res1: {
                         status: 'up',
                         label: 'Resource 1',
@@ -233,7 +233,7 @@ const fullMockState = {
             node2: {
                 avail: 'down',
                 frozen_at: null,
-                resources: {
+                resource: {
                     res3: {
                         status: 'warn',
                         label: 'Resource 3',
@@ -248,7 +248,7 @@ const fullMockState = {
             node1: {
                 avail: 'up',
                 frozen_at: null,
-                resources: {
+                resource: {
                     res1: {
                         status: 'up',
                         label: 'Resource 1',
@@ -267,7 +267,7 @@ const fullMockState = {
                 },
                 encap: {
                     container1: {
-                        resources: {
+                        resource: {
                             res4: {
                                 status: 'up',
                                 label: 'Encap Resource 1',
@@ -282,7 +282,7 @@ const fullMockState = {
             node2: {
                 avail: 'down',
                 frozen_at: null,
-                resources: {
+                resource: {
                     res3: {
                         status: 'warn',
                         label: 'Resource 3',
@@ -298,27 +298,27 @@ const fullMockState = {
         'node1:root/cfg/cfg1': {
             state: 'running',
             global_expect: 'placed@node1',
-            resources: {res1: {restart: {remaining: 0}}}
+            resource: {res1: {restart: {remaining: 0}}}
         },
         'node1:root/svc/svc1': {
             state: 'running',
             global_expect: 'placed@node1',
-            resources: {res1: {restart: {remaining: 0}}}
+            resource: {res1: {restart: {remaining: 0}}}
         },
-        'node2:root/svc/svc1': {state: 'idle', global_expect: 'none', resources: {res3: {restart: {remaining: 0}}}},
+        'node2:root/svc/svc1': {state: 'idle', global_expect: 'none', resource: {res3: {restart: {remaining: 0}}}},
     },
     instanceConfig: {
         'root/cfg/cfg1': {
-            node1: {resources: {res1: {is_monitored: true, is_disabled: false, is_standby: false, restart: 0}}},
+            node1: {resource: {res1: {is_monitored: true, is_disabled: false, is_standby: false, restart: 0}}},
         },
         'root/svc/svc1': {
             node1: {
-                resources: {
+                resource: {
                     res1: {is_monitored: true, is_disabled: false, is_standby: false, restart: 0},
                     res2: {is_monitored: true, is_disabled: false, is_standby: false, restart: 0},
                 },
             },
-            node2: {resources: {}},
+            node2: {resource: {}},
         },
     },
     ...BASE_FNS(),
@@ -482,16 +482,16 @@ describe('ObjectDetail Component', () => {
             ['rid1', undefined, ''],
             [null, null, ''],
             [undefined, undefined, ''],
-            ['notfound', {resources: {}, encap: {c1: {resources: {}}}}, ''],
-            ['rid1', {resources: {}, encap: {}}, ''],
-            ['rid1', {resources: {}}, ''],
-            ['rid1', {resources: {rid1: {type: 'disk.disk'}}}, 'disk.disk'],
-            ['rid2', {resources: {rid2: {type: 'fs.flag'}}}, 'fs.flag'],
+            ['notfound', {resource: {}, encap: {c1: {resource: {}}}}, ''],
+            ['rid1', {resource: {}, encap: {}}, ''],
+            ['rid1', {resource: {}}, ''],
+            ['rid1', {resource: {rid1: {type: 'disk.disk'}}}, 'disk.disk'],
+            ['rid2', {resource: {rid2: {type: 'fs.flag'}}}, 'fs.flag'],
             ['rid2', {
-                resources: {},
-                encap: {container1: {resources: {rid2: {type: 'container.docker'}}}}
+                resource: {},
+                encap: {container1: {resource: {rid2: {type: 'container.docker'}}}}
             }, 'container.docker'],
-            ['r3', {resources: {r1: {type: 'disk'}}, encap: {c1: {resources: {r2: {type: 'container'}}}}}, ''],
+            ['r3', {resource: {r1: {type: 'disk'}}, encap: {c1: {resource: {r2: {type: 'container'}}}}}, ''],
         ])('getResourceType(%p, %p) => %p', (rid, nodeData, expected) =>
             expect(getResourceType(rid, nodeData)).toBe(expected)
         );
@@ -554,7 +554,7 @@ describe('ObjectDetail Component', () => {
         async (objectName) => {
             setStoreState({
                 objectStatus: {[objectName]: {avail: 'up', frozen: null}},
-                objectInstanceStatus: {[objectName]: {node1: {avail: 'up', resources: {}}}},
+                objectInstanceStatus: {[objectName]: {node1: {avail: 'up', resource: {}}}},
                 instanceMonitor: {},
                 instanceConfig: {},
                 ...BASE_FNS(),
@@ -676,7 +676,7 @@ describe('ObjectDetail Component', () => {
         });
         setStoreState({
             ...buildState(),
-            objectInstanceStatus: {'root/svc/svc1': {node2: {avail: 'up', resources: {}}}},
+            objectInstanceStatus: {'root/svc/svc1': {node2: {avail: 'up', resource: {}}}},
         });
 
         mockUseParams.mockReturnValue({objectName: 'root/svc/svc1'});
@@ -691,7 +691,7 @@ describe('ObjectDetail Component', () => {
 
         setStoreState({
             ...buildState(),
-            objectInstanceStatus: {'root/svc/svc1': {node1: {avail: 'up', resources: {}}}},
+            objectInstanceStatus: {'root/svc/svc1': {node1: {avail: 'up', resource: {}}}},
         });
         rerender(
             <MemoryRouter initialEntries={['/object/root%2Fsvc%2Fsvc1']}>
@@ -1158,7 +1158,7 @@ describe('ObjectDetail Component', () => {
         await waitForNode('node1');
         vi.useFakeTimers();
         try {
-            setStoreState(buildState({instanceConfig: {'root/svc/svc1': {node1: {resources: {}}}}}));
+            setStoreState(buildState({instanceConfig: {'root/svc/svc1': {node1: {resource: {}}}}}));
             rerenderSvc(rerender);
             expect(feedbackWith('Instance configuration updated')).toBeInTheDocument();
             act(() => vi.advanceTimersByTime(4900));
@@ -1181,7 +1181,7 @@ describe('ObjectDetail Component', () => {
                             avail: 'down',
                             frozen_at: null,
                             stopped_at: '2025-05-16T10:00:00Z',
-                            resources: {},
+                            resource: {},
                         },
                     },
                 },
@@ -1203,7 +1203,7 @@ describe('ObjectDetail Component', () => {
                             avail: 'up',
                             frozen_at: null,
                             stopped_at: '0001-01-01T00:00:00Z',
-                            resources: {},
+                            resource: {},
                         },
                     },
                 },
@@ -1225,7 +1225,7 @@ describe('ObjectDetail Component', () => {
                             avail: 'up',
                             frozen_at: null,
                             rpo_breached_at: '2025-05-16T10:00:00Z',
-                            resources: {},
+                            resource: {},
                         },
                     },
                 },
@@ -1247,7 +1247,7 @@ describe('ObjectDetail Component', () => {
                             avail: 'up',
                             frozen_at: null,
                             rpo_breached_at: '0001-01-01T00:00:00Z',
-                            resources: {},
+                            resource: {},
                         },
                     },
                 },
@@ -1270,7 +1270,7 @@ describe('ObjectDetail Component', () => {
                             frozen_at: null,
                             stopped_at: '2025-05-16T10:00:00Z',
                             rpo_breached_at: '2025-05-16T10:00:00Z',
-                            resources: {},
+                            resource: {},
                         },
                     },
                 },
@@ -1294,7 +1294,7 @@ describe('ObjectDetail Component', () => {
                             frozen_at: null,
                             stopped_at: '0001-01-01T00:00:00Z',
                             rpo_breached_at: '0001-01-01T00:00:00Z',
-                            resources: {},
+                            resource: {},
                         },
                     },
                 },
@@ -1315,21 +1315,21 @@ describe('ObjectDetail Component', () => {
             'said once the configuration read is updated',
             buildState(),
             'root/svc/svc1',
-            {'root/svc/svc1': {node1: {resources: {res1: {is_monitored: false}}}}},
+            {'root/svc/svc1': {node1: {resource: {res1: {is_monitored: false}}}}},
             true,
         ],
         [
             'not said at its first reading',
             buildState({instanceConfig: {}}),
             'root/svc/svc1',
-            {'root/svc/svc1': {node1: {resources: {res1: {is_monitored: true}}}}},
+            {'root/svc/svc1': {node1: {resource: {res1: {is_monitored: true}}}}},
             false,
         ],
         [
             'not said with no instance to read it on',
             {...emptyState(), objectInstanceStatus: {'root/svc/svc-empty': {}}, instanceConfig: {'root/svc/svc-empty': {}}},
             'root/svc/svc-empty',
-            {'root/svc/svc-empty': {node1: {resources: {res1: {is_monitored: true}}}}},
+            {'root/svc/svc-empty': {node1: {resource: {res1: {is_monitored: true}}}}},
             false,
         ],
     ])('instanceConfig %s', async (label, state, objectName, updatedConfig, shouldShow) => {
@@ -1350,8 +1350,8 @@ describe('ObjectDetail Component', () => {
         [
             'keeps freeze when selected nodes have mixed frozen state',
             {
-                node1: {avail: 'up', frozen_at: null, resources: {}},
-                node2: {avail: 'up', frozen_at: '2023-01-01T12:00:00Z', resources: {}}
+                node1: {avail: 'up', frozen_at: null, resource: {}},
+                node2: {avail: 'up', frozen_at: '2023-01-01T12:00:00Z', resource: {}}
             },
             true,
             false,
@@ -1359,8 +1359,8 @@ describe('ObjectDetail Component', () => {
         [
             'keeps freeze when all selected nodes are already frozen: harmless, never missing',
             {
-                node1: {avail: 'up', frozen_at: '2023-01-01T12:00:00Z', resources: {}},
-                node2: {avail: 'up', frozen_at: '2023-01-01T12:00:00Z', resources: {}}
+                node1: {avail: 'up', frozen_at: '2023-01-01T12:00:00Z', resource: {}},
+                node2: {avail: 'up', frozen_at: '2023-01-01T12:00:00Z', resource: {}}
             },
             true,
             true,
@@ -1482,7 +1482,7 @@ describe('ObjectDetail Component', () => {
                         data: {
                             avail: 'up',
                             overall: 'up',
-                            instances: {n1: {status: {avail: 'up'}, config: {csum: 'abc'}, monitor: {state: 'idle'}}},
+                            instance: {n1: {status: {avail: 'up'}, config: {csum: 'abc'}, monitor: {state: 'idle'}}},
                         },
                     })});
                 }

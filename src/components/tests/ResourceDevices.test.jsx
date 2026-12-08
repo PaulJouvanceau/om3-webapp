@@ -81,9 +81,9 @@ describe('resource-devices', () => {
 
     test('the files a resource lists on the nodes asked, by node then by name', () => {
         const instances = {
-            n2: {resources: {'disk#1': {files: [{name: '/b'}]}}},
-            n1: {resources: {'disk#1': {files: [{name: '/b'}, {name: '/a'}]}, 'fs#1': {files: [{name: '/c'}]}}},
-            n3: {resources: {'disk#1': {files: [{name: '/z'}]}}},
+            n2: {resource: {'disk#1': {files: [{name: '/b'}]}}},
+            n1: {resource: {'disk#1': {files: [{name: '/b'}, {name: '/a'}]}, 'fs#1': {files: [{name: '/c'}]}}},
+            n3: {resource: {'disk#1': {files: [{name: '/z'}]}}},
         };
         expect(resourceFiles(instances, 'disk#1', ['n1', 'n2']).map(({node, name}) => `${node}${name}`)).toEqual(['n1/a', 'n1/b', 'n2/b']);
         expect(resourceFiles(instances, 'app#1', ['n1'])).toEqual([]);
@@ -121,8 +121,8 @@ describe('ResourceDevices', () => {
 
     describe('read again as the resource changes', () => {
         const status = (fs1, fs2) => ({'prod/svc/web': {
-            n1: {resources: {'fs#1': {status: fs1}, 'fs#2': {status: fs2}}},
-            n2: {resources: {'fs#1': {status: fs1}, 'fs#2': {status: fs2}}},
+            n1: {resource: {'fs#1': {status: fs1}, 'fs#2': {status: fs2}}},
+            n2: {resource: {'fs#1': {status: fs1}, 'fs#2': {status: fs2}}},
         }});
 
         beforeEach(() => {
@@ -238,8 +238,8 @@ describe('ResourceFiles', () => {
     const NAME = '/var/lib/opensvc/web/disk#1/disks';
     beforeEach(() => {
         useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {
-            n1: {resources: {'disk#1': {files: [{name: NAME, csum: 'ab12', mtime: '0001-01-01T00:00:00Z'}]}}},
-            n2: {resources: {'disk#1': {files: [{name: NAME, csum: '', mtime: '0001-01-01T00:00:00Z'}]}}},
+            n1: {resource: {'disk#1': {files: [{name: NAME, csum: 'ab12', mtime: '0001-01-01T00:00:00Z'}]}}},
+            n2: {resource: {'disk#1': {files: [{name: NAME, csum: '', mtime: '0001-01-01T00:00:00Z'}]}}},
         }}});
     });
 
@@ -272,7 +272,7 @@ describe('ResourceFiles', () => {
         fireEvent.click(screen.getByRole('button', {name: `Show ${NAME} on n1`}));
         expect((await screen.findByLabelText(`Content of ${NAME}`)).textContent).toBe('/dev/sdb\n');
         const csum = (value) => act(() => useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {
-            n1: {resources: {'disk#1': {files: [{name: NAME, csum: value, mtime: '2026-11-16T10:00:00Z'}]}}},
+            n1: {resource: {'disk#1': {files: [{name: NAME, csum: value, mtime: '2026-11-16T10:00:00Z'}]}}},
         }}}));
         global.fetch = vi.fn(() => file('/dev/sdc\n'));
         csum('cd34');
@@ -321,7 +321,7 @@ describe('ResourceFiles', () => {
     });
 
     test('a resource listing no file: said so', () => {
-        useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {n1: {resources: {'disk#1': {}}}}}});
+        useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {n1: {resource: {'disk#1': {}}}}}});
         render(<MemoryRouter><ResourceFiles path="prod/svc/web" rid="disk#1" nodes={['n1']}/></MemoryRouter>);
         expect(screen.getByText('The resource lists no file.')).toBeInTheDocument();
     });

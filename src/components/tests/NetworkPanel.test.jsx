@@ -218,7 +218,7 @@ describe('the network panel', () => {
     });
 
     test('read again once the addresses the instances report change, a burst of them settled first; the status of the instances claimed', async () => {
-        const ip = (ipaddr) => ({resources: {'ip#0': {status: ipaddr ? 'up' : 'down', type: 'ip.cni', info: ipaddr ? {ipaddr} : {}}}});
+        const ip = (ipaddr) => ({resource: {'ip#0': {status: ipaddr ? 'up' : 'down', type: 'ip.cni', info: ipaddr ? {ipaddr} : {}}}});
         localStorage.setItem('authToken', 'tok');
         useEventStore.setState({objectInstanceStatus: {'t/svc/a': {n1: ip('')}}});
         renderIn(<NetworkOverview name="backend3"/>);

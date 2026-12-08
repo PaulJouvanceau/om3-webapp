@@ -33,16 +33,16 @@ const lengthOf = (path: string) => {
 const STATUS = {
   n1: {
     streams: [
-      { id: "hb#1.rx", type: "unicast", state: "running", peers: { n2: { is_beating: true, desc: ":10011 ← n2" } } },
-      { id: "hb#1.tx", type: "unicast", state: "running", peers: { n2: { is_beating: true, desc: "→ n2:10011" } } },
+      { id: "hb#1.rx", type: "unicast", state: "running", peer: { n2: { is_beating: true, desc: ":10011 ← n2" } } },
+      { id: "hb#1.tx", type: "unicast", state: "running", peer: { n2: { is_beating: true, desc: "→ n2:10011" } } },
     ],
   },
   n2: {
     streams: [
-      { id: "hb#1.rx", type: "unicast", state: "running", peers: { n1: { is_beating: true } } },
-      { id: "hb#1.tx", type: "unicast", state: "running", peers: { n1: { is_beating: true } } },
-      { id: "hb#2.rx", type: "multicast", state: "running", peers: { n1: { is_beating: false } } },
-      { id: "hb#relay.tx", type: "relay", state: "stopped", peers: { n1: { is_beating: true } } },
+      { id: "hb#1.rx", type: "unicast", state: "running", peer: { n1: { is_beating: true } } },
+      { id: "hb#1.tx", type: "unicast", state: "running", peer: { n1: { is_beating: true } } },
+      { id: "hb#2.rx", type: "multicast", state: "running", peer: { n1: { is_beating: false } } },
+      { id: "hb#relay.tx", type: "relay", state: "stopped", peer: { n1: { is_beating: true } } },
     ],
   },
 };
@@ -69,12 +69,12 @@ describe("meshLinks", () => {
 
   test("a stream reporting no peer, as a stopped one, is down toward the peers of its heartbeat on its node", () => {
     const links = meshLinks({
-      n1: { streams: [{ id: "hb#1.rx", state: "running", peers: { n2: { is_beating: true }, n3: { is_beating: true } } }] },
+      n1: { streams: [{ id: "hb#1.rx", state: "running", peer: { n2: { is_beating: true }, n3: { is_beating: true } } }] },
       n2: { streams: [] },
       n3: {
         streams: [
-          { id: "hb#1.rx", state: "running", peers: { n1: { is_beating: true }, n2: { is_beating: true } } },
-          { id: "hb#1.tx", type: "unicast", state: "stopped", peers: {} },
+          { id: "hb#1.rx", state: "running", peer: { n1: { is_beating: true }, n2: { is_beating: true } } },
+          { id: "hb#1.tx", type: "unicast", state: "stopped", peer: {} },
         ],
       },
     });
@@ -93,7 +93,7 @@ describe("meshLinks", () => {
     const links = meshLinks({
       n1: {
         streams: [
-          { id: "hb#2.tx", state: "running", peers: { n3: { is_beating: true } } },
+          { id: "hb#2.tx", state: "running", peer: { n3: { is_beating: true } } },
           { id: "hb#1.tx", state: "stopped" },
         ],
       },
@@ -104,7 +104,7 @@ describe("meshLinks", () => {
   });
 
   test("the nodes: those reporting and their peers", () => {
-    const links = meshLinks({ n1: { streams: [{ id: "hb#1.tx", state: "running", peers: { n3: { is_beating: true } } }] } });
+    const links = meshLinks({ n1: { streams: [{ id: "hb#1.tx", state: "running", peer: { n3: { is_beating: true } } }] } });
     expect(meshNodes({ n1: {} }, links)).toEqual(["n1", "n3"]);
   });
 });
@@ -145,8 +145,8 @@ describe("meshLayout", () => {
   test("the four arrows of a pair on one arc: its two directions concentric, side by side, each its halves on its circle", () => {
     const names = ["a", "b", "c", "d", "e", "f"];
     const status = Object.fromEntries(names.map((n) => [n, { streams: [
-      { id: "hb#1.tx", state: "running", peers: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) },
-      { id: "hb#1.rx", state: "running", peers: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) },
+      { id: "hb#1.tx", state: "running", peer: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) },
+      { id: "hb#1.rx", state: "running", peer: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) },
     ] }]));
     const layout = meshLayout(names, meshLinks(status));
     const byKey = Object.fromEntries(layout.groups.map((g) => [g.key, g]));
@@ -170,7 +170,7 @@ describe("meshLayout", () => {
 
   test("every pair an arc, neighbours on the ring too: bent at the least by a part of its length", () => {
     const names = ["a", "b", "c"];
-    const status = Object.fromEntries(names.map((n) => [n, { streams: [{ id: "hb#1.tx", state: "running", peers: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) }] }]));
+    const status = Object.fromEntries(names.map((n) => [n, { streams: [{ id: "hb#1.tx", state: "running", peer: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) }] }]));
     const layout = meshLayout(names, meshLinks(status));
     for (const g of layout.groups) {
       const { start, end } = arcOf(g.path);
@@ -207,8 +207,8 @@ describe("meshLayout", () => {
     const names = ["a", "b", "c", "d", "e", "f"];
     const ring = Object.fromEntries(names.map((n) => [n, {
       streams: [
-        { id: "hb#1.tx", state: "running", peers: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) },
-        { id: "hb#1.rx", state: "running", peers: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) },
+        { id: "hb#1.tx", state: "running", peer: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) },
+        { id: "hb#1.rx", state: "running", peer: Object.fromEntries(names.filter((m) => m !== n).map((m) => [m, { is_beating: true }])) },
       ],
     }]));
     check(meshLayout(names, meshLinks(ring)));
@@ -238,7 +238,7 @@ describe("meshLayout", () => {
     const left = "a-rather-long-node-name-1";
     const right = "b";
     const status = {
-      [left]: { streams: [{ id: "hb#1.tx", state: "running", peers: { [right]: { is_beating: true } } }] },
+      [left]: { streams: [{ id: "hb#1.tx", state: "running", peer: { [right]: { is_beating: true } } }] },
       [right]: { streams: [] },
     };
     const layout = meshLayout([left, right], meshLinks(status));
@@ -275,8 +275,8 @@ describe("meshLayout", () => {
 describe("the relays in the centre", () => {
   test("a stream of type relay: its relay from its description; a pill each in the centre, the colour of its streams", () => {
     const status = {
-      n1: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peers: { n2: { is_beating: true, desc: "→ c1@relay3.example.com:3333" } } }] },
-      n2: { streams: [{ id: "hb#2.rx", type: "relay", state: "running", peers: { n1: { is_beating: false, desc: "← c1@relay3.example.com:3333" } } }] },
+      n1: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peer: { n2: { is_beating: true, desc: "→ c1@relay3.example.com:3333" } } }] },
+      n2: { streams: [{ id: "hb#2.rx", type: "relay", state: "running", peer: { n1: { is_beating: false, desc: "← c1@relay3.example.com:3333" } } }] },
     };
     const layout = meshLayout(["n1", "n2"], meshLinks(status));
     expect(layout.relays.map((r) => [r.name, r.hbs, r.state])).toEqual([["relay3.example.com:3333", ["hb#2"], "warn"]]);
@@ -292,8 +292,8 @@ describe("the relays in the centre", () => {
 
   test("drawn narrow, a phone: the circle tighter, the drawing shrunk less, the lines still off the relay", () => {
     const status = {
-      n1: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peers: { n2: { is_beating: true, desc: "→ c1@relay3.example.com:3333" } } }] },
-      n2: { streams: [{ id: "hb#2.rx", type: "relay", state: "running", peers: { n1: { is_beating: true, desc: "← c1@relay3.example.com:3333" } } }] },
+      n1: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peer: { n2: { is_beating: true, desc: "→ c1@relay3.example.com:3333" } } }] },
+      n2: { streams: [{ id: "hb#2.rx", type: "relay", state: "running", peer: { n1: { is_beating: true, desc: "← c1@relay3.example.com:3333" } } }] },
     };
     const wide = meshLayout(["n1", "n2"], meshLinks(status));
     const narrow = meshLayout(["n1", "n2"], meshLinks(status), 340);
@@ -311,8 +311,8 @@ describe("the relays in the centre", () => {
 
   test("a relay stream whose description names no relay: none in the centre", () => {
     const status = {
-      n1: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peers: { n2: { is_beating: true, desc: "→ relay3" } } }] },
-      n2: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peers: { n1: { is_beating: true, desc: "→ c1@ " } } }] },
+      n1: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peer: { n2: { is_beating: true, desc: "→ relay3" } } }] },
+      n2: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peer: { n1: { is_beating: true, desc: "→ c1@ " } } }] },
     };
     expect(meshLayout(["n1", "n2"], meshLinks(status)).relays).toEqual([]);
   });
@@ -328,7 +328,7 @@ describe("the relays in the centre", () => {
   });
 
   test("no relay heartbeat: none in the centre", () => {
-    const status = { n1: { streams: [{ id: "hb#1.tx", type: "unicast", state: "running", peers: { n2: { is_beating: true, desc: "→ 10.0.0.2:10011" } } }] }, n2: { streams: [] } };
+    const status = { n1: { streams: [{ id: "hb#1.tx", type: "unicast", state: "running", peer: { n2: { is_beating: true, desc: "→ 10.0.0.2:10011" } } }] }, n2: { streams: [] } };
     expect(meshLayout(["n1", "n2"], meshLinks(status)).relays).toEqual([]);
   });
 });

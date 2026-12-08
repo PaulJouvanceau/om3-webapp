@@ -6,7 +6,7 @@ import {HeartbeatSummary} from '../HeartbeatSummary';
 /** A stream of a node toward its peers, each beating or not. */
 const stream = (id, type, peers, state = 'running') => ({
     id, type, state,
-    peers: Object.fromEntries(Object.entries(peers).map(([peer, up]) => [peer, {is_beating: up}])),
+    peer: Object.fromEntries(Object.entries(peers).map(([peer, up]) => [peer, {is_beating: up}])),
 });
 
 const STATUS = {

@@ -80,6 +80,7 @@ const NodeRow = ({
                      nodename,
                      stats,
                      status,
+                     agent,
                      monitor,
                      info,
                      isSelected,
@@ -132,7 +133,7 @@ const NodeRow = ({
 
     // A figure reported, 0 included: none is "n/a", a 0 one is a 0 (no memory left, no load).
     const has = (value) => typeof value === "number";
-    const versionDiffers = !layout.version && commonVersion !== undefined && !!status?.agent && status.agent !== commonVersion;
+    const versionDiffers = !layout.version && commonVersion !== undefined && !!agent?.version && agent.version !== commonVersion;
     const load = (
         <UsageBar
             value={has(stats?.load_15m) ? Math.min(stats.load_15m * 20, 100) : undefined}
@@ -186,7 +187,7 @@ const NodeRow = ({
                     {versionDiffers && (
                         <span
                             role="img"
-                            aria-label={t("nodes.row.versionDiff", {version: status.agent, common: commonVersion})}
+                            aria-label={t("nodes.row.versionDiff", {version: agent.version, common: commonVersion})}
                             className="text-state-warn"
                         >
                             <TagIcon className="h-3.5 w-3.5"/>
@@ -221,7 +222,7 @@ const NodeRow = ({
                     <Cell numeric>{swap}</Cell>
                 </>
             )}
-            {layout.version && <Cell className="whitespace-nowrap">{status?.agent || notAvailable}</Cell>}
+            {layout.version && <Cell className="whitespace-nowrap">{agent?.version || notAvailable}</Cell>}
             {layout.envColumn && <Cell className="whitespace-nowrap">{info?.env || "–"}</Cell>}
             {/* Its labels, a tag each, as the node configuration sets them, on one line: not fitting, the column dropped (nodeLayout). */}
             {layout.labels && (

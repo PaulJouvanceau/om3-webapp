@@ -10,13 +10,13 @@ describe('network-addresses', () => {
     });
 
     test('one string of the addresses of all instances, sorted; the rest of a status not in it', () => {
-        const status = (ipaddr, extra = {}) => ({resources: {'ip#0': {status: 'up', info: {ipaddr}}, 'fs#1': {status: 'up', info: {mnt: '/srv'}}}, ...extra});
+        const status = (ipaddr, extra = {}) => ({resource: {'ip#0': {status: 'up', info: {ipaddr}}, 'fs#1': {status: 'up', info: {mnt: '/srv'}}}, ...extra});
         const a = {'t/svc/b': {n2: status('10.0.0.66')}, 't/svc/a': {n1: status('10.0.0.2')}};
         expect(addressesSignature(a)).toBe('t/svc/a@n1 ip#0=10.0.0.2\nt/svc/b@n2 ip#0=10.0.0.66');
         // Another state, the same addresses: the same signature.
         expect(addressesSignature({...a, 't/svc/a': {n1: status('10.0.0.2', {overall: 'warn'})}})).toBe(addressesSignature(a));
         // An address given back: another one.
-        expect(addressesSignature({...a, 't/svc/b': {n2: {resources: {'ip#0': {status: 'down', info: {}}}}}})).toBe('t/svc/a@n1 ip#0=10.0.0.2');
+        expect(addressesSignature({...a, 't/svc/b': {n2: {resource: {'ip#0': {status: 'down', info: {}}}}}})).toBe('t/svc/a@n1 ip#0=10.0.0.2');
         expect(addressesSignature(undefined)).toBe('');
         // An object or an instance with nothing reported yet: no address of it.
         expect(addressesSignature({...a, 't/svc/c': null, 't/svc/d': {n1: {avail: 'n/a'}, n2: null}})).toBe(addressesSignature(a));

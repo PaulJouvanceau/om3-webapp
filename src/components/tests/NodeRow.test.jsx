@@ -13,7 +13,8 @@ describe('NodeRow Component', () => {
     const defaultProps = {
         nodename: 'node1',
         stats: {score: 85, load_15m: 1.5, mem_avail: 60, swap_avail: 75},
-        status: {frozen_at: null, agent: 'v1.2.3', booted_at: null},
+        status: {frozen_at: null, booted_at: null},
+        agent: {version: 'v1.2.3'},
         monitor: {state: 'running', updated_at: null},
         isSelected: false,
         daemonNodename: 'node2',
@@ -134,7 +135,7 @@ describe('NodeRow Component', () => {
     });
 
     test('renders frozen mark when frozen_at is set', () => {
-        render(<NodeRow {...defaultProps} status={{frozen_at: '2023-01-01T12:00:00Z', agent: 'v1.2.3'}}/>);
+        render(<NodeRow {...defaultProps} status={{frozen_at: '2023-01-01T12:00:00Z'}}/>);
         const cells = screen.getAllByRole('cell');
         expect(within(cells[2]).getByText('frozen')).toHaveTextContent('frozen');
     });
@@ -191,7 +192,7 @@ describe('NodeRow Component', () => {
     });
 
     test('renders N/A for undefined stats', () => {
-        render(<NodeRow {...defaultProps} stats={null} status={null}/>);
+        render(<NodeRow {...defaultProps} stats={null} status={null} agent={null}/>);
         const cells = screen.getAllByRole('cell');
         expect(cells[3]).toHaveTextContent('N/A');
         expect(cells[4]).toHaveTextContent('N/A');

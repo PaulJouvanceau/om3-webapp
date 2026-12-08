@@ -27,12 +27,12 @@ describe("namesDatastore", () => {
 describe("datastoreReaders", () => {
   const configs = {
     "system/svc/fluent-bit": {
-      dev3n2: { resources: { "container#1": { uses: ["system/sec/fluent-bit"] }, "volume#cfg": { uses: ["system/cfg/fluent-bit", "system/vol/fluent-bit-cfg"] } } },
-      dev3n1: { resources: { "container#1": { uses: ["system/sec/fluent-bit"] } } },
+      dev3n2: { resource: { "container#1": { uses: ["system/sec/fluent-bit"] }, "volume#cfg": { uses: ["system/cfg/fluent-bit", "system/vol/fluent-bit-cfg"] } } },
+      dev3n1: { resource: { "container#1": { uses: ["system/sec/fluent-bit"] } } },
     },
-    "ns1/svc/web": { n1: { resources: { "volume#1": { uses: ["ns1/sec/web-*"] }, "app#1": {} } } },
-    "ns1/svc/other": { n1: { resources: { "volume#1": { uses: ["ns1/cfg/x"] } } } },
-    "system/sec/fluent-bit": { n1: { resources: {} } },
+    "ns1/svc/web": { n1: { resource: { "volume#1": { uses: ["ns1/sec/web-*"] }, "app#1": {} } } },
+    "ns1/svc/other": { n1: { resource: { "volume#1": { uses: ["ns1/cfg/x"] } } } },
+    "system/sec/fluent-bit": { n1: { resource: {} } },
   };
 
   test("the objects whose resources use it, on their first node saying so, those resources", () => {

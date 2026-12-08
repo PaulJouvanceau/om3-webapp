@@ -4,7 +4,7 @@ import dns from "./fixtures/system-svc-dns.json";
 
 /** What the stream holds of an object, from its data as the api reads it. */
 function eventsOf(data: Record<string, unknown>): ObjectEvents {
-  const { instances = {}, ...object } = data as { instances?: Record<string, Record<string, Record<string, unknown>>> };
+  const { instance: instances = {}, ...object } = data as { instance?: Record<string, Record<string, Record<string, unknown>>> };
   const by = (key: string) => Object.fromEntries(Object.entries(instances).map(([node, i]) => [node, i[key]]));
   return { object, instances: by("status"), monitors: by("monitor"), configs: by("config") };
 }
@@ -43,7 +43,7 @@ describe("why an object is not up", () => {
   });
 
   test("no note: its resources down, three at most, not the optional ones", () => {
-    const status = (resources: Record<string, unknown>) => ({ avail: "down", overall: "down", resources });
+    const status = (resources: Record<string, unknown>) => ({ avail: "down", overall: "down", resource: resources });
     const events: ObjectEvents = {
       object: { avail: "down", overall: "down", topology: "failover", orchestrate: "no" },
       instances: {
@@ -74,12 +74,12 @@ describe("why an object is not up", () => {
     const events = (child: string): ObjectEvents => ({
       object: { avail: "down", overall: "down", topology: "flex", flex: { min: 0, max: 2, target: 0 } },
       instances: {
-        n1: { avail: "down", overall: "down", provisioned: "true", resources: { "fs#0": { status: "down" } } },
-        n2: { avail: "down", overall: "down", provisioned: "true", resources: { "fs#0": { status: "down" } } },
+        n1: { avail: "down", overall: "down", provisioned: "true", resource: { "fs#0": { status: "down" } } },
+        n2: { avail: "down", overall: "down", provisioned: "true", resource: { "fs#0": { status: "down" } } },
       },
       monitors: {
-        n1: { state: "idle", updated_at: at, children: { "system/svc/dns": child } },
-        n2: { state: "idle", updated_at: at, children: { "system/svc/dns": child } },
+        n1: { state: "idle", updated_at: at, child: { "system/svc/dns": child } },
+        n2: { state: "idle", updated_at: at, child: { "system/svc/dns": child } },
       },
       configs: undefined,
     });
@@ -102,8 +102,8 @@ describe("why an object is not up", () => {
     const events: ObjectEvents = {
       object: { avail: "down", overall: "down", provisioned: "false", topology: "failover" },
       instances: {
-        n1: { avail: "down", overall: "down", provisioned: "false", resources: { "fs#1": { status: "down" } } },
-        n2: { avail: "down", overall: "down", provisioned: "false", resources: { "fs#1": { status: "down" } } },
+        n1: { avail: "down", overall: "down", provisioned: "false", resource: { "fs#1": { status: "down" } } },
+        n2: { avail: "down", overall: "down", provisioned: "false", resource: { "fs#1": { status: "down" } } },
       },
       monitors: { n1: { state: "idle", updated_at: at }, n2: { state: "idle", updated_at: at } },
       configs: undefined,
@@ -124,7 +124,7 @@ describe("why an object is not up", () => {
         n2: { avail: "down", overall: "down", provisioned: "false" },
       },
       monitors: { n1: { state: "idle", updated_at: at }, n2: { state: "idle", updated_at: at } },
-      configs: { n1: { resources: {} }, n2: { resources: {} } },
+      configs: { n1: { resource: {} }, n2: { resource: {} } },
     };
     expect(objectReason("root/svc/foo003", events)).toMatchObject({
       level: "error",
@@ -137,7 +137,7 @@ describe("why an object is not up", () => {
     const at = "2026-10-28T10:00:00Z";
     const events = (resources: Record<string, unknown>, stopped: boolean): ObjectEvents => ({
       object: { avail: "down", overall: "down", topology: "failover", orchestrate: "ha" },
-      instances: { n1: { avail: "down", overall: "down", frozen_at: at, resources, ...(stopped ? { stopped_at: at } : {}) } },
+      instances: { n1: { avail: "down", overall: "down", frozen_at: at, resource: resources, ...(stopped ? { stopped_at: at } : {}) } },
       monitors: { n1: { state: "idle", updated_at: at } },
       configs: undefined,
     });
@@ -165,7 +165,7 @@ describe("why an object is not up", () => {
         n1: {
           avail: "warn",
           overall: "warn",
-          resources: { "app#1": { status: "warn", log: [{ level: "warn", message: "pid file stale" }] } },
+          resource: { "app#1": { status: "warn", log: [{ level: "warn", message: "pid file stale" }] } },
         },
       },
       monitors: { n1: { state: "idle", updated_at: at } },

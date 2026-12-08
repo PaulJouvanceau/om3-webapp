@@ -62,7 +62,7 @@ describe('ObjectStatus', () => {
 
     afterEach(() => {
         localStorage.clear();
-        useMenuState.setState({nodeStatus: {}});
+        useMenuState.setState({nodeStatus: {}, nodeAgent: {}});
     });
 
     test('reads the object and shows its status board, its stream claimed while shown', async () => {
@@ -297,8 +297,8 @@ describe('ObjectStatus', () => {
     test('the datastores its instances use, once each, a badge each, in the summary after the instances up', async () => {
         answer(dns);
         useEventStore.setState({objectInstanceStatus: {'system/svc/dns': {
-            dev3n1: {resources: {'fs#1': {datastores: ['system/cfg/dns']}}},
-            dev3n2: {resources: {'fs#1': {datastores: ['system/cfg/dns', 'system/sec/dns']}, 'volume#1': {volumes: ['system/vol/dns']}}},
+            dev3n1: {resource: {'fs#1': {datastores: ['system/cfg/dns']}}},
+            dev3n2: {resource: {'fs#1': {datastores: ['system/cfg/dns', 'system/sec/dns']}, 'volume#1': {volumes: ['system/vol/dns']}}},
         }}});
         try {
             render(<MemoryRouter><ObjectStatus path="system/svc/dns"/></MemoryRouter>);
@@ -462,12 +462,12 @@ describe('ObjectStatus', () => {
         expect(within(screen.getByRole('rowheader', {name: /volume#1$/})).queryByRole('button')).toBeNull();
     });
 
-    test('says the agents incompatible when the nodes the menu stream names differ in compat', async () => {
+    test('says the agents incompatible when the nodes the menu stream names differ in config_compat', async () => {
         answer(dns);
-        useMenuState.setState({nodeStatus: {dev3n1: {compat: 12}, dev3n2: {compat: 13}}});
+        useMenuState.setState({nodeAgent: {dev3n1: {config_compat: 12}, dev3n2: {config_compat: 13}}});
         render(<ObjectStatus path="system/svc/dns"/>);
         expect(await screen.findByText('the nodes run incompatible agent versions')).toBeInTheDocument();
-        act(() => useMenuState.setState({nodeStatus: {dev3n1: {compat: 13}, dev3n2: {compat: 13}}}));
+        act(() => useMenuState.setState({nodeAgent: {dev3n1: {config_compat: 13}, dev3n2: {config_compat: 13}}}));
         await waitFor(() => expect(screen.queryByText('the nodes run incompatible agent versions')).toBeNull());
     });
 
@@ -656,7 +656,7 @@ describe('ObjectStatus', () => {
             expect(screen.getByText(help)).toBeInTheDocument();
         });
 
-        test('the values of the instances in line with those of the resources: the room of a checkbox before them', async () => {
+        test('the values of the instances in line with those of the resource: the room of a checkbox before them', async () => {
             await ready();
             const row = (label) => screen.getByRole('rowheader', {name: label}).closest('tr');
             for (const label of ['State', 'Monitor']) {
@@ -744,7 +744,7 @@ describe('ObjectStatus', () => {
             expect(selectionButton()).toHaveAccessibleName('Actions on 1 instance');
         });
 
-        test('instances or resources: picking one kind drops the other', async () => {
+        test('instances or resource: picking one kind drops the other', async () => {
             await ready();
             pickCell('volume#1', 'dev3n2');
             pickNode('dev3n1');
@@ -881,9 +881,9 @@ describe('ObjectStatus', () => {
 
         test('the note of a frozen instance unfreezes it; a failed one cleared, no clear offered', async () => {
             const frozen = structuredClone(dns);
-            frozen.instances.dev3n2.status.frozen_at = '2026-10-12T10:00:00Z';
-            frozen.instances.dev3n1.monitor.state = 'idle';
-            frozen.instances.dev3n2.monitor.state = 'idle';
+            frozen.instance.dev3n2.status.frozen_at = '2026-10-12T10:00:00Z';
+            frozen.instance.dev3n1.monitor.state = 'idle';
+            frozen.instance.dev3n2.monitor.state = 'idle';
             await ready(frozen);
             expect(screen.queryByRole('button', {name: 'Clear'})).not.toBeInTheDocument();
             fireEvent.click(within(screen.getByText(/takes no initiative/).closest('li')).getByRole('button', {name: 'Unfreeze'}));
@@ -895,7 +895,7 @@ describe('ObjectStatus', () => {
 
         test('an instance not failed has nothing to clear; freeze and unfreeze both offered', async () => {
             const idle = structuredClone(dns);
-            idle.instances.dev3n2.monitor.state = 'idle';
+            idle.instance.dev3n2.monitor.state = 'idle';
             await ready(idle);
             pickNode('dev3n2');
             fireEvent.click(selectionButton());

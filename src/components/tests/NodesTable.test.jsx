@@ -51,7 +51,7 @@ vi.mock('../NodeRow.jsx', async (importOriginal) => ({
             <td>{props.stats?.load_15m || 0}</td>
             <td>{props.stats?.mem_avail || 0}</td>
             <td>{props.stats?.swap_avail || 0}</td>
-            <td>{props.status?.agent || ''}</td>
+            <td>{props.agent?.version || ''}</td>
             <td>
                 <span data-testid={`props-${props.nodename}`}>
                     {Object.keys(props).sort().join(',')}
@@ -163,9 +163,14 @@ const tableCheckboxes = async () => within(await screen.findByRole('table')).get
 describe('NodesTable', () => {
     const createDefaultStore = () => ({
         nodeStatus: {
-            'node-1': {state: 'idle', frozen_at: null, agent: 'v1.0', booted_at: '2023-01-01T00:00:00Z'},
-            'node-2': {state: 'busy', frozen_at: null, agent: 'v2.0', booted_at: '2023-01-02T00:00:00Z'},
-            'node-3': {state: 'idle', frozen_at: null, agent: 'v3.0', booted_at: '2023-01-03T00:00:00Z'},
+            'node-1': {state: 'idle', frozen_at: null, booted_at: '2023-01-01T00:00:00Z'},
+            'node-2': {state: 'busy', frozen_at: null, booted_at: '2023-01-02T00:00:00Z'},
+            'node-3': {state: 'idle', frozen_at: null, booted_at: '2023-01-03T00:00:00Z'},
+        },
+        nodeAgent: {
+            'node-1': {version: 'v1.0'},
+            'node-2': {version: 'v2.0'},
+            'node-3': {version: 'v3.0'},
         },
         nodeStats: {
             'node-1': {score: 42, load_15m: 1.5, mem_avail: 1000, swap_avail: 500},
@@ -317,7 +322,7 @@ describe('NodesTable', () => {
     });
 
     test('shows loader when no data, then renders rows', async () => {
-        setStore({nodeStatus: {}, nodeStats: {}, nodeMonitor: {}});
+        setStore({nodeStatus: {}, nodeAgent: {}, nodeStats: {}, nodeMonitor: {}});
         renderWithRouter(<NodesTable/>);
         expect(screen.getByRole('status')).toHaveTextContent('Loading nodes');
         expect(screen.queryByRole('table')).not.toBeInTheDocument();
@@ -813,7 +818,7 @@ describe('NodesTable', () => {
         test('passes each row its data and callbacks: no row actions, the panel holds them', async () => {
             renderWithRouter(<NodesTable/>);
             expect(await screen.findByTestId('props-node-1')).toHaveTextContent(
-                'commonVersion,daemonNodename,info,isOpen,isSelected,layout,monitor,nodename,onOpen,onSelect,stats,status'
+                'agent,commonVersion,daemonNodename,info,isOpen,isSelected,layout,monitor,nodename,onOpen,onSelect,stats,status'
             );
         });
 
@@ -993,9 +998,9 @@ describe('NodesTable', () => {
 
         test('sort by version with empty strings', async () => {
             setStore({
-                nodeStatus: {
-                    ...createDefaultStore().nodeStatus,
-                    'node-1': {...createDefaultStore().nodeStatus['node-1'], agent: ''},
+                nodeAgent: {
+                    ...createDefaultStore().nodeAgent,
+                    'node-1': {version: ''},
                 },
             });
             renderWithRouter(<NodesTable/>);
@@ -1092,9 +1097,9 @@ describe('NodesTable', () => {
         test('sort by booted_at with missing booted_at', async () => {
             setStore({
                 nodeStatus: {
-                    'node-1': {state: 'idle', frozen_at: null, agent: 'v1.0', booted_at: '2023-01-01T00:00:00Z'},
-                    'node-2': {state: 'busy', frozen_at: null, agent: 'v2.0', booted_at: '2023-01-02T00:00:00Z'},
-                    'node-3': {state: 'idle', frozen_at: null, agent: 'v3.0'},
+                    'node-1': {state: 'idle', frozen_at: null, booted_at: '2023-01-01T00:00:00Z'},
+                    'node-2': {state: 'busy', frozen_at: null, booted_at: '2023-01-02T00:00:00Z'},
+                    'node-3': {state: 'idle', frozen_at: null},
                 },
                 nodeStats: {},
                 nodeMonitor: {},
@@ -1197,8 +1202,9 @@ describe('NodesTable', () => {
                 nodeStatus: {
                     'node-0': {},
                     'node-9': {},
-                    'node-2': {agent: 'v2.0', booted_at: '2023-01-02T00:00:00Z'},
+                    'node-2': {booted_at: '2023-01-02T00:00:00Z'},
                 },
+                nodeAgent: {'node-2': {version: 'v2.0'}},
                 nodeStats: {'node-2': {score: 18, load_15m: 2.0, mem_avail: 2000, swap_avail: 1000}},
                 nodeMonitor: {'node-2': {state: 'zzz', updated_at: '2023-01-01T00:00:00Z'}},
             });

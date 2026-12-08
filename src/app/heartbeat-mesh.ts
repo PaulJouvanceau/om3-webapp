@@ -18,7 +18,7 @@ export interface HeartbeatStream {
   id: string;
   type?: string;
   state?: string;
-  peers?: Record<string, HeartbeatPeer>;
+  peer?: Record<string, HeartbeatPeer>;
 }
 
 export interface MeshLink {
@@ -61,7 +61,7 @@ function impliedPeers(
   const known = new Set<string>();
   for (const other of heartbeatStatus[node]?.streams ?? []) {
     if (streamSide(other.id).hb !== hb) continue;
-    for (const peer of Object.keys(other.peers ?? {})) if (peer) known.add(peer);
+    for (const peer of Object.keys(other.peer ?? {})) if (peer) known.add(peer);
   }
   if (known.size > 0) return [...known].sort();
   return Object.keys(heartbeatStatus).filter((n) => n !== node).sort();
@@ -73,8 +73,8 @@ export function meshLinks(heartbeatStatus: Record<string, { streams?: HeartbeatS
   for (const node of Object.keys(heartbeatStatus ?? {}).sort()) {
     for (const stream of heartbeatStatus[node]?.streams ?? []) {
       const { hb, dir } = streamSide(stream.id);
-      const peers: [string, HeartbeatPeer | undefined][] = Object.keys(stream.peers ?? {}).length > 0
-        ? Object.entries(stream.peers ?? {})
+      const peers: [string, HeartbeatPeer | undefined][] = Object.keys(stream.peer ?? {}).length > 0
+        ? Object.entries(stream.peer ?? {})
         : impliedPeers(heartbeatStatus, node, hb).map((peer) => [peer, undefined]);
       for (const [peer, status] of peers) {
         if (!peer) continue;

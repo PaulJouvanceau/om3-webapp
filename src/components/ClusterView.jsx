@@ -498,10 +498,10 @@ export default function ClusterView() {
     const frozen = nodes.filter(([, s]) => s?.frozen_at && s.frozen_at !== ZERO_TIME).length;
 
     // The arbitrators, each as the nodes see it: how many reach it out of all the nodes, a dropped one none.
-    const arbitrators = [...new Set(nodes.flatMap(([, s]) => Object.keys(s?.arbitrators ?? {})))]
+    const arbitrators = [...new Set(nodes.flatMap(([, s]) => Object.keys(s?.arbitrator ?? {})))]
         .sort((a, b) => a.localeCompare(b, undefined, {numeric: true}))
         .map((name) => {
-            const seen = nodes.map(([, s]) => s?.arbitrators?.[name]);
+            const seen = nodes.map(([, s]) => s?.arbitrator?.[name]);
             const up = seen.filter((a) => a?.status === "up").length;
             return {name, url: seen.find((a) => a?.url)?.url, up, total: nodes.length, state: up === nodes.length ? "up" : up === 0 ? "down" : "warn"};
         });

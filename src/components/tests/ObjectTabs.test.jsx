@@ -211,7 +211,7 @@ describe('ObjectTabs', () => {
         });
 
         describe('the status of the resources changing', () => {
-            const status = (ip, container) => ({'ns1/svc/web': {n1: {resources: {'ip#0': {status: ip}, 'container#0': {status: container}}}}});
+            const status = (ip, container) => ({'ns1/svc/web': {n1: {resource: {'ip#0': {status: ip}, 'container#0': {status: container}}}}});
 
             afterEach(() => {
                 act(() => useEventStore.setState({objectInstanceStatus: {}}));
@@ -248,7 +248,7 @@ describe('ObjectTabs', () => {
         });
 
         describe('a resource deleted, which the daemon still reports from its cache', () => {
-            const config = (csum, rids) => ({csum, resources: Object.fromEntries(rids.map((rid) => [rid, {}]))});
+            const config = (csum, rids) => ({csum, resource: Object.fromEntries(rids.map((rid) => [rid, {}]))});
 
             afterEach(() => {
                 act(() => useEventStore.setState({instanceConfig: {}}));

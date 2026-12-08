@@ -20,7 +20,7 @@ export const PEER_WATCH_PACKAGE = "daemon/hbctrl:peerWatch";
 interface Stream {
   id?: string;
   type?: string;
-  peers?: Record<string, unknown>;
+  peer?: Record<string, unknown>;
 }
 
 export type HeartbeatStatus = Record<string, { streams?: Stream[] } | undefined>;
@@ -71,7 +71,7 @@ export function heartbeatLogs(
       const watchers = new Set<string>();
       for (const [node, data] of Object.entries(status)) {
         for (const stream of data?.streams ?? []) {
-          for (const peer of Object.keys(stream.peers ?? {})) {
+          for (const peer of Object.keys(stream.peer ?? {})) {
             if (watched(node, stream, peer, selection)) watchers.add(`${stream.id}-${peer}`);
           }
         }

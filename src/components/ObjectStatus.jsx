@@ -171,19 +171,21 @@ const ObjectStatus = ({path, onOrchestrationLogs, linkNode, linkResource, openCe
         refresh();
     }, [objectStatus, instances, configs, monitors, refresh]);
 
-    // What the board tells of the nodes, live, from the node status the stream of
-    // the menu keeps (NodeStatusUpdated): their freeze, and whether their agents
-    // are compatible, as the daemon tells it, all of the same compat. The menu
+    // What the board tells of the nodes, live, from the node status and agent the
+    // stream of the menu keeps (NodeStatusUpdated, NodeAgentUpdated): their freeze,
+    // and whether their agents are compatible, all reading the same configurations
+    // (config_compat). The menu
     // reads that stream while it is shown, as with every view of an object: a
     // board shown without it tells no node frozen and the agents compatible.
     const nodeStatus = useMenuState((s) => s.nodeStatus);
+    const nodeAgent = useMenuState((s) => s.nodeAgent);
     const frozenSet = useMemo(
         () => new Set(Object.entries(nodeStatus ?? {}).filter(([, status]) => isFrozen(status)).map(([node]) => node)),
         [nodeStatus]
     );
     const isCompat = useMemo(
-        () => new Set(Object.values(nodeStatus ?? {}).map((status) => status?.compat).filter((compat) => compat !== undefined)).size <= 1,
-        [nodeStatus]
+        () => new Set(Object.values(nodeAgent ?? {}).map((agent) => agent?.config_compat).filter((compat) => compat !== undefined)).size <= 1,
+        [nodeAgent]
     );
 
     const board = useMemo(
@@ -386,7 +388,7 @@ const ObjectStatus = ({path, onOrchestrationLogs, linkNode, linkResource, openCe
     const refreshTool = kind === "ccfg" ? null : <RefreshStatusButton path={path} nodes={Object.keys(instances ?? {}).sort()}/>;
 
     // The datastores and the volumes its instances use, a badge each, in the summary after the instances up.
-    const resourcesOfInstances = Object.values(instances ?? {}).flatMap((i) => Object.values(i?.resources ?? {}));
+    const resourcesOfInstances = Object.values(instances ?? {}).flatMap((i) => Object.values(i?.resource ?? {}));
     const datastores = datastoresOf(resourcesOfInstances);
     const volumes = volumesOf(resourcesOfInstances);
     // Its children and parents, as the configurations of its instances name them, once each.

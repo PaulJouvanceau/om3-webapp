@@ -42,11 +42,11 @@ const hasTimestamp = (v) => !!v && v !== ZERO_TIME;
 
 export const getResourceType = (rid, nodeData) => {
     if (!rid || !nodeData) return '';
-    const topLevelType = nodeData?.resources?.[rid]?.type;
+    const topLevelType = nodeData?.resource?.[rid]?.type;
     if (topLevelType) return topLevelType;
     const encapData = nodeData?.encap || {};
     for (const containerId of Object.keys(encapData)) {
-        const encapType = encapData[containerId]?.resources?.[rid]?.type;
+        const encapType = encapData[containerId]?.resource?.[rid]?.type;
         if (encapType) return encapType;
     }
     return '';
@@ -187,13 +187,13 @@ const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrc
 
         try {
             // The object and its instances in one answer: the status of the object in
-            // `data`, each instance's status, configuration and monitor under `data.instances`.
+            // `data`, each instance's status, configuration and monitor under `data.instance`.
             const objRes = await authFetch(
                 `${URL_OBJECT}/${encodedNamespace}/${encodedKind}/${encodedName}`,
                 {cache: "no-cache"}
             );
             if (!objRes.ok) throw new Error(t("objectDetails.fallbackFailed", {status: objRes.status}));
-            const {instances = {}, ...objectStatus} = (await objRes.json())?.data ?? {};
+            const {instance: instances = {}, ...objectStatus} = (await objRes.json())?.data ?? {};
 
             const currentState = useEventStore.getState();
             const hasInstances = currentState.objectInstanceStatus[decodedObjectName] &&
@@ -265,7 +265,7 @@ const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrc
         const best = nodes.find((node) => {
             const nodeData = objectInstanceStatus[node];
             return nodeData?.encap && Object.values(nodeData.encap).some(
-                (container) => container.resources && Object.keys(container.resources).length > 0
+                (container) => container.resource && Object.keys(container.resource).length > 0
             );
         }) || nodes[0];
         setConfigNode(best);
