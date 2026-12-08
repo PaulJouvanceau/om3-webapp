@@ -726,12 +726,20 @@ export function sectionKeywords(keywords: DesignKeyword[], section: DesignSectio
   );
 }
 
+/**
+ * Whether `type` is a keyword of the section as any: the type of a DEFAULT that names
+ * its types, a store's plakar or tar. Not the type of a resource, the design's to write,
+ * nor the one every DEFAULT is documented with, naming none.
+ */
+const typedDefault = (k: DesignKeyword, section: DesignSection): boolean =>
+  !section.group && (k.candidates?.length ?? 0) > 0;
+
 /** The keywords a section must set, the type of a resource aside (the design writes it). */
 export function requiredKeywords(keywords: DesignKeyword[], section: DesignSection): DesignKeyword[] {
   // A resource om provisions: what its provision fails without (the size of a volume, of a lv), required.
   const provisioned = !!section.group && !isUnmanaged(section);
   return sectionKeywords(keywords, section).filter(
-    (k) => (k.required || (provisioned && k.provisioningRequired)) && k.option !== "type" && k.option !== "provision",
+    (k) => (k.required || (provisioned && k.provisioningRequired)) && (k.option !== "type" || typedDefault(k, section)) && k.option !== "provision",
   );
 }
 
@@ -765,7 +773,7 @@ export function withUnmanaged(keywords: DesignKeyword[], section: DesignSection,
 export function offeredKeywords(keywords: DesignKeyword[], section: DesignSection, hideRoot = false): DesignKeyword[] {
   const set = new Set(section.entries.map((e) => e.key));
   return sectionKeywords(keywords, section)
-    .filter((k) => (k.option !== "type" || NEEDS_GROUPS.includes(section.group ?? "")) && !set.has(k.option) && !k.deprecated)
+    .filter((k) => (k.option !== "type" || typedDefault(k, section) || NEEDS_GROUPS.includes(section.group ?? "")) && !set.has(k.option) && !k.deprecated)
     // The provision of a resource: by its own box, not as a keyword.
     .filter((k) => !(section.group && k.option === "provision"))
     .filter((k) => !hideRoot || !(k.grant === "root" && k.grantAlways !== false))

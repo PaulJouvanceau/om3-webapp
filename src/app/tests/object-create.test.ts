@@ -1,5 +1,29 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { knownPath, newId, objectPath, pathErrors, withId } from "../object-create";
+import { knownPath, newId, objectPath, pathErrors, registryConfig, registryServerError, withId } from "../object-create";
+
+describe("a new registry, as om checks and writes it", () => {
+  test.each([
+    ["registry.example.com", null],
+    ["registry.example.com:5000", null],
+    ["10.0.0.1:5000", null],
+    ["[fd00::1]:5000", null],
+    ["", "serverEmpty"],
+    ["  ", "serverEmpty"],
+    ["https://registry.example.com", "serverForm"],
+    ["registry.example.com/v2", "serverForm"],
+    ["registry example", "serverForm"],
+    ["fd00::1", "serverForm"],
+  ])("the server %j: %s", (server, error) => {
+    expect(registryServerError(server)).toBe(error);
+  });
+
+  test("its server, then its username and share when given, the share space separated", () => {
+    expect(registryConfig({ server: " reg:5000 " })).toBe("[DEFAULT]\nserver = reg:5000\n");
+    expect(registryConfig({ server: "reg", username: "puller", share: "dev,  prod" }))
+      .toBe("[DEFAULT]\nserver = reg\nusername = puller\nshare = dev prod\n");
+    expect(registryConfig({ server: "reg", share: "*" })).toBe("[DEFAULT]\nserver = reg\nshare = *\n");
+  });
+});
 
 describe("the path of a new object, as om checks it", () => {
   test("a valid path has no error, the root namespace by default", () => {

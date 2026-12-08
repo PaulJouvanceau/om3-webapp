@@ -7,8 +7,41 @@
 
 import { sectionHeaders } from "./ini";
 
-/** The kinds one creates: the cluster object exists with the cluster. */
-export const CREATABLE_KINDS = ["svc", "vol", "cfg", "sec", "usr", "nscfg"] as const;
+/**
+ * The kinds one creates: the cluster object exists with the cluster. A store is
+ * designed as a namespace configuration is, its DEFAULT keywords the daemon's, its
+ * credentials keys added next, in its panel.
+ */
+export const CREATABLE_KINDS = ["svc", "vol", "cfg", "sec", "usr", "registry", "store", "nscfg"] as const;
+
+/**
+ * What om refuses in the `server` of a registry: none, or one written with a scheme
+ * or a path. A host, an address, `[ipv6]`, each with a `:port` or not; the key of
+ * what is wrong under `createObject.errors`, null when it is valid.
+ */
+export function registryServerError(server: string): string | null {
+  const s = server.trim();
+  if (s === "") return "serverEmpty";
+  if (s.includes("://") || s.includes("/")) return "serverForm";
+  if (!/^(\[[0-9a-f:.]+\]|[^\s:[\]]+)(:\d{1,5})?$/i.test(s)) return "serverForm";
+  return null;
+}
+
+/** The registry a form describes, as written to its configuration. */
+export interface RegistryForm {
+  server: string;
+  username?: string;
+  /** The namespaces allowed to pull with it, space or comma separated, or `*`. */
+  share?: string;
+}
+
+/** The DEFAULT section of a new registry: its server, its username and its share when given. */
+export function registryConfig({ server, username, share }: RegistryForm): string {
+  const lines = ["[DEFAULT]", `server = ${server.trim()}`];
+  if (username?.trim()) lines.push(`username = ${username.trim()}`);
+  if (share?.trim()) lines.push(`share = ${share.trim().split(/[\s,]+/).join(" ")}`);
+  return `${lines.join("\n")}\n`;
+}
 export type CreatableKind = (typeof CREATABLE_KINDS)[number];
 
 /** The name om gives a namespace configuration, whatever is asked. */
