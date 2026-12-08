@@ -1805,7 +1805,18 @@
       "uppercase": "Minuscules seulement.",
       "reserved": "Ce nom est réservé par om.",
       "reservedRoot": "Ce nom est réservé dans le namespace root.",
-      "exists": "{{path}} existe déjà."
+      "exists": "{{path}} existe déjà.",
+      "serverEmpty": "Obligatoire : l'hôte d'où les images sont tirées.",
+      "serverForm": "Un hôte ou une adresse, suivi d'un :port si besoin : ni schéma, ni chemin."
+    },
+    "registry": {
+      "server": "Serveur",
+      "serverHint": "L'hôte auquel les moteurs se connectent pour tirer les images, comme dans un nom d'image : registry.example.com:5000.",
+      "username": "Utilisateur",
+      "password": "Mot de passe",
+      "passwordHint": "Stocké chiffré, comme clé password du registre : lu seulement par les pulls, et par qui lit les secrets de son namespace.",
+      "share": "Partage",
+      "shareHint": "Les autres namespaces dont les conteneurs peuvent l'utiliser pour tirer, ou * pour tous : ils s'y connectent sans jamais lire son mot de passe. Vide, son namespace seul."
     },
     "feedback": {
       "failed": "L'objet n'a pas pu être créé : {{message}}",
@@ -1841,6 +1852,14 @@
       "usr": {
         "name": "Utilisateur",
         "role": "Compte d'API et ses droits, pour une personne ou un outil qui pilote le cluster."
+      },
+      "registry": {
+        "name": "Registre",
+        "role": "D'où les conteneurs tirent leurs images : un serveur et les identifiants avec lesquels les pulls s'y connectent."
+      },
+      "store": {
+        "name": "Dépôt",
+        "role": "Où vont les sauvegardes des services : un dépôt tar ou plakar, la durée de conservation de ses instantanés, ses identifiants en clés."
       },
       "nscfg": {
         "name": "Namespace",
@@ -2222,6 +2241,8 @@
       "cfg": "Configs",
       "sec": "Secrets",
       "usr": "Utilisateurs",
+      "registry": "Registres",
+      "store": "Dépôts",
       "nscfg": "Configurations de namespace",
       "ccfg": "Cluster",
       "network": "Réseaux",
@@ -2254,6 +2275,7 @@
       "incompatible": "les nœuds exécutent des versions d'agent incompatibles",
       "noMonitor": "aucun moniteur d'instance : le démon est arrêté, ou n'a pas commencé à surveiller l'instance",
       "gaveUp": "{{state}} : l'orchestration a abandonné, réinitialisez l'instance pour réessayer",
+      "gaveUpWhy": "{{state}}, {{reason}} : réinitialisez l'instance pour réessayer",
       "frozen": "le démon ne prend aucune initiative sur l'instance",
       "nodeFrozen": "le démon ne prend aucune initiative sur les instances du nœud",
       "stopped": "arrêtée volontairement : le démon ne la redémarre pas",
@@ -2419,6 +2441,8 @@
         "cfg": "Configuration",
         "sec": "Secret",
         "usr": "Utilisateur",
+        "registry": "Registre",
+        "store": "Dépôt",
         "nscfg": "Configuration de namespace",
         "ccfg": "Cluster",
         "network": "Réseau",

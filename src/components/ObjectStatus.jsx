@@ -11,7 +11,7 @@ import {retainEventReception} from "../eventSourceManager.jsx";
 import {URL_OBJECT} from "../config/apiPath.js";
 import {apiFetch} from "../services/api.jsx";
 import {isActionAllowedForSelection, parseObjectPath} from "../utils/objectUtils.jsx";
-import {buildBoard} from "../app/statusboard";
+import {buildBoard, isMonitorFailure} from "../app/statusboard";
 import {StatusBoard, rowNodes} from "../app/StatusBoard";
 import {usePanelHeader} from "../app/panel-header";
 import {Alert} from "../ui/components/Alert";
@@ -267,7 +267,7 @@ const ObjectStatus = ({path, onOrchestrationLogs, linkNode, linkResource, openCe
         const index = allNodes.indexOf(node);
         return {
             // A failed monitor is cleared for the orchestration to try again, as its note says.
-            failed: (board.rows.find((r) => r.kind === "monitor")?.cells[index] ?? []).some((s) => s.text.endsWith("failed")),
+            failed: (board.rows.find((r) => r.kind === "monitor")?.cells[index] ?? []).some((s) => isMonitorFailure(s.text)),
         };
     };
     /** The instance actions for these instances: clear where one failed. */

@@ -29,6 +29,8 @@ import {
     objectPath,
     pathErrors,
     newId,
+    registryConfig,
+    registryServerError,
     withId,
 } from "../app/object-create";
 import {authFetch} from "../services/auth-fetch.js";
@@ -274,8 +276,15 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     // What a reload of the page finds again: the draft of the tab, once read.
     const [draft] = useState(() => readDraft(draftKey));
     const [kind, setKind] = useState(draft?.kind ?? defaultKind);
-    // A cfg or a sec: created empty, its keys added in its panel.
-    const datastore = kind === "cfg" || kind === "sec";
+    // A cfg or a sec: created empty, its keys added in its panel. A registry, at the
+    // first step too, from what it logs in to.
+    const registry = kind === "registry";
+    const datastore = kind === "cfg" || kind === "sec" || registry;
+    // The registry: kept in the draft but its password, never written to the tab.
+    const [server, setServer] = useState(draft?.server ?? "");
+    const [username, setUsername] = useState(draft?.username ?? "");
+    const [share, setShare] = useState(draft?.share ?? "");
+    const [password, setPassword] = useState("");
     const [namespace, setNamespace] = useState(draft?.namespace ?? defaultNamespace);
     const [name, setName] = useState(draft?.name ?? "");
     const [source, setSource] = useState(draft?.source ?? "empty");
@@ -350,7 +359,8 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     const namespaceError = errors.namespace
         ? t(`createObject.errors.${errors.namespace}`)
         : kind === "nscfg" ? existsError : null;
-    const invalid = nameError !== null || namespaceError !== null;
+    const serverError = registry && registryServerError(server) ? t(`createObject.errors.${registryServerError(server)}`) : null;
+    const invalid = nameError !== null || namespaceError !== null || serverError !== null;
     // Its kind changed: the env section of the design, for a service or a volume only.
     const pickKind = (next) => {
         setKind(next);
@@ -393,7 +403,7 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     const next = (event) => {
         event?.preventDefault();
         if (step === "what") {
-            setTouched({name: true, namespace: true});
+            setTouched({name: true, namespace: true, server: true});
             if (invalid) {
                 if (nameError !== null) nameRef.current?.focus();
                 return;
@@ -497,8 +507,8 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
 
     // The draft kept in the tab as it changes: a reload, or a way back, finds it again.
     useEffect(() => {
-        writeDraft(draftKey, {kind, namespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, filledFrom: filledFrom.current});
-    }, [draftKey, kind, namespace, name, source, copyFrom, fileName, fileText, config, copied, view, step]);
+        writeDraft(draftKey, {kind, namespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, server, username, share, filledFrom: filledFrom.current});
+    }, [draftKey, kind, namespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, server, username, share]);
     // A step asked for by the address, back or forward, not reached yet: the one it takes
     // before. Reached forward, the configuration filled from its start, as Next does.
     useEffect(() => {
@@ -523,7 +533,7 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     // `force`, created anyway past a refusal force lifts; `deploy`, provisioned once created.
     const submit = async (event, force = false, deploy = false) => {
         event?.preventDefault();
-        setTouched({name: true, namespace: true});
+        setTouched({name: true, namespace: true, server: true});
         if (invalid || submitting) {
             if (nameError !== null) nameRef.current?.focus();
             return;
@@ -540,9 +550,9 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                 method: "POST",
                 headers: {"Content-Type": "application/octet-stream"},
                 // A datastore is created empty, as the dialog says: a text left from another
-                // kind, hidden, is not sent.
+                // kind, hidden, is not sent. A registry, from its form.
                 body: withId(
-                    datastore ? "" : config,
+                    registry ? registryConfig({server, username, share}) : datastore ? "" : config,
                     newId()
                 ),
             });
@@ -562,6 +572,23 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                 return;
             }
             await trackWrite(response, creation, async () => "");
+            // The password of a registry, its key once the daemons know the object: a refusal
+            // said in the actions tray, the registry created all the same, its key added in its panel.
+            if (registry && password !== "") {
+                const keyWrite = {action: "config", label: t("actionTray.writes.keyCreate", {key: "password"}), subject: path, path};
+                try {
+                    await waitForObject(path);
+                    const keyResponse = await authFetch(`${URL_OBJECT}/${ns}/${k}/${n}/data/key?name=password`, {
+                        method: "POST",
+                        headers: {"Content-Type": "application/octet-stream"},
+                        body: password,
+                    });
+                    if (keyResponse.ok) await trackWrite(keyResponse, keyWrite, async () => "");
+                    else trackRefused({...keyWrite, reason: await getResponseErrorMessage(keyResponse) || `HTTP ${keyResponse.status}`});
+                } catch (err) {
+                    trackRefused({...keyWrite, reason: err.message});
+                }
+            }
             // Provisioned once the daemons know it: followed, or said refused, in the actions tray.
             if (deploy && canProvision) {
                 try {
@@ -685,7 +712,36 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                             {t("createObject.path")} <code className="font-mono text-ink">{path}</code>
                             {!invalid && (kind === "nscfg" || name.trim() !== "") && <CheckIcon aria-label={t("createObject.free")} className="h-3.5 w-3.5 text-state-up"/>}
                         </p>
-                        {datastore && <p className="text-ink-muted">{t("createObject.datastoreHint")}</p>}
+                        {registry ? (
+                            <>
+                                <Field label={t("createObject.registry.server")} hint={t("createObject.registry.serverHint")}
+                                       error={server !== "" || touched.server ? serverError : null}>
+                                    {(control) => (
+                                        <Input {...control} value={server} onChange={(e) => setServer(e.target.value)}
+                                               onBlur={() => setTouched((v) => ({...v, server: true}))}
+                                               placeholder="registry.example.com:5000" autoComplete="off" spellCheck={false}/>
+                                    )}
+                                </Field>
+                                <Field label={t("createObject.registry.username")}>
+                                    {(control) => (
+                                        <Input {...control} value={username} onChange={(e) => setUsername(e.target.value)}
+                                               autoComplete="off" spellCheck={false}/>
+                                    )}
+                                </Field>
+                                <Field label={t("createObject.registry.password")} hint={t("createObject.registry.passwordHint")}>
+                                    {(control) => (
+                                        <Input {...control} type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                                               autoComplete="new-password"/>
+                                    )}
+                                </Field>
+                                <Field label={t("createObject.registry.share")} hint={t("createObject.registry.shareHint")}>
+                                    {(control) => (
+                                        <Input {...control} value={share} onChange={(e) => setShare(e.target.value)}
+                                               placeholder="ns1 ns2" autoComplete="off" spellCheck={false}/>
+                                    )}
+                                </Field>
+                            </>
+                        ) : datastore && <p className="text-ink-muted">{t("createObject.datastoreHint")}</p>}
                     </>
                 ) : step === "from" ? (
                     <>

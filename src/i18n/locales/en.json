@@ -1805,7 +1805,18 @@
       "uppercase": "Lowercase letters only.",
       "reserved": "This name is reserved by om.",
       "reservedRoot": "This name is reserved in the root namespace.",
-      "exists": "{{path}} already exists."
+      "exists": "{{path}} already exists.",
+      "serverEmpty": "Required: the host the images are pulled from.",
+      "serverForm": "A host or an address, a :port after it if needed: no scheme, no path."
+    },
+    "registry": {
+      "server": "Server",
+      "serverHint": "The host the engines log in to and pull from, as in an image name: registry.example.com:5000.",
+      "username": "Username",
+      "password": "Password",
+      "passwordHint": "Kept encrypted, as the password key of the registry: read only by the pulls, and by who reads the secrets of its namespace.",
+      "share": "Share",
+      "shareHint": "The other namespaces whose containers may pull with it, or * for all: they log in with it, never read its password. Empty, its namespace alone."
     },
     "feedback": {
       "failed": "The object could not be created: {{message}}",
@@ -1841,6 +1852,14 @@
       "usr": {
         "name": "User",
         "role": "An account of the API: its grants, for a person or a tool driving the cluster."
+      },
+      "registry": {
+        "name": "Registry",
+        "role": "Where the containers pull their images from: a server and the credentials the pulls log in with."
+      },
+      "store": {
+        "name": "Store",
+        "role": "Where the backups of the services go: a tar or plakar repository, how long its snapshots are kept, its credentials as keys."
       },
       "nscfg": {
         "name": "Namespace",
@@ -2222,6 +2241,8 @@
       "cfg": "Configs",
       "sec": "Secrets",
       "usr": "Users",
+      "registry": "Registries",
+      "store": "Stores",
       "nscfg": "Namespace configurations",
       "ccfg": "Cluster",
       "network": "Networks",
@@ -2254,6 +2275,7 @@
       "incompatible": "the nodes run incompatible agent versions",
       "noMonitor": "no instance monitor: the daemon is down, or has not started monitoring the instance",
       "gaveUp": "{{state}}: the orchestration gave up, clear the instance to retry",
+      "gaveUpWhy": "{{state}}, {{reason}}: clear the instance to retry",
       "frozen": "the daemon takes no initiative on the instance",
       "nodeFrozen": "the daemon takes no initiative on the instances of the node",
       "stopped": "stopped on purpose: the daemon does not start it back",
@@ -2419,6 +2441,8 @@
         "cfg": "Configuration",
         "sec": "Secret",
         "usr": "User",
+        "registry": "Registry",
+        "store": "Store",
         "nscfg": "Namespace configuration",
         "ccfg": "Cluster",
         "network": "Network",

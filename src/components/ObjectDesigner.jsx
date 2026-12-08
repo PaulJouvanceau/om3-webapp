@@ -5,6 +5,7 @@ import {authFetch} from "../services/auth-fetch.js";
 import {URL_NETWORK, URL_NODE, URL_OBJECT, URL_POOL} from "../config/apiPath.js";
 import {formatBytes} from "../ui/lib/format";
 import {TOUCH_QUERY, useMediaQuery} from "../ui/lib/media";
+import useEventStore from "../hooks/useEventStore.js";
 
 /** Free addresses past this many say nothing (an ipv6 /64): not told. */
 const FREE_ADDRESSES_TOLD = 2 ** 32;
@@ -46,6 +47,7 @@ import {
     referenceWords,
     referenceRid,
     strategyRequirements,
+    strategyRequires,
     strategyLeftovers,
     strategyReason,
     followedStrategies,
@@ -163,6 +165,40 @@ const readPools = async (namespace, isRoot) => {
 
 /** The drivers whose address om draws from a network of the cluster, `network` naming it. */
 const NETWORK_DRIVERS = ["ip.netns", "ip.cni", "container.kvm"];
+
+/** The groups and types whose image is pulled, `registry` naming the registry object logged in to. */
+const PULL_GROUPS = ["container", "task"];
+const PULL_TYPES = ["docker", "podman", "oci", ""];
+
+/**
+ * The registries an object of `namespace` may pull with, as `registry` names them: one
+ * of its namespace by `./registry/<name>`, one of another by its path when its share
+ * admits the namespace, or every one (`*`), as the system ones the cluster offers. The
+ * server each logs in to beside it, as its instance configuration publishes it.
+ */
+export const registryPicks = (namespace, paths, instanceConfig) => {
+    const facts = (path, block) => {
+        for (const config of Object.values(instanceConfig?.[path] ?? {})) {
+            if (config?.[block]) return config[block];
+        }
+        return undefined;
+    };
+    const picks = [];
+    for (const path of [...paths].sort()) {
+        const parts = path.split("/");
+        if (parts.length !== 3 || parts[1] !== "registry") continue;
+        const [ns, , name] = parts;
+        const server = facts(path, "registry")?.server;
+        const info = server ? [server] : [];
+        if (ns === namespace) {
+            picks.push({value: `./registry/${name}`, info});
+            continue;
+        }
+        const share = facts(path, "datastore")?.share ?? [];
+        if (share.includes("*") || share.includes(namespace)) picks.push({value: path, info});
+    }
+    return picks;
+};
 
 /** The words om reads as a boolean, case and spaces aside (TBool.Convert); any other refused. */
 const TRUE_WORDS = ["y", "yes", "t", "true", "1"];
@@ -977,21 +1013,47 @@ export function ObjectDesigner({kind, namespace = "", sections, onChange, keywor
         info: [n.type, n.network].filter(Boolean),
         side: n.free !== undefined && n.free < FREE_ADDRESSES_TOLD ? t("objectDesigner.freeAddresses", {count: n.free, free: n.free.toLocaleString(i18n.language)}) : undefined,
     })), [networks, t, i18n.language]);
+    // The registries the images may be pulled with, as the events tell the objects.
+    const objectStatus = useEventStore((s) => s.objectStatus);
+    const instanceConfig = useEventStore((s) => s.instanceConfig);
+    const registryChoices = useMemo(
+        () => registryPicks(namespace, Object.keys(objectStatus ?? {}), instanceConfig),
+        [namespace, objectStatus, instanceConfig],
+    );
 
     // The drivers whose keywords are read, or being read, for this keywords address.
     const requested = useRef(new Set());
+    // The DEFAULT of a kind whose DEFAULT is typed, a store's plakar or tar: its keywords
+    // the type's, `DEFAULT.<type>`, once chosen.
+    const defaultType = sections.find((s) => s.name === "DEFAULT")?.entries?.find((e) => e.key === "type")?.value?.trim() ?? "";
+    const defaultDriver = defaultType ? `DEFAULT.${defaultType}` : "DEFAULT";
     useEffect(() => {
-        let live = true;
         requested.current = new Set();
         setReadErrors({});
-        driverKeywords(keywordsUrl, "DEFAULT").then(
-            (items) => live && setKeywords((k) => ({...k, DEFAULT: items})),
+    }, [keywordsUrl]);
+    useEffect(() => {
+        let live = true;
+        driverKeywords(keywordsUrl, defaultDriver).catch((err) => {
+            // A DEFAULT of types only, before one is chosen: all its keywords, a keyword of
+            // several types once, the type to choose among them.
+            if (defaultDriver !== "DEFAULT") throw err;
+            return readJson(keywordsUrl).then(keywordItems).then((items) => {
+                const own = items.filter((k) => k.section === "DEFAULT");
+                if (own.length === 0) throw err;
+                return own.filter((k, i) => own.findIndex((o) => o.option === k.option) === i);
+            });
+        }).then(
+            (items) => {
+                if (!live) return;
+                setKeywords((k) => ({...k, DEFAULT: items}));
+                setError(null);
+            },
             (err) => live && setError(err.message),
         );
         return () => {
             live = false;
         };
-    }, [keywordsUrl]);
+    }, [keywordsUrl, defaultDriver]);
     // The drivers of the resources there, each read once: those of a design brought
     // back, and those a text edited beside the design adds or retypes, the designer
     // staying while the text is shown. A resource of the type of its group by default,
@@ -1074,7 +1136,8 @@ export function ObjectDesigner({kind, namespace = "", sections, onChange, keywor
     for (const group of keywordGroups) {
         if (!group.required) continue;
         for (const followed of followedStrategies(group, section, lookup, chosen[group.id])) {
-            for (const option of followed.requires ?? []) required.add(option);
+            // Not once a keyword standing for them is set, as the network of a static address.
+            for (const option of strategyRequires(followed, (o) => (lookup(o) ?? "").trim() !== "")) required.add(option);
         }
     }
     for (const need of strategyNeeds) if (need.section === section.name && need.option) required.add(need.option);
@@ -1317,6 +1380,7 @@ export function ObjectDesigner({kind, namespace = "", sections, onChange, keywor
                                                 entry.key === "pool" && NEEDS_GROUPS.includes(section.group) ? poolChoices
                                                     : entry.key === "network" && NETWORK_DRIVERS.includes(`${section.group}.${section.type}`) ? networkChoices
                                                     : entry.key === "disk" && `${section.group}.${section.type}` === "container.kvm" ? guestDiskChoices(sections)
+                                                    : entry.key === "registry" && PULL_GROUPS.includes(section.group) && PULL_TYPES.includes(section.type ?? "") ? registryChoices
                                                     : keyword?.references ? referencePicks(keyword, sections, section, kind, t("objectDesigner.specialValue"))
                                                         : []
                                             }

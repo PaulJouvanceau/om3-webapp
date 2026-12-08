@@ -133,6 +133,45 @@ describe('CreateObject', () => {
         open();
         expect(card('[data-kind=vol]')).toHaveTextContent('Storage for services');
         expect(card('[data-kind=nscfg]')).toHaveTextContent('The namespace itself');
+        expect(card('[data-kind=registry]')).toHaveTextContent('Where the containers pull their images from');
+        expect(card('[data-kind=store]')).toHaveTextContent('Where the backups of the services go');
+    });
+
+    test('a store is designed, as a namespace configuration: no datastore created empty at the first step', () => {
+        open({defaultKind: 'store', defaultNamespace: 'ns1'});
+        expect(screen.queryByText('Created empty: its keys are added next, in its panel.')).toBeNull();
+        type('Name', 'backups');
+        expect(screen.getByRole('button', {name: 'Next'})).toBeInTheDocument();
+    });
+
+    test('the DEFAULT of a store typed: its type chosen among all its keywords, then the keywords of that type', async () => {
+        const base = '/api/object/path/ns1/store/backups/config/keywords';
+        // An agent knowing the keywords of a store by type only: no DEFAULT of its own.
+        answers[`GET ${base}?driver=DEFAULT`] = {status: 400, text: JSON.stringify({status: 400, title: 'Bad Request', detail: 'driver not found'})};
+        answers[`GET ${base}`] = {status: 200, text: JSON.stringify({items: [
+            {section: 'DEFAULT', option: 'type', required: true, candidates: ['plakar', 'tar']},
+            {section: 'DEFAULT', option: 'url', required: true},
+            {section: 'DEFAULT', option: 'url', required: true},
+            {section: 'DEFAULT', option: 'passphrase', required: true},
+        ]})};
+        answers[`GET ${base}?driver=DEFAULT.tar`] = {status: 200, text: JSON.stringify({items: [
+            {section: 'DEFAULT', option: 'type', required: true, candidates: ['plakar', 'tar']},
+            {section: 'DEFAULT', option: 'url', required: true},
+            {section: 'DEFAULT', option: 'shared'},
+        ]})};
+        open({defaultKind: 'store', defaultNamespace: 'ns1'});
+        type('Name', 'backups');
+        next();
+        next();
+        await screen.findByRole('navigation', {name: 'Sections'});
+        // No error: its type to choose, its url, each once.
+        expect(screen.queryByText(/could not be read/)).toBeNull();
+        const type_ = await screen.findByRole('combobox', {name: 'Value of type'});
+        expect(screen.getAllByRole('textbox', {name: 'Value of url'})).toHaveLength(1);
+        fireEvent.change(type_, {target: {value: 'tar'}});
+        // The keywords of a tar store read, by its type.
+        await waitFor(() => expect(requests.some((r) => r.url === `${base}?driver=DEFAULT.tar`)).toBe(true));
+        expect(screen.queryByText(/could not be read/)).toBeNull();
     });
 
     test('the namespaces of the user: those it administers; a new one proposed to who may make one', () => {
@@ -211,6 +250,34 @@ describe('CreateObject', () => {
         create();
         await waitFor(() => expect(onCreated).toHaveBeenCalledWith('db'));
         expect(posts()[0].url).toBe('/api/object/path/root/svc/db/config/file?wait=30s');
+    });
+
+    test('a registry: created at the first step from its server, username and share, its password a key written once it is known', async () => {
+        open({defaultKind: 'registry', defaultNamespace: 'ns1'});
+        expect(screen.queryByRole('button', {name: 'Next'})).toBeNull();
+        type('Name', 'hub');
+        // No server, nothing goes.
+        create();
+        expect(await screen.findByText('Required: the host the images are pulled from.')).toBeInTheDocument();
+        expect(posts()).toHaveLength(0);
+        // A url is no server.
+        type('Server', 'https://reg.example/v2');
+        expect(screen.getByText('A host or an address, a :port after it if needed: no scheme, no path.')).toBeInTheDocument();
+        type('Server', 'reg.example:5000');
+        type('Username', 'puller');
+        type('Password', 's3cret');
+        type('Share', 'dev, prod');
+        // Known as soon as created: its password goes at once.
+        useEventStore.setState({objectStatus: {'ns1/registry/hub': {}}, instanceMonitor: {'node1:ns1/registry/hub': {}}});
+        create();
+        await waitFor(() => expect(onCreated).toHaveBeenCalledWith('ns1/registry/hub'));
+        expect(posts()[0].url).toBe('/api/object/path/ns1/registry/hub/config/file?wait=30s');
+        expect(posts()[0].body).toMatch(/^\[DEFAULT\]\nid = [0-9a-f-]+\nserver = reg\.example:5000\nusername = puller\nshare = dev prod\n$/);
+        const key = requests.find((r) => r.method === 'POST' && r.url.endsWith('/data/key?name=password'));
+        expect(key.url).toBe('/api/object/path/ns1/registry/hub/data/key?name=password');
+        expect(key.body).toBe('s3cret');
+        // The password never kept in the draft of the tab.
+        expect(JSON.stringify({...localStorage, ...sessionStorage})).not.toContain('s3cret');
     });
 
     test('a cfg or a sec, a datastore: created at the first step, empty, its keys added next', async () => {
