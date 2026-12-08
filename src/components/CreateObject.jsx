@@ -578,12 +578,9 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                 const keyWrite = {action: "config", label: t("actionTray.writes.keyCreate", {key: "password"}), subject: path, path};
                 try {
                     await waitForObject(path);
-                    const keyResponse = await fetch(`${URL_OBJECT}/${ns}/${k}/${n}/data/key?name=password`, {
+                    const keyResponse = await authFetch(`${URL_OBJECT}/${ns}/${k}/${n}/data/key?name=password`, {
                         method: "POST",
-                        headers: {
-                            Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`,
-                            "Content-Type": "application/octet-stream",
-                        },
+                        headers: {"Content-Type": "application/octet-stream"},
                         body: password,
                     });
                     if (keyResponse.ok) await trackWrite(keyResponse, keyWrite, async () => "");
