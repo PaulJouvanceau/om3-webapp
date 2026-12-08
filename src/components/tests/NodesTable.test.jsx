@@ -389,6 +389,21 @@ describe('NodesTable', () => {
         expect(screen.getByText('2 selected')).toBeInTheDocument();
     });
 
+    test('a range after a filter hid a node ticked before: the hidden node not ticked again, nor acted on', async () => {
+        renderWithRouter(<NodesTable/>);
+        await tableCheckboxes();
+        fireEvent.click(screen.getByRole('checkbox', {name: 'select node-1'}));
+        // The anchor, the selection then both.
+        fireEvent.click(screen.getByRole('checkbox', {name: 'select node-3'}));
+        expect(screen.getByText('2 selected')).toBeInTheDocument();
+        fireEvent.change(screen.getByRole('searchbox', {name: 'Name'}), {target: {value: '3'}});
+        await waitFor(() => expect(screen.queryByRole('checkbox', {name: 'select node-1'})).toBeNull());
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        // A range from the anchor to itself: node-1, of the anchor's time but hidden since, not back.
+        fireEvent.click(screen.getByRole('checkbox', {name: 'select node-3'}), {shiftKey: true});
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+    });
+
     test('the nodes ticked go with a question to the assistant, none once the list leaves', async () => {
         const {unmount} = renderWithRouter(<NodesTable/>);
         const checkboxes = await tableCheckboxes();

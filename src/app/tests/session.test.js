@@ -7,6 +7,7 @@ import {readClusterStatus, resetClusterStatus} from "../../hooks/clusterStatusOn
 import {clearEventBuffers, closeEventSource, closeLoggerEventSource} from "../../eventSourceManager";
 import useEventLogStore from "../../hooks/useEventLogStore.js";
 import {onSessionEnd} from "../session-end";
+import {createDraftKey, createFromKey} from "../create-drafts";
 
 vi.mock("../../eventSourceManager", () => ({
     closeEventSource: vi.fn(),
@@ -69,6 +70,17 @@ describe("forgetSession", () => {
         expect(configStamp("root/svc/a")).toBe("2026-11-09T10:00:00Z");
         forgetSession();
         expect(configStamp("root/svc/a")).toBeUndefined();
+    });
+
+    test("forgets the drafts of the objects being created, a copy's secrets in clear; nothing else of the tab", () => {
+        sessionStorage.setItem(createDraftKey("abc"), JSON.stringify({config: "[DEFAULT]\npassword = s3cret\n"}));
+        sessionStorage.setItem(createFromKey("abc"), "/objects");
+        sessionStorage.setItem("om3-webapp.other", "kept");
+        forgetSession();
+        expect(sessionStorage.getItem(createDraftKey("abc"))).toBeNull();
+        expect(sessionStorage.getItem(createFromKey("abc"))).toBeNull();
+        expect(sessionStorage.getItem("om3-webapp.other")).toBe("kept");
+        sessionStorage.clear();
     });
 
     test("reads the cluster status again for the next session", async () => {

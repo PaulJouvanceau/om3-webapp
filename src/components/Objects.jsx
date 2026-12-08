@@ -986,13 +986,14 @@ const Objects = () => {
 
 
     // An object a filter hides, or gone, leaves the selection: an action on the
-    // selection acts on none the list does not show.
+    // selection acts on none the list does not show. Checked again as the selection
+    // changes too: none ticked, by a range say, while hidden.
     useEffect(() => {
         const shown = new Set(filteredObjectNames);
         setSelectedObjects((prev) => (prev.every((name) => shown.has(name))
             ? prev
             : prev.filter((name) => shown.has(name))));
-    }, [filteredObjectNames]);
+    }, [filteredObjectNames, selectedObjects]);
 
     // All, every object the filters keep, drawn yet or not: not the configuration of a
     // namespace its line stands for, unless that line is ticked. Unticked, none.

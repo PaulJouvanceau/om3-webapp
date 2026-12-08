@@ -3,7 +3,9 @@
  * gives every row between it and the row ticked before (the anchor), in the order the
  * list shows them, sorted and filtered as it is, the state the anchor got. The anchor
  * stays where the range started: another Shift-click redoes the range from it, over
- * the selection as it was when the anchor was ticked, as in a file manager.
+ * the selection as it was when the anchor was ticked, as in a file manager; of that
+ * selection, the rows still selected alone, a row a filter hid or a Clear dropped since
+ * left out.
  */
 
 /** The row a range starts from: its key, the state it got, the selection then. */
@@ -39,6 +41,9 @@ export function rangeSelect<K>(
   }
   const range = order.slice(Math.min(from, to), Math.max(from, to) + 1);
   const inRange = new Set(range);
-  const rest = anchor.base.filter((k) => !inRange.has(k));
+  // Of the selection of the anchor's time, those still selected: one gone since, hidden
+  // by a filter or cleared, not brought back, nor acted on unseen.
+  const still = new Set(selected);
+  const rest = anchor.base.filter((k) => !inRange.has(k) && still.has(k));
   return { selected: anchor.checked ? [...rest, ...range] : rest, anchor };
 }

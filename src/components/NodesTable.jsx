@@ -309,12 +309,13 @@ const NodesTable = () => {
     const selectableNodes = shownNodes.filter((node) => nodeReports({
         status: nodeStatus[node], monitor: nodeMonitor[node], stats: nodeStats[node],
     }));
-    // A node a filter hides, or that stops reporting, leaves the selection, as on the other lists.
+    // A node a filter hides, or that stops reporting, leaves the selection, as on the other
+    // lists. Checked again as the selection changes too: none ticked, by a range say, while hidden.
     const selectableKey = selectableNodes.join(",");
     useEffect(() => {
         const kept = new Set(selectableKey.split(","));
         setSelectedNodes((prev) => (prev.every((node) => kept.has(node)) ? prev : prev.filter((node) => kept.has(node))));
-    }, [selectableKey]);
+    }, [selectableKey, selectedNodes]);
 
     const handleSort = (column) => {
         if (sortColumn === column) {

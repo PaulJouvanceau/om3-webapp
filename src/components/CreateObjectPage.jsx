@@ -6,11 +6,10 @@ import {retainEventReception} from "../eventSourceManager";
 import {extractNamespace, parseObjectPath} from "../utils/objectUtils.jsx";
 import {ALL_LIST, OBJECT_LISTS, listOfKind} from "../utils/objectLists";
 import {CREATABLE_KINDS} from "../app/object-create";
+import {createDraftKey, createFromKey as fromKey} from "../app/create-drafts";
 
 const STEPS = ["what", "from", "configure"];
 
-/** Where the page was opened from, kept with its draft: Cancel goes back there. */
-const fromKey = (draft) => `om3-webapp.create.${draft}.from`;
 
 const readFrom = (draft) => {
     try {
@@ -123,7 +122,7 @@ export default function CreateObjectPage() {
     return (
         <CreateObject
             key={draft}
-            draftKey={`om3-webapp.create.${draft}`}
+            draftKey={createDraftKey(draft)}
             defaultKind={defaultKind}
             defaultNamespace={defaultNamespace}
             namespaces={namespaces}

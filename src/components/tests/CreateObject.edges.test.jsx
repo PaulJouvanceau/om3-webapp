@@ -4,6 +4,7 @@ import CreateObject from '../CreateObject';
 import {clearDesignerCache} from '../ObjectDesigner';
 import useEventStore from '../../hooks/useEventStore.js';
 import {useActionTracker} from '../../app/action-tracker';
+import {endSession} from '../../app/session-end';
 
 const grants = vi.hoisted(() => ({current: {root: null}}));
 vi.mock('../../hooks/useGrants', () => ({
@@ -129,6 +130,18 @@ describe('CreateObject, its less trodden paths', () => {
             expect(screen.getByLabelText('Name')).toHaveValue('');
             type('Name', 'db');
             expect(JSON.parse(sessionStorage.getItem('draft-bad'))).toMatchObject({kind: 'svc', namespace: 'ns1', name: 'db'});
+        });
+
+        test('the session ended, the page still shown: no draft written back once forgotten', () => {
+            open({draftKey: 'draft-ended', defaultNamespace: 'ns1'});
+            type('Name', 'db');
+            expect(sessionStorage.getItem('draft-ended')).not.toBeNull();
+            act(() => {
+                sessionStorage.removeItem('draft-ended');
+                endSession();
+            });
+            type('Name', 'dbx');
+            expect(sessionStorage.getItem('draft-ended')).toBeNull();
         });
 
         test('the storage refusing it: the creation goes on all the same', async () => {

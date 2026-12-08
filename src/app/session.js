@@ -1,4 +1,5 @@
 import {clearEditDrafts} from "./edit-drafts";
+import {clearCreateDrafts} from "./create-drafts";
 import {useActionTracker} from "./action-tracker";
 import {clearConfigStamps} from "./config-stamps";
 import {clearEventBuffers, closeEventSource, closeLoggerEventSource} from "../eventSourceManager";
@@ -21,7 +22,8 @@ export const AUTH_CHANNEL = "auth-channel";
  *   the objects back to localStorage once forgotten.
  * - The objects, in memory and in localStorage.
  * - The actions in the tray, their polling ending with them.
- * - The configuration edits in progress, holding the files in clear.
+ * - The configuration edits in progress, holding the files in clear; the drafts of
+ *   the objects being created, kept in the tab, a copy's secrets in clear.
  * - The configuration last written here of each object, the cluster status read
  *   once, the keys counted, the services reading them.
  * - The events logged, their payloads with them.
@@ -35,6 +37,7 @@ export function forgetSession() {
     clearObjectCache();
     useActionTracker.setState({tracked: []});
     clearEditDrafts();
+    clearCreateDrafts();
     clearConfigStamps();
     resetClusterStatus();
     clearKeyStats();

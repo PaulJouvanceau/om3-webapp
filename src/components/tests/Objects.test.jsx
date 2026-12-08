@@ -772,6 +772,26 @@ describe('Objects Component', () => {
         expect(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/test2'})).not.toBeChecked();
     });
 
+    test('a range after a filter hid an object ticked before: the hidden object not ticked again, nor acted on', async () => {
+        setup();
+        await waitForLoad();
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/unprovisioned'}));
+        // The anchor, the selection then both.
+        selectRow('test-ns/svc/test1');
+        expect(screen.getByText('2 selected')).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'svc/test'}});
+        await waitFor(() => expect(screen.queryByRole('checkbox', {name: 'Select object test-ns/svc/unprovisioned'})).toBeNull());
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/test4'}), {shiftKey: true});
+        // Every one selected shown and ticked: none hidden among them.
+        const ticked = rowCheckboxes().filter((c) => c.checked).length;
+        expect(ticked).toBeGreaterThan(1);
+        expect(screen.getByText(`${ticked} selected`)).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: ''}});
+        await waitFor(() => expect(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/unprovisioned'})).toBeInTheDocument());
+        expect(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/unprovisioned'})).not.toBeChecked();
+    });
+
     test('actions menu opens and lists actions', async () => {
         setup();
         await waitForLoad();

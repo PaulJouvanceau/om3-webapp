@@ -28,6 +28,19 @@ describe("rangeSelect", () => {
     expect(rangeSelect(ORDER, wide.selected, wide.anchor, "c", false, true).selected).toEqual(["b", "c"]);
   });
 
+  test("a row of the anchor's time gone from the selection since, hidden or cleared: not brought back by a range", () => {
+    // a, then b the anchor; a filtered out, the selection b alone; then a range from b.
+    const a = rangeSelect(ORDER, [], null, "a", true, false);
+    const b = rangeSelect(ORDER, a.selected, a.anchor, "b", true, false);
+    expect(b.anchor.base).toEqual(["a", "b"]);
+    const shown = ["b", "c", "d"];
+    expect(rangeSelect(shown, ["b"], b.anchor, "d", true, true).selected).toEqual(["b", "c", "d"]);
+    // Cleared, then a range: from the anchor alone, nothing of before.
+    expect(rangeSelect(ORDER, [], b.anchor, "c", true, true).selected).toEqual(["b", "c"]);
+    // Still selected, a row of the anchor's time out of the range kept, as before.
+    expect(rangeSelect(ORDER, ["a", "b"], b.anchor, "c", true, true).selected).toEqual(["a", "b", "c"]);
+  });
+
   test("no anchor, or one the list no longer shows: the row alone", () => {
     expect(rangeSelect(ORDER, [], null, "c", true, true).selected).toEqual(["c"]);
     const gone: RangeAnchor<string> = { key: "z", checked: true, base: ["z"] };

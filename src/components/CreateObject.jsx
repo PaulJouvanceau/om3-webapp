@@ -34,6 +34,7 @@ import {
     withId,
 } from "../app/object-create";
 import {authFetch} from "../services/auth-fetch.js";
+import {onSessionEnd} from "../app/session-end";
 
 /** How long the new object is waited for before its provisioning is given up. */
 const APPEAR_TIMEOUT_MS = 30000;
@@ -275,6 +276,12 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     const ids = useId();
     // What a reload of the page finds again: the draft of the tab, once read.
     const [draft] = useState(() => readDraft(draftKey));
+    // The session ended (signed out, here or in another tab), its drafts forgotten: the
+    // page, still shown until it is left, writes none back.
+    const sessionEnded = useRef(false);
+    useEffect(() => onSessionEnd(() => {
+        sessionEnded.current = true;
+    }), []);
     const [kind, setKind] = useState(draft?.kind ?? defaultKind);
     // A cfg or a sec: created empty, its keys added in its panel. A registry, at the
     // first step too, from what it logs in to.
@@ -507,6 +514,7 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
 
     // The draft kept in the tab as it changes: a reload, or a way back, finds it again.
     useEffect(() => {
+        if (sessionEnded.current) return;
         writeDraft(draftKey, {kind, namespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, server, username, share, filledFrom: filledFrom.current});
     }, [draftKey, kind, namespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, server, username, share]);
     // A step asked for by the address, back or forward, not reached yet: the one it takes
