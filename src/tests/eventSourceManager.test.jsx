@@ -967,6 +967,38 @@ describe('eventSourceManager', () => {
             vi.runAllTimers();
         });
 
+        test('a hidden tab, a full batch: flushed all the same, no frame waited for, asked once', () => {
+            const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+            // A hidden tab runs no frame.
+            const rafSpy = vi.spyOn(global, 'requestAnimationFrame').mockImplementation(() => 1);
+            try {
+                const es = createES();
+                const handler = getHandler(es, 'NodeStatusUpdated');
+                for (let i = 0; i < 120; i++) fire(handler, {node: `node${i}`, node_status: {status: 'up'}});
+                vi.advanceTimersByTime(50);
+                expect(rafSpy).not.toHaveBeenCalled();
+                const flushed = new Set(mockStore.setNodeStatuses.mock.calls.flatMap(([statuses]) => Object.keys(statuses)));
+                expect(flushed.size).toBe(120);
+            } finally {
+                hidden.mockRestore();
+                rafSpy.mockRestore();
+            }
+        });
+
+        test('a frame asked, the tab hidden before it came: flushed by the timer after it', () => {
+            const rafSpy = vi.spyOn(global, 'requestAnimationFrame').mockImplementation(() => 1);
+            try {
+                const es = createES();
+                const handler = getHandler(es, 'NodeStatusUpdated');
+                for (let i = 0; i < 60; i++) fire(handler, {node: `node${i}`, node_status: {status: 'up'}});
+                expect(rafSpy).toHaveBeenCalledTimes(1);
+                vi.advanceTimersByTime(100);
+                expect(mockStore.setNodeStatuses).toHaveBeenCalled();
+            } finally {
+                rafSpy.mockRestore();
+            }
+        });
+
         test('should flush immediately on reconnect if buffered', () => {
             const es = createES();
             fire(getHandler(es, 'NodeStatusUpdated'), {node: 'node1', node_status: {status: 'up'}});

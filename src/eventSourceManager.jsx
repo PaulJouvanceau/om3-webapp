@@ -87,6 +87,8 @@ let reconnectTimer = null;
 let loggerReconnectTimer = null;
 let isPageActive = true;
 let flushTimeoutId = null;
+// The flush asked by a full batch, one at a time: {timer, frame} (requestBatchFlush).
+let batchFlush = null;
 let eventCount = 0;
 let isFlushing = false;
 let lastFlushTime = 0;
@@ -251,6 +253,38 @@ const getAndClearBuffers = () => {
     return buffersToFlush;
 };
 
+/** How long a flush asked of the next frame waits at most: a tab hidden before it, none comes. */
+const BATCH_FLUSH_FALLBACK_MS = 100;
+
+const cancelBatchFlush = () => {
+    if (!batchFlush) return;
+    clearTimeout(batchFlush.timer);
+    if (batchFlush.frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(batchFlush.frame);
+    batchFlush = null;
+};
+
+/**
+ * A full batch flushed at once: at the next frame of a visible tab, as soon as can be
+ * in a hidden one, or in Safari. A hidden tab runs no frame: a flush asked of one alone
+ * never ran, the store no longer written, the events piling up, the actions of the
+ * tray waiting for what it never got and ended unknown. Asked once until done, not
+ * once per event; a timer after it, the tab hidden before the frame came.
+ */
+const requestBatchFlush = () => {
+    if (batchFlush) return;
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const byFrame = !isSafari && !hidden && typeof requestAnimationFrame === 'function';
+    const mine = {timer: null, frame: null};
+    const run = () => {
+        if (batchFlush !== mine) return;
+        cancelBatchFlush();
+        flushBuffers();
+    };
+    batchFlush = mine;
+    mine.timer = setTimeout(run, byFrame ? BATCH_FLUSH_FALLBACK_MS : 0);
+    if (byFrame) mine.frame = requestAnimationFrame(run);
+};
+
 const flushBuffers = () => {
     if (!isPageActive || isFlushing) return;
 
@@ -270,6 +304,7 @@ const flushBuffers = () => {
         clearTimeout(flushTimeoutId);
         flushTimeoutId = null;
     }
+    cancelBatchFlush();
 
     try {
         const buffersToFlush = getAndClearBuffers();
@@ -442,11 +477,7 @@ const scheduleFlush = () => {
             clearTimeout(flushTimeoutId);
             flushTimeoutId = null;
         }
-        if (isSafari) {
-            setTimeout(flushBuffers, 0);
-        } else {
-            requestAnimationFrame(flushBuffers);
-        }
+        requestBatchFlush();
         return;
     }
 
@@ -500,6 +531,7 @@ const clearBuffers = () => {
         clearTimeout(flushTimeoutId);
         flushTimeoutId = null;
     }
+    cancelBatchFlush();
     eventCount = 0;
     isFlushing = false;
     needsFlush = false;
