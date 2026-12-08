@@ -4,7 +4,7 @@ import {useSearchParams} from "react-router-dom";
 import useEventStore from "../hooks/useEventStore.js";
 import {useMenuState} from "../hooks/useSidebarAlerts";
 import {retainEventReception} from "../eventSourceManager";
-import {Table, HeaderRow, HeaderCell, SortHeaderCell, Row, Cell, EmptyRow, LIST_PAGE, LIST_PAGE_FIT, LIST_RAIL_QUERY} from "../ui/components/Table";
+import {Table, HeaderRow, HeaderCell, SortHeaderCell, Row, Cell, EmptyRow, LIST_PAGE, LIST_RAIL_QUERY} from "../ui/components/Table";
 import {Button} from "../ui/components/Button";
 import {Checkbox} from "../ui/components/Field";
 import {MenuButton} from "../ui/components/MenuButton";
@@ -253,7 +253,7 @@ const Instances = () => {
     ) : <span className="text-ink-muted">{t("instances.selection.hint")}</span>;
 
     return (
-        <div className={`flex h-full gap-6 p-4 ${LIST_PAGE} ${LIST_PAGE_FIT}`}>
+        <div className={`flex h-full gap-6 p-4 ${LIST_PAGE}`}>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
                 {!hasRail && (
                     <div data-list-tools="" data-selecting={selectedLines.length > 0 ? "" : undefined}

@@ -58,7 +58,8 @@ const ITEM =
  * `prominent` draws a menu the page is used for, the actions: of the accent fill, as
  * every button changing a state (`Button`), brighter when hovered or open, its label
  * and chevron in a wide window, its `icon` alone in a narrow one, the label then its
- * accessible name; `worded`, its icon and a word after it in a narrow one too.
+ * accessible name; `worded`, a word in every window (its `text`, else its label),
+ * its icon before it in a narrow one.
  *
  * om3 additions: `icon` without `prominent` makes the trigger an icon alone, `label`
  * staying its accessible name; with `solid`, of the accent fill as the
@@ -106,7 +107,7 @@ export function MenuButton({
    * icon alone did not say, apart at the end of its line.
    */
   worded?: boolean;
-  /** With `solid`, the word shown in a wide window, shorter than the label naming it; with `worded`, in a narrow one. */
+  /** With `solid` or `worded`, the word shown, shorter than the label naming it (`worded`: in every window). */
   text?: string;
   /**
    * Icon alone in the trigger, instead of the label and the chevron; with
@@ -395,18 +396,17 @@ export function MenuButton({
         ) : iconOnly ? (
           icon
         ) : prominent && icon !== undefined && worded ? (
-          // The label and chevron in a wide window, the icon, a word and the chevron in a narrow one.
+          // Its word (`text`, else the label) and chevron, on one line: in a narrow window,
+          // its icon before them. The label, long, its name alone: shown, it wrapped in the
+          // height of the button, in a rail of filters.
           <>
             <span aria-hidden="true" className="hidden max-md:inline-flex">
               {icon}
             </span>
-            <span aria-hidden="true" className="max-md:hidden">
-              {label}
-            </span>
-            <span aria-hidden="true" className="hidden whitespace-nowrap max-md:inline">
+            <span aria-hidden="true" className="whitespace-nowrap">
               {text ?? label}
             </span>
-            <ChevronDownIcon aria-hidden="true" className="h-3.5 w-3.5" />
+            <ChevronDownIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           </>
         ) : prominent && icon !== undefined ? (
           // The label and chevron in a wide window, the icon alone in a narrow one.

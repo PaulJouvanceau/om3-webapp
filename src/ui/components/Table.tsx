@@ -93,14 +93,6 @@ export function Table({
 }
 
 /**
- * The page of a list on a wide screen: as wide as its table needs, no wider than
- * the window, its toolbar and pager over the width of the table. The columns of a
- * table filling a wide window drift apart, their row too long to be read across.
- * For the root of a page of a list, whose side panel slides over it.
- */
-export const LIST_PAGE_FIT = "2xl:w-fit 2xl:max-w-full";
-
-/**
  * The root of a page of a list whose rows scroll in their table (`sticky`), its
  * tools above held in view. On a small screen, a phone upright or on its side, those
  * tools and the intro of the page left only a few rows to see: there, the rows run

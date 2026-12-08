@@ -424,15 +424,23 @@ describe("MenuButton prominent", () => {
     expect(button).toHaveClass("max-md:w-7");
   });
 
-  test("worded: its label in a wide window, its icon, its word and its chevron in a narrow one, named by its label", () => {
+  test("worded: its word in every window, on one line, its icon before it in a narrow one, named by its label", () => {
     render(
       <MenuButton label="Actions on the resources selected" text="Actions" items={items()} prominent worded icon={<svg data-testid="bolt" />} />,
     );
     const button = screen.getByRole("button", { name: "Actions on the resources selected" });
     expect(button).not.toHaveClass("max-md:w-7");
     expect(screen.getByTestId("bolt").parentElement).toHaveClass("hidden", "max-md:inline-flex");
-    expect(screen.getByText("Actions on the resources selected")).toHaveClass("max-md:hidden");
-    expect(screen.getByText("Actions")).toHaveClass("hidden", "max-md:inline");
+    // The long label its name alone: shown, it wrapped in the height of the button.
+    expect(screen.queryByText("Actions on the resources selected")).toBeNull();
+    const word = screen.getByText("Actions");
+    expect(word).toHaveClass("whitespace-nowrap");
+    expect(word).not.toHaveClass("hidden");
+  });
+
+  test("worded with no word of its own: its label shown, on one line", () => {
+    render(<MenuButton label="Actions" items={items()} prominent worded icon={<svg data-testid="bolt" />} />);
+    expect(screen.getByText("Actions")).toHaveClass("whitespace-nowrap");
   });
 });
 
