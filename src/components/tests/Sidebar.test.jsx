@@ -2,7 +2,7 @@ import React from 'react';
 import {render, screen, act, renderHook, within, fireEvent} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {describe, test, expect, beforeEach, afterEach, vi} from 'vitest';
-import {Sidebar, NAV_SECTIONS, BOOK_URL, COMPACT_QUERY, menuAlert, useSidebarOpen} from '../Sidebar';
+import {Sidebar, NAV_SECTIONS, BOOK_URL, COMPACT_QUERY, leafEntries, menuAlert, useSidebarOpen} from '../Sidebar';
 import i18n from '../../i18n';
 
 const {mockPills} = vi.hoisted(() => ({mockPills: {current: {}}}));
@@ -32,11 +32,19 @@ const setCompact = (compact) => {
     }));
 };
 
-const CLUSTER = ['Links', 'Nodes', 'Namespaces', 'Networks', 'Pools', 'Stores', 'Arrays'];
-const OBJECTS = ['Services', 'Volumes', 'Configs', 'Secrets', 'Users', 'Registries', 'Instances', 'Resources'];
+// The entries of the cluster, those of its groups in their place, every group open.
+const DAILY = ['Links', 'Nodes', 'Services'];
+const GROUPS = {
+    Data: ['Volumes', 'Configs', 'Secrets'],
+    Infrastructure: ['Networks', 'Arrays', 'Pools', 'Stores', 'Registries'],
+    Access: ['Namespaces', 'Users'],
+    Inventory: ['Objects', 'Instances', 'Resources'],
+};
+const CLUSTER = [...DAILY, ...Object.values(GROUPS).flat()];
+const group = (name) => screen.getByRole('button', {name});
 const section = (name) => screen.getByRole('region', {name});
-/** The entries of a section: the links of its list, not its title. */
-const linkNames = (element) => within(within(element).getByRole('list')).getAllByRole('link').map((link) => link.textContent);
+/** The entries of a section: the links of its list and of the lists of its groups, not its title. */
+const linkNames = (element) => within(within(element).getAllByRole('list')[0]).getAllByRole('link').map((link) => link.textContent);
 
 describe('Sidebar', () => {
     beforeEach(() => {
@@ -69,26 +77,30 @@ describe('Sidebar', () => {
         expect(link.querySelector('svg')).not.toBeNull();
     });
 
-    test('three sections: the cluster, its links, nodes, namespaces, networks, pools, stores and arrays; the objects, their title all of them, then by kind, then their instances and resources; the help, its glossary, its book and its about', () => {
+    test('three sections: the cluster, its links, nodes and services, then its data, infrastructure, access and inventory; the relay; the help, its glossary, its book and its about', () => {
         renderSidebar();
-        expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Cluster', 'Relay', 'Objects', 'Help']);
+        expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Cluster', 'Relay', 'Help']);
         expect(linkNames(section('Help'))).toEqual(['Glossary', 'Documentation(opens in a new tab)', 'About']);
         // A title of no page of its own: a heading, no link.
         expect(within(screen.getByRole('heading', {name: 'Help'})).queryByRole('link')).not.toBeInTheDocument();
         expect(linkNames(section('Cluster'))).toEqual(CLUSTER);
-        expect(linkNames(section('Objects'))).toEqual(OBJECTS);
-        // No "All" entry: the title of the objects opens them all; the cluster's, its overview.
+        expect(within(section('Cluster')).getAllByRole('button').map((b) => b.textContent)).toEqual(Object.keys(GROUPS));
+        // All the objects, named so in the inventory, not "All".
         expect(screen.queryByRole('link', {name: 'All'})).not.toBeInTheDocument();
-        expect(within(screen.getByRole('heading', {name: 'Objects'})).getByRole('link', {name: 'Objects'})).toHaveAttribute('href', '/objects?list=any');
         expect(within(screen.getByRole('heading', {name: 'Cluster'})).getByRole('link', {name: 'Cluster'})).toHaveAttribute('href', '/cluster');
-        // The entries indented under their section title.
-        for (const name of ['Cluster', 'Objects']) expect(within(section(name)).getByRole('list')).toHaveClass('ml-2', 'border-l', 'pl-1');
+        // The entries indented under their section title, those of a group under the group.
+        expect(within(section('Cluster')).getAllByRole('list')[0]).toHaveClass('ml-2', 'border-l', 'pl-1');
+        for (const [name, entries] of Object.entries(GROUPS)) {
+            const list = document.getElementById(group(name).getAttribute('aria-controls'));
+            expect(list).toHaveClass('ml-2', 'border-l', 'pl-1');
+            expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual(entries);
+        }
     });
 
     test('a title opening a page, a caret after its name, the relay of no entry too; a heading alone, none', () => {
         renderSidebar();
         const caret = (name) => screen.getByRole('heading', {name}).querySelector('[data-title-caret]');
-        for (const name of ['Cluster', 'Relay', 'Objects']) expect(caret(name)).toBeInTheDocument();
+        for (const name of ['Cluster', 'Relay']) expect(caret(name)).toBeInTheDocument();
         expect(caret('Help')).toBeNull();
         expect(within(screen.getByRole('heading', {name: 'Relay'})).getByRole('link', {name: 'Relay'})).toHaveAttribute('href', '/relay');
         // No entry, no empty list under it.
@@ -111,7 +123,7 @@ describe('Sidebar', () => {
         });
         // The same for every entry, from the catalog.
         for (const {entries} of NAV_SECTIONS) {
-            for (const {to, href, labelKey} of entries) {
+            for (const {to, href, labelKey} of leafEntries(entries)) {
                 const name = href === undefined ? i18n.t(labelKey) : `${i18n.t(labelKey)} ${i18n.t('nav.opensInNewTab')}`;
                 expect(screen.getByRole('link', {name})).toHaveAttribute('href', to ?? href);
             }
@@ -128,7 +140,7 @@ describe('Sidebar', () => {
         expect(book.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     });
 
-    test.each([...CLUSTER, ...OBJECTS])('draws the %s entry by its name alone, no icon', (name) => {
+    test.each(CLUSTER)('draws the %s entry by its name alone, no icon', (name) => {
         renderSidebar();
         const link = screen.getByRole('link', {name});
         expect(link).toHaveTextContent(new RegExp(`^${name}$`));
@@ -160,6 +172,56 @@ describe('Sidebar', () => {
         const link = screen.getByRole('link', {name});
         expect(link).not.toContainElement(badge);
         expect(link.parentElement).toContainElement(badge);
+    });
+
+    test('a group folds and unfolds from its title, its entries out of the page folded, the choice remembered', () => {
+        const {unmount} = renderSidebar();
+        expect(group('Data')).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(group('Data'));
+        expect(group('Data')).toHaveAttribute('aria-expanded', 'false');
+        expect(group('Data')).not.toHaveAttribute('aria-controls');
+        expect(screen.queryByRole('link', {name: 'Volumes'})).not.toBeInTheDocument();
+        // The other groups as they were.
+        expect(group('Inventory')).toHaveAttribute('aria-expanded', 'true');
+        expect(JSON.parse(localStorage.getItem('om3.sidebar.groups'))).toEqual(['data']);
+        unmount();
+        renderSidebar();
+        expect(group('Data')).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(group('Data'));
+        expect(screen.getByRole('link', {name: 'Volumes'})).toBeInTheDocument();
+        expect(JSON.parse(localStorage.getItem('om3.sidebar.groups'))).toEqual([]);
+    });
+
+    test.each([
+        ['/objects?list=volumes', 'data', 'Data', 'Volumes'],
+        ['/network/default', 'infrastructure', 'Infrastructure', 'Networks'],
+        ['/instances', 'inventory', 'Inventory', 'Instances'],
+    ])('on %s, the folded %s group opens again: the current entry is in sight', (path, key, name, entry) => {
+        localStorage.setItem('om3.sidebar.groups', JSON.stringify([key, 'access']));
+        renderSidebar(true, path);
+        expect(group(name)).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('link', {name: entry})).toHaveClass('bg-accent-soft');
+        // A group the page is not in stays folded.
+        expect(group('Access')).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('a folded group raises the worst alert of its entries, out of sight; open, they raise their own', () => {
+        localStorage.setItem('om3.sidebar.groups', JSON.stringify(['data']));
+        mockPills.current = {'objects-volumes': {alert: {level: 'down', text: '1 object down'}}};
+        renderSidebar();
+        const badge = screen.getByTestId('alert-group-data');
+        expect(badge).toHaveAttribute('data-level', 'down');
+        expect(screen.getByRole('img', {name: '1 object down'})).toBe(badge);
+        expect(group('Data')).not.toContainElement(badge);
+        fireEvent.click(group('Data'));
+        expect(screen.queryByTestId('alert-group-data')).not.toBeInTheDocument();
+        expect(screen.getByTestId('alert-objects-volumes')).toBeInTheDocument();
+    });
+
+    test('a stored value not a list of groups leaves them all open', () => {
+        localStorage.setItem('om3.sidebar.groups', '{"data": true}');
+        renderSidebar();
+        for (const name of Object.keys(GROUPS)) expect(group(name)).toHaveAttribute('aria-expanded', 'true');
     });
 
     test('leaves the user page to the top bar', () => {
@@ -198,7 +260,7 @@ describe('Sidebar', () => {
         expect(screen.getByRole('link', {name: 'Networks'})).toHaveAttribute('aria-current', 'page');
     });
 
-    test('an entry chosen, or the title of the objects, tells it: the menu short of room folds then', () => {
+    test('an entry chosen tells it: the menu short of room folds then', () => {
         const onNavigate = vi.fn();
         renderSidebar(true, '/cluster', onNavigate);
         fireEvent.click(screen.getByRole('link', {name: 'Nodes'}));
@@ -334,7 +396,8 @@ describe('Sidebar in French', () => {
         await i18n.changeLanguage('fr');
         renderSidebar();
         expect(screen.getByRole('navigation', {name: 'Principal'})).toBeInTheDocument();
-        expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Cluster', 'Relais', 'Objets', 'Aide']);
+        expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Cluster', 'Relais', 'Aide']);
+        expect(within(section('Cluster')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Données', 'Infrastructure', 'Accès', 'Inventaire']);
         expect(screen.getByRole('link', {name: 'Glossaire'})).toHaveAttribute('href', '/glossary');
         expect(screen.getByRole('link', {name: 'Liens'})).toHaveAttribute('href', '/heartbeats');
         expect(screen.getByRole('link', {name: 'Nœuds'})).toHaveAttribute('href', '/nodes');
@@ -362,6 +425,13 @@ describe('Sidebar in French', () => {
         expect(links[0]).toHaveFocus();
         fireEvent.keyDown(links[0], {key: 'Escape'});
         expect(links[0]).not.toHaveFocus();
+        // The title of a group is on the way, between the entry before it and its first.
+        const services = links.find((l) => l.textContent === 'Services');
+        act(() => services.focus());
+        fireEvent.keyDown(services, {key: 'ArrowDown'});
+        expect(within(menu).getByRole('button', {name: 'Data'})).toHaveFocus();
+        fireEvent.keyDown(document.activeElement, {key: 'ArrowDown'});
+        expect(within(menu).getByRole('link', {name: 'Volumes'})).toHaveFocus();
     });
 
     test('another key, or one held with a modifier, leaves the focus where it is', () => {
