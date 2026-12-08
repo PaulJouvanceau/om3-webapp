@@ -71,15 +71,17 @@ function Step({ step, now }: { step: TrackStep; now: number }) {
     .join(" · ");
   return (
     <li className="flex flex-col gap-0.5">
-      <span className="flex items-center gap-2">
-        <StateMark state={step.state} label={t(`actionTray.states.${step.state}`)} />
-        <span className="rounded-(--radius-control) bg-surface-sunken px-1 text-[0.75rem] text-ink-muted">{step.node}</span>
-        <span className="min-w-0 flex-1 truncate">
+      <span className="flex items-start gap-2">
+        <span className="pt-0.5">
+          <StateMark state={step.state} label={t(`actionTray.states.${step.state}`)} />
+        </span>
+        <span className="shrink-0 rounded-(--radius-control) bg-surface-sunken px-1 text-[0.75rem] text-ink-muted">{step.node}</span>
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           {step.title}
         </span>
         {took !== null && <span className="shrink-0 text-ink-muted tabular-nums">{formatDuration(took)}</span>}
       </span>
-      {failure && step.state !== "succeeded" && <span className="pl-6 text-state-down">{failure}</span>}
+      {failure && step.state !== "succeeded" && <span className="pl-6 text-state-down [overflow-wrap:anywhere]">{failure}</span>}
     </li>
   );
 }
@@ -230,12 +232,12 @@ function Entry({ entry, now, onLeave }: { entry: Tracked; now: number; onLeave: 
           <StateMark state={entry.state} label={state} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate">
+          <p className="[overflow-wrap:anywhere]">
             <span className="font-semibold">{action}</span> <span className="text-ink-muted">{entry.subject}</span>
           </p>
           <p
             className={cn(
-              "text-data",
+              "text-data [overflow-wrap:anywhere]",
               entry.state === "failed" || entry.state === "refused" ? "text-state-down" : ranOn.length > 0 ? "text-state-warn" : "text-ink-muted",
             )}
           >
@@ -250,11 +252,14 @@ function Entry({ entry, now, onLeave }: { entry: Tracked; now: number; onLeave: 
             {entry.error === "queued" && ` · ${t("actionTray.neverTakenOn", { node: entry.node })}`}
             {ranOn.length > 0 && ` · ${t("actionTray.ranAnyway", { count: ranOn.length, nodes: ranOn.join(", ") })}`}
           </p>
+          {/* Under the status, not beside the title: the line left to the title and the error whole. */}
+          {(entry.state === "failed" || entry.state === "refused") && (
+            <div className="flex pt-1">
+              <AskAssistantLink prompt={failedActionQuestion(t, entry)} onClick={onLeave} />
+            </div>
+          )}
         </div>
         <span className="shrink-0 pt-0.5 text-data text-ink-muted tabular-nums">{formatDuration(took)}</span>
-        {(entry.state === "failed" || entry.state === "refused") && (
-          <AskAssistantLink prompt={failedActionQuestion(t, entry)} onClick={onLeave} />
-        )}
         {canAbort && (
           <button
             type="button"
