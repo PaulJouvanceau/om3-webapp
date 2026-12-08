@@ -89,6 +89,20 @@ describe("meshLinks", () => {
     expect(links.map((l) => [l.from, l.to, l.state])).toEqual([["n1", "n2", "down"]]);
   });
 
+  test("a stream reporting no peer: the peers of another heartbeat on its node not taken for its own", () => {
+    const links = meshLinks({
+      n1: {
+        streams: [
+          { id: "hb#2.tx", state: "running", peers: { n3: { is_beating: true } } },
+          { id: "hb#1.tx", state: "stopped" },
+        ],
+      },
+      n2: { streams: [] },
+      n3: { streams: [] },
+    });
+    expect(links.filter((l) => l.hb === "hb#1").map((l) => l.to)).toEqual(["n2", "n3"]);
+  });
+
   test("the nodes: those reporting and their peers", () => {
     const links = meshLinks({ n1: { streams: [{ id: "hb#1.tx", state: "running", peers: { n3: { is_beating: true } } }] } });
     expect(meshNodes({ n1: {} }, links)).toEqual(["n1", "n3"]);
@@ -293,6 +307,24 @@ describe("the relays in the centre", () => {
         expect(Math.abs(m.x - r.x) > r.width / 2 || Math.abs(m.y - r.y) > r.height / 2).toBe(true);
       }
     }
+  });
+
+  test("a relay stream whose description names no relay: none in the centre", () => {
+    const status = {
+      n1: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peers: { n2: { is_beating: true, desc: "→ relay3" } } }] },
+      n2: { streams: [{ id: "hb#2.tx", type: "relay", state: "running", peers: { n1: { is_beating: true, desc: "→ c1@ " } } }] },
+    };
+    expect(meshLayout(["n1", "n2"], meshLinks(status)).relays).toEqual([]);
+  });
+
+  test("no node: an empty square of the size of one node alone", () => {
+    const layout = meshLayout([], []);
+    expect(layout).toMatchObject({ width: 480, height: 480, nodes: {}, groups: [], relays: [] });
+  });
+
+  test("a node alone: in the middle of that square", () => {
+    const layout = meshLayout(["n1"], []);
+    expect(layout.nodes.n1).toMatchObject({ x: layout.width / 2, y: layout.height / 2 });
   });
 
   test("no relay heartbeat: none in the centre", () => {

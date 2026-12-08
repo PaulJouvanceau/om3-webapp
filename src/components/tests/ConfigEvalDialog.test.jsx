@@ -75,6 +75,14 @@ describe('the keywords evaluated', () => {
         expect(screen.queryByRole('table')).toBeNull();
     });
 
+    test('the daemon not reached: the reason said, no table, evaluating again possible', async () => {
+        global.fetch = vi.fn(() => Promise.reject(new Error('Failed to fetch')));
+        render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={[]}/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch');
+        expect(screen.queryByRole('table')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Evaluate'})).toBeEnabled();
+    });
+
     test('the nodes not known: the node typed', async () => {
         render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={[]}/>);
         expect(screen.getByRole('textbox', {name: 'Evaluate as'})).toBeInTheDocument();
@@ -93,5 +101,39 @@ describe('the keywords evaluated', () => {
             : json(200, {items: [item('nodes', '*', 'n1 n2')]})));
         render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={[]}/>);
         await waitFor(() => expect(rows()).toEqual([['nodes', '********', '********']]));
+    });
+
+    test('the nodes not known: the node typed, evaluated as it', async () => {
+        render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={[]}/>);
+        await waitFor(() => expect(evaluations()).toHaveLength(1));
+        fireEvent.change(screen.getByRole('textbox', {name: 'Evaluate as'}), {target: {value: 'n3'}});
+        await act(() => fireEvent.click(screen.getByRole('button', {name: 'Evaluate'})));
+        await waitFor(() => expect(evaluations()).toHaveLength(2));
+        expect(evaluations()[1]).toBe(`${URL}?evaluate=true&impersonate=n3`);
+    });
+
+    test('no list answered: no keyword said', async () => {
+        answer = () => json(200, {items: null});
+        render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={[]}/>);
+        expect(await screen.findByText('No keyword.')).toBeInTheDocument();
+        expect(screen.queryByRole('table')).toBeNull();
+    });
+
+    test('refused with nothing said: the HTTP status', async () => {
+        answer = () => new Response('', {status: 502});
+        render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={[]}/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502');
+    });
+
+    test('an evaluation overtaken by another: its late answer dropped', async () => {
+        const held = [];
+        answer = (url) => (url.includes('impersonate=n2') ? json(200, {items: [item('nodes', '*', 'as n2', 'n2')]}) : new Promise((resolve) => held.push(resolve)));
+        render(<ConfigEvalDialog open onClose={vi.fn()} configUrl={URL} subject="cluster" nodes={['n1', 'n2']}/>);
+        await waitFor(() => expect(held).toHaveLength(1));
+        fireEvent.change(screen.getByRole('combobox', {name: 'Evaluate as'}), {target: {value: 'n2'}});
+        await waitFor(() => expect(rows()).toEqual([['nodes', '*', 'as n2']]));
+        await act(async () => held[0](json(200, {items: [item('nodes', '*', 'as n1')]})));
+        expect(rows()).toEqual([['nodes', '*', 'as n2']]);
+        expect(screen.getByText(/Evaluated as n2\./)).toBeInTheDocument();
     });
 });

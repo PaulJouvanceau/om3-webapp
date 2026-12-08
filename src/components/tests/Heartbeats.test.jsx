@@ -650,6 +650,15 @@ describe("Heartbeats Component", () => {
         expect(document.querySelector("[data-filter-toolbar]")).toBeNull();
     });
 
+    test("wide, no filter set: the facets without a tool clearing them", () => {
+        window.matchMedia = (query) => ({matches: query.includes("1536px"), addEventListener() {}, removeEventListener() {}});
+        mockHeartbeatStore(TWO_NODES());
+        renderWithRouter(<Heartbeats/>);
+        const rail = screen.getByRole("complementary", {name: "Filters"});
+        expect(within(rail).getByRole("region", {name: "Node"})).toBeInTheDocument();
+        expect(within(rail).queryByRole("button", {name: "Clear all filters"})).toBeNull();
+    });
+
     test("clears URL when all filters are reset to all", async () => {
         const user = userEvent.setup();
         mockHeartbeatStore(buildStatus([{
@@ -1028,6 +1037,21 @@ describe("Heartbeats Component", () => {
         expect(streamOf(rows[1])).toBe("b.rx");
     });
 
+    test("sorts by direction: those receiving first, then those sending; clicked again, the other way", async () => {
+        mockHeartbeatStore(buildStatus([
+            {node: "nodeA", streams: [
+                {id: "hb#1.tx", state: "running", type: "t", peers: {p: {is_beating: true, desc: "d"}}},
+                {id: "hb#1.rx", state: "running", type: "t", peers: {p: {is_beating: true, desc: "d"}}},
+            ]},
+        ]));
+        renderWithRouter(<Heartbeats/>);
+        const sides = () => getDataRows().map((r) => sideOf(within(r).getAllByRole("cell").map((c) => c.textContent)));
+        await userEvent.click(screen.getByRole("button", {name: "Direction"}));
+        expect(sides()).toEqual(["rx", "tx"]);
+        await userEvent.click(screen.getByRole("button", {name: "Direction"}));
+        expect(sides()).toEqual(["tx", "rx"]);
+    });
+
     test("sorts by node column", async () => {
         mockHeartbeatStore(buildStatus([
             {
@@ -1226,6 +1250,44 @@ describe("Heartbeats Component", () => {
         expect(card).not.toHaveAttribute("aria-busy");
     });
 
+    test("a routine request failing on the way: said in the actions tray, the card free again", async () => {
+        clearGrants();
+        global.fetch = vi.fn(async (url) => {
+            if (url === "/api/auth/whoami") return {ok: true, json: async () => ({grant: {root: null}})};
+            throw new Error("network down");
+        });
+        mockHeartbeatStore(TWO_NODES());
+        renderWithRouter(<Heartbeats/>, {overview: true});
+        fireEvent.click(await screen.findByRole("button", {name: "Start n2 hb#1 tx"}));
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Start"}));
+        await waitFor(() => expect(tray()).toEqual([["Start", "the 1.tx stream of n2", "refused", "network down"]]));
+        const card = document.querySelector('[data-card="n2 hb#1.tx"]');
+        expect(card).not.toHaveAttribute("aria-busy");
+        expect(within(card).getByRole("button")).toBeEnabled();
+    });
+
+    test("a new heartbeat written from the wizard: the wizard closed, said done in the actions tray", async () => {
+        clearGrants();
+        const calls = [];
+        global.fetch = vi.fn(async (url, options = {}) => {
+            calls.push({url, method: options.method ?? "GET"});
+            if (url === "/api/auth/whoami") return {ok: true, json: async () => ({grant: {root: null}})};
+            if (url.startsWith("/api/cluster/config/file")) return {ok: true, text: async () => "[hb#1]\ntype = unicast\n"};
+            return {ok: true, status: 200, json: async () => ({items: []}), text: async () => ""};
+        });
+        mockHeartbeatStore(TWO_NODES());
+        renderWithRouter(<Heartbeats/>, {overview: true});
+        fireEvent.click(await screen.findByRole("button", {name: "New heartbeat"}));
+        const wizard = await screen.findByRole("dialog", {name: "New heartbeat hb#2"});
+        fireEvent.click(await within(wizard).findByRole("radio", {name: /^multicast/}));
+        fireEvent.click(within(wizard).getByRole("button", {name: "Next"}));
+        fireEvent.click(within(wizard).getByRole("button", {name: "Next"}));
+        fireEvent.click(within(wizard).getByRole("button", {name: "Write"}));
+        await waitFor(() => expect(tray()).toEqual([["Configure", "hb#2", "succeeded", null]]));
+        expect(screen.queryByRole("dialog", {name: "New heartbeat hb#2"})).toBeNull();
+        expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
+    });
+
     test("a heartbeat card clicked shows its configuration; root edits it with the wizard, or starts a new one from the light card", async () => {
         clearGrants();
         const calls = [];
@@ -1303,6 +1365,33 @@ describe("Heartbeats Component", () => {
         fireEvent.click(screen.getByRole("button", {name: "Show the configuration of hb#1"}));
         await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("type = unicast"));
         expect(screen.queryByRole("button", {name: "Edit with the wizard"})).toBeNull();
+    });
+
+    test("a heartbeat's configuration closed: the dialog gone", async () => {
+        clearGrants();
+        global.fetch = vi.fn(async (url) => {
+            if (url === "/api/auth/whoami") return {ok: true, json: async () => ({grant: {}})};
+            if (url.startsWith("/api/cluster/config/file")) return {ok: true, text: async () => "[hb#1]\ntype = unicast\n"};
+            return {ok: true, json: async () => ({items: []})};
+        });
+        mockHeartbeatStore(TWO_NODES());
+        renderWithRouter(<Heartbeats/>, {overview: true});
+        fireEvent.click(screen.getByRole("button", {name: "Show the configuration of hb#1"}));
+        const config = screen.getByRole("dialog", {name: "hb#1 configuration"});
+        await waitFor(() => expect(config).toHaveTextContent("type = unicast"));
+        fireEvent.keyDown(config, {key: "Escape"});
+        expect(screen.queryByRole("dialog", {name: "hb#1 configuration"})).toBeNull();
+    });
+
+    test("the stop of a routine dismissed by Escape: nothing asked of the daemon", async () => {
+        const calls = mockApi({root: null});
+        mockHeartbeatStore(TWO_NODES());
+        renderWithRouter(<Heartbeats/>, {overview: true});
+        const boxes = () => document.querySelector("[data-boxes]");
+        fireEvent.click(await within(boxes()).findByRole("button", {name: "Stop n1 hb#1 tx"}));
+        fireEvent.keyDown(screen.getByRole("dialog", {name: "Stop a heartbeat stream"}), {key: "Escape"});
+        expect(screen.queryByRole("dialog", {name: "Stop a heartbeat stream"})).toBeNull();
+        expect(calls.some((c) => c.method === "POST")).toBe(false);
     });
 
     test("no actions for those who are not root", async () => {

@@ -10,7 +10,7 @@ import {URL_NETWORK_IP} from '../../config/apiPath.js';
 // The daemon's answers, as {data} or a failure: each a fetch answered so (authFetch).
 const api = {get: vi.fn()};
 global.fetch = vi.fn((url, init) => Promise.resolve(api.get(url, init))
-    .then(({data}) => ({ok: true, status: 200, json: async () => data})));
+    .then(({data, status}) => ({ok: status === undefined, status: status ?? 200, json: async () => data})));
 
 // The changes of the networks, tested with the panel: here, a count the test raises.
 const mockChanges = vi.hoisted(() => ({value: 0}));
@@ -429,6 +429,50 @@ describe('NetworkDetails Component', () => {
         expect(consoleWarnSpy).not.toHaveBeenCalled();
         consoleErrorSpy.mockRestore();
         consoleWarnSpy.mockRestore();
+    });
+
+    test('the addresses refused by the daemon: the failure said, its status logged', async () => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
+        });
+        api.get.mockResolvedValueOnce({status: 503});
+        render(<MemoryRouter><NetworkDetails name="default"/></MemoryRouter>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load network details. Please try again.');
+        expect(consoleErrorSpy).toHaveBeenCalledWith('Error retrieving network IP details', expect.objectContaining({message: 'HTTP 503'}));
+        consoleErrorSpy.mockRestore();
+    });
+
+    test('embedded in its panel: no title of its own, the panel saying it', async () => {
+        api.get.mockResolvedValueOnce({data: {items: mockIpDetails}});
+        render(<MemoryRouter><NetworkDetails name="default" embedded/></MemoryRouter>);
+        expect(await screen.findByText('192.168.1.1')).toBeInTheDocument();
+        expect(screen.queryByText(/Network details:/)).toBeNull();
+    });
+
+    test('an address missing its ip, node, path or rid: N/A said, a filter on that field leaving it out', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        api.get.mockResolvedValueOnce({data: {items: [
+            {network: {name: 'default'}, node: 'node1', path: 'ns/svc/a', rid: ''},
+            {ip: '10.0.0.2', network: {name: 'default'}, rid: 'ip#2'},
+        ]}});
+        render(<MemoryRouter><NetworkDetails name="default"/></MemoryRouter>);
+        await screen.findByText('10.0.0.2');
+        const rows = () => screen.getAllByRole('row').slice(1);
+        expect(within(rows()[0]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['N/A', 'node1', 'ns/svc/a', 'N/A']);
+        const filter = async (label, value) => {
+            fireEvent.change(screen.getByLabelText(label), {target: {value}});
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(300);
+            });
+        };
+        await filter('Node', 'node');
+        expect(rows().map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['node1']);
+        await filter('Node', '');
+        await filter('Path', 'ns');
+        expect(rows().map((r) => within(r).getAllByRole('cell')[2].textContent)).toEqual(['ns/svc/a']);
+        await filter('Path', '');
+        await filter('RID', 'ip');
+        expect(rows().map((r) => within(r).getAllByRole('cell')[3].textContent)).toEqual(['ip#2']);
+        vi.useRealTimers();
     });
 
     test('displays no IP details when no items match networkName', async () => {

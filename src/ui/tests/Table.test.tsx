@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 import {
@@ -168,6 +168,19 @@ describe("Table", () => {
     screen.getByRole("textbox", { name: "inner" }).focus();
     await user.keyboard("{ArrowUp}");
     expect(screen.getByRole("textbox", { name: "inner" })).toHaveFocus();
+  });
+
+  test("a key a row does not handle left to the page", () => {
+    renderTable(
+      <>
+        <Row onActivate={() => {}}><Cell>one</Cell></Row>
+        <Row onActivate={() => {}}><Cell>two</Cell></Row>
+      </>,
+    );
+    const row = screen.getByRole("row", { name: /^one/ });
+    expect(fireEvent.keyDown(row, { key: "a" })).toBe(true);
+    expect(fireEvent.keyDown(row, { key: "PageDown" })).toBe(true);
+    expect(fireEvent.keyDown(row, { key: "ArrowDown" })).toBe(false);
   });
 
   test("Space checks the checkbox of a row that has one, Enter still opens it", async () => {

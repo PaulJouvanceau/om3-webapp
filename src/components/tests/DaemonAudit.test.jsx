@@ -1,6 +1,6 @@
 import React from 'react';
 import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
-import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, onTestFinished, test, vi} from 'vitest';
 import {DaemonAudit} from '../DaemonAudit';
 import useEventStore from '../../hooks/useEventStore.js';
 
@@ -204,5 +204,164 @@ describe('DaemonAudit', () => {
         render(<DaemonAudit node="n1"/>);
         expect(screen.getByText('Auditing the daemon needs the root grant.')).toBeInTheDocument();
         expect(screen.queryByRole('button', {name: 'Start'})).not.toBeInTheDocument();
+    });
+
+    test('Escape closes the suggestions, not what holds the field; again, it goes on', () => {
+        // What holds the panel, listening above the page.
+        const outer = vi.fn();
+        const listen = (event) => outer(event.key);
+        document.body.addEventListener('keydown', listen);
+        onTestFinished(() => document.body.removeEventListener('keydown', listen));
+        render(<DaemonAudit node="n1"/>);
+        const field = subsystemsField();
+        fireEvent.focus(field);
+        fireEvent.change(field, {target: {value: 'sched'}});
+        expect(screen.getByRole('listbox', {name: 'Subsystems'})).toBeInTheDocument();
+        fireEvent.keyDown(field, {key: 'Escape'});
+        expect(screen.queryByRole('listbox', {name: 'Subsystems'})).not.toBeInTheDocument();
+        expect(outer).not.toHaveBeenCalled();
+        // The list closed: Escape for the panel.
+        fireEvent.keyDown(field, {key: 'Escape'});
+        expect(outer).toHaveBeenCalledWith('Escape');
+    });
+
+    test('an answer with nothing to read: said the daemon sent nothing', async () => {
+        answer = () => ({ok: true, status: 200, body: null});
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        expect(await screen.findByRole('alert')).toHaveTextContent('The audit could not run: the daemon sent nothing to read');
+        expect(screen.getByRole('button', {name: 'Start'})).toBeInTheDocument();
+    });
+
+    test('refused (not a conflict): why said, no take over offered', async () => {
+        answer = () => new Response(JSON.stringify({title: 'Forbidden', detail: 'missing grant root', status: 403}), {status: 403, headers: {'Content-Type': 'application/json'}});
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('The audit could not run: missing grant root');
+        expect(within(alert).queryByRole('button', {name: 'Take over'})).toBeNull();
+    });
+
+    test('the daemon out of reach: the error said, the audit not running', async () => {
+        answer = () => Promise.reject(new TypeError('Failed to fetch'));
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        expect(await screen.findByRole('alert')).toHaveTextContent('The audit could not run: Failed to fetch');
+        expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    test('the records shown downloaded as text, named after the node', async () => {
+        const blobs = [];
+        const saved = {createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL};
+        const revokeObjectURL = vi.fn();
+        Object.assign(URL, {createObjectURL: vi.fn((blob) => {
+            blobs.push(blob);
+            return 'blob:audit';
+        }), revokeObjectURL});
+        let anchor;
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+            anchor = {href: this.href, download: this.download};
+        });
+        try {
+            render(<DaemonAudit node="n1"/>);
+            expect(screen.getByRole('button', {name: 'Download logs'})).toBeDisabled();
+            fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+            await waitFor(() => expect(streams).toHaveLength(1));
+            await act(async () => {
+                streams[0].push(record(0, 'info', 'daemon audit: audit started') + record(1, 'debug', 'daemon: scheduler: next run'));
+            });
+            await waitFor(() => expect(lines()).toHaveLength(2));
+            fireEvent.change(screen.getByPlaceholderText('Search the records'), {target: {value: 'scheduler'}});
+            fireEvent.click(screen.getByRole('button', {name: 'Download logs'}));
+            expect(click).toHaveBeenCalledTimes(1);
+            expect(anchor.href).toBe('blob:audit');
+            expect(anchor.download).toMatch(/^n1-daemon-audit-.+\.txt$/);
+            const text = await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.readAsText(blobs[0]);
+            });
+            expect(text).toMatch(/^\S+ DEBUG daemon: scheduler: next run\n$/);
+            expect(revokeObjectURL).toHaveBeenCalledWith('blob:audit');
+        } finally {
+            click.mockRestore();
+            Object.assign(URL, saved);
+        }
+    });
+
+    test('each level in its tint: errors down, warnings warn, debug and trace muted, the others plain', async () => {
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        await waitFor(() => expect(streams).toHaveLength(1));
+        await act(async () => {
+            streams[0].push(['error', 'fatal', 'panic', 'warn', 'debug', 'trace', 'info']
+                .map((level, i) => record(i, level, `daemon: ${level} said`)).join(''));
+        });
+        await waitFor(() => expect(lines()).toHaveLength(7));
+        const tint = (level) => screen.getByText(level.toUpperCase()).className;
+        expect(['error', 'fatal', 'panic'].map(tint)).toEqual(['text-state-down', 'text-state-down', 'text-state-down']);
+        expect(tint('warn')).toBe('text-state-warn');
+        expect([tint('debug'), tint('trace')]).toEqual(['text-ink-muted', 'text-ink-muted']);
+        expect(tint('info')).toBe('text-ink');
+    });
+
+    test('the suggestions reached by the arrows, from the last going up, round at the ends; by the pointer too, the field keeping its focus', () => {
+        render(<DaemonAudit node="n1"/>);
+        const field = subsystemsField();
+        fireEvent.focus(field);
+        fireEvent.change(field, {target: {value: 'imon:'}});
+        const suggested = () => within(screen.getByRole('listbox', {name: 'Subsystems'})).getAllByRole('option');
+        const selected = () => suggested().findIndex((o) => o.getAttribute('aria-selected') === 'true');
+        const count = suggested().length;
+        fireEvent.keyDown(field, {key: 'ArrowUp'});
+        expect(selected()).toBe(count - 1);
+        fireEvent.keyDown(field, {key: 'ArrowDown'});
+        expect(selected()).toBe(0);
+        fireEvent.keyDown(field, {key: 'ArrowUp'});
+        expect(selected()).toBe(count - 1);
+        const second = suggested()[1];
+        fireEvent.mouseEnter(second);
+        expect(selected()).toBe(1);
+        expect(fireEvent.mouseDown(second)).toBe(false);
+    });
+
+    test.each([
+        ['answered', () => ({ok: true, status: 200, body: feed().body})],
+        ['refused as aborted', () => Promise.reject(Object.assign(new Error('aborted'), {name: 'AbortError'}))],
+        ['failing', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('stopped before the daemon answered, the answer then %s: stopped it stays, nothing said', async (_, late) => {
+        let settle;
+        answer = () => new Promise((resolve) => {
+            settle = () => resolve(late());
+        });
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        await waitFor(() => expect(settle).toBeDefined());
+        fireEvent.click(screen.getByRole('button', {name: 'Stop'}));
+        await act(async () => settle());
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Start'})).toBeInTheDocument();
+    });
+
+    test('no longer followed: the records coming counted on the button back to the end; searched to none, said so; cleared', async () => {
+        render(<DaemonAudit node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Start'}));
+        await waitFor(() => expect(streams).toHaveLength(1));
+        await act(async () => streams[0].push(record(0, 'info', 'daemon audit: audit started')));
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+        expect(screen.getByRole('button', {name: 'Follow'})).toHaveAttribute('aria-pressed', 'false');
+        await act(async () => streams[0].push(record(1, 'debug', 'daemon: scheduler: next run') + record(2, 'debug', 'daemon: scheduler: run')));
+        fireEvent.click(await screen.findByRole('button', {name: '2 new lines'}));
+        expect(screen.getByRole('button', {name: 'Following'})).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Follow'}));
+        expect(screen.getByRole('button', {name: 'Following'})).toBeInTheDocument();
+        fireEvent.change(screen.getByPlaceholderText('Search the records'), {target: {value: 'nothing like it'}});
+        expect(screen.getByText('No logs match current filters')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Clear logs'}));
+        expect(screen.queryByText('No logs match current filters')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Clear logs'})).toBeDisabled();
     });
 });

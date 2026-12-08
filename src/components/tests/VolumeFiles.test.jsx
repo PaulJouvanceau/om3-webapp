@@ -1,11 +1,12 @@
 import React from "react";
-import {act, render as rtlRender, screen, waitFor, within} from "@testing-library/react";
+import {act, fireEvent, render as rtlRender, screen, waitFor, within} from "@testing-library/react";
 import {MemoryRouter, useLocation} from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import {VolumeFiles, fileOrigin} from "../VolumeFiles.jsx";
 import {withEnding} from "../VolumeFileDialog.jsx";
 import {deleteFile, downloadFile, filesUrl, isFileExists, listFiles, makeDirectory, readFileHead, uploadFile, uploadUrl} from "../../services/volume-files.js";
 import useEventStore from "../../hooks/useEventStore.js";
+import {LEAF_PEM} from "../../utils/tests/certificates.fixture";
 
 vi.mock("../../services/volume-files.js", async (importOriginal) => ({
     ...(await importOriginal()),
@@ -33,7 +34,13 @@ const reconfigured = () => act(() => live.store.setState((s) => ({config: s.conf
 
 // The key a file is installed from is shown by the keys dialog, tested on its own.
 vi.mock("../KeysSection", () => ({
-    default: ({decodedObjectName, keyOnly}) => <div data-testid="key-shown">{`${keyOnly} of ${decodedObjectName}`}</div>,
+    default: ({decodedObjectName, keyOnly, onKeyClosed, openSnackbar}) => (
+        <div data-testid="key-shown">
+            {`${keyOnly} of ${decodedObjectName}`}
+            <button type="button" onClick={onKeyClosed}>close the key</button>
+            <button type="button" onClick={() => openSnackbar("the key could not be read")}>fail the key</button>
+        </div>
+    ),
 }));
 
 const Where = () => <div data-testid="where">{decodeURIComponent(useLocation().search)}</div>;
@@ -244,6 +251,19 @@ describe("VolumeFiles", () => {
             await userEvent.type(within(dialog).getByRole("textbox", {name: "Name"}), "old{Enter}");
             await waitFor(() => expect(makeDirectory).toHaveBeenCalledWith(PATH, "n1", "old", "isos"));
             await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        });
+
+        test("a directory the node refuses to create: its reason said in the dialog, kept open", async () => {
+            up({n1: "up"});
+            makeDirectory.mockRejectedValue(new Error("permission denied"));
+            render(<VolumeFiles path={PATH}/>);
+            await screen.findByText("zz.img");
+            await userEvent.click(screen.getByRole("button", {name: "New directory"}));
+            const dialog = screen.getByRole("dialog", {name: /New directory/});
+            await userEvent.type(within(dialog).getByRole("textbox", {name: "Name"}), "new{Enter}");
+            expect(await within(dialog).findByText("permission denied")).toBeInTheDocument();
+            expect(makeDirectory).toHaveBeenCalledWith(PATH, "n1", "new", "");
+            expect(screen.getByRole("dialog", {name: /New directory/})).toBeInTheDocument();
         });
 
         test("deleting a directory says only an empty one goes; a link, not what it points to", async () => {
@@ -462,6 +482,12 @@ describe("VolumeFiles", () => {
             expect(within(dialog).queryByRole("button", {name: "Edit"})).toBeNull();
         });
 
+        test("binary longer than its hex dump shows: said shown in part", async () => {
+            const bytes = new Uint8Array(64 * 1024 + 1);
+            const dialog = await open("logo.png", {blob: new Blob([bytes]), total: bytes.length, partial: false});
+            expect(await within(dialog).findByText(/Type: binary/)).toHaveTextContent(/the first 64 KiB shown$/);
+        });
+
         test("read in part, or of CR LF lines: shown, said, not edited", async () => {
             const dialog = await open("haproxy.cfg", {blob: text("a\n"), total: 5000000, partial: true});
             expect(await within(dialog).findByText(/the first 1 MiB shown/)).toBeInTheDocument();
@@ -486,6 +512,32 @@ describe("VolumeFiles", () => {
             await within(dialog).findByText(/Type: binary/);
             await userEvent.click(within(dialog).getByRole("button", {name: "Delete"}));
             expect(screen.getByRole("dialog", {name: "Delete logo.png?"})).toHaveTextContent("It was uploaded here.");
+        });
+
+        test("removed from its dialog after its node stopped being the one shown: deleted on its node, said as it was told", async () => {
+            readFileHead.mockResolvedValue({blob: new Blob([new Uint8Array([0])]), total: 1, partial: false});
+            up({n1: "up", n2: "up"});
+            render(<VolumeFiles path={PATH}/>, {at: "/objects?view=etc"});
+            await userEvent.click(await screen.findByRole("button", {name: "logo.png"}));
+            const dialog = await screen.findByRole("dialog", {name: "logo.png"});
+            await within(dialog).findByText(/Type: binary/);
+            act(() => up({n1: "warn", n2: "up"}));
+            await waitFor(() => expect(listFiles).toHaveBeenCalledWith(PATH, "n2", "etc"));
+            await userEvent.click(within(screen.getByRole("dialog", {name: "logo.png"})).getByRole("button", {name: "Delete"}));
+            const asked = screen.getByRole("dialog", {name: "Delete logo.png?"});
+            expect(asked).toHaveTextContent("It was uploaded here.");
+            await userEvent.click(within(asked).getByRole("button", {name: "Delete"}));
+            await waitFor(() => expect(deleteFile).toHaveBeenCalledWith(PATH, "n1", "logo.png", "etc"));
+        });
+
+        test("a certificate decoded on demand, its content shown back", async () => {
+            const dialog = await open("haproxy.cfg", {blob: text(LEAF_PEM), total: LEAF_PEM.length, partial: false});
+            await within(dialog).findByDisplayValue(/BEGIN CERTIFICATE/);
+            await userEvent.click(within(dialog).getByRole("button", {name: "Decode certificate"}));
+            expect(within(dialog).getByRole("region", {name: "Certificate"})).toHaveTextContent("O=OpenSVC, CN=web.example.com");
+            expect(within(dialog).queryByRole("textbox", {name: "File content"})).toBeNull();
+            await userEvent.click(within(dialog).getByRole("button", {name: "Show content"}));
+            expect(within(dialog).getByRole("textbox", {name: "File content"})).toHaveValue(LEAF_PEM);
         });
 
         test("what refuses the read is said, the certificate of the console port included", async () => {
@@ -517,6 +569,17 @@ describe("VolumeFiles", () => {
             expect(link).toHaveAttribute("href", URL_SOURCE);
             expect(link).toHaveAttribute("target", "_blank");
             expect(within(row).queryByRole("button", {name: /Show the key/})).toBeNull();
+        });
+
+        test("in its dialog: not edited, the source url to change said", async () => {
+            readFileHead.mockResolvedValue({blob: new Blob(["<html>"]), total: 6, partial: false});
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            await userEvent.click(await screen.findByRole("button", {name: "index.html.gz"}));
+            const dialog = await screen.findByRole("dialog", {name: "index.html.gz"});
+            await within(dialog).findByDisplayValue("<html>");
+            expect(within(dialog).queryByRole("button", {name: "Edit"})).toBeNull();
+            expect(dialog.querySelector("[data-installed]")).toHaveTextContent(/· change the source url, the next install fetches the file$/);
         });
 
         test("an upload of its name refused before anything is sent, the url said", async () => {
@@ -661,6 +724,28 @@ describe("VolumeFiles", () => {
         expect(screen.getByTestId("where")).toHaveTextContent("view=isos");
     });
 
+    test("a listing refused says why, no file listed", async () => {
+        // No change nor tick yet: the first read alone, not a quiet one besides.
+        live.store.setState({config: 0, ticks: 0});
+        up({n1: "up"});
+        listFiles.mockRejectedValue(new Error("volume not available"));
+        render(<VolumeFiles path={PATH}/>);
+        expect(await screen.findByText(/volume not available/)).toBeInTheDocument();
+        expect(screen.queryByText("noble.qcow2")).toBeNull();
+    });
+
+    test("a delete refused says why, the dialog closed", async () => {
+        up({n1: "up"});
+        deleteFile.mockRejectedValue(new Error("directory not empty"));
+        render(<VolumeFiles path={PATH}/>);
+        await screen.findByText("noble.qcow2");
+        await userEvent.click(screen.getByRole("button", {name: "Delete noble.qcow2"}));
+        await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Delete"}));
+        expect(await screen.findByText(/directory not empty/)).toBeInTheDocument();
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(screen.getByText("noble.qcow2")).toBeInTheDocument();
+    });
+
     test("a volume up nowhere says so", () => {
         up({n1: "down"});
         render(<VolumeFiles path={PATH}/>);
@@ -752,5 +837,126 @@ describe("VolumeFiles", () => {
         await waitFor(() => expect(listFiles).toHaveBeenLastCalledWith(PATH, "n1", ""));
         await userEvent.click(within(dialog).getByRole("button", {name: "Replace it"}));
         await waitFor(() => expect(uploadFile).toHaveBeenCalledWith(PATH, "n2", expect.objectContaining({name: "noble.qcow2"}), expect.any(Function), {replace: true, dir: ""}));
+    });
+
+    describe("its smaller cases", () => {
+        const ROW = (name, extra = {}) => ({name, type: "file", size: 1, modified_at: "2026-11-02T10:00:00Z", ...extra});
+
+        test("a volume no node reports yet: not available", () => {
+            useEventStore.setState({objectInstanceStatus: {}});
+            render(<VolumeFiles path={PATH}/>);
+            expect(screen.getByText(/not up on any node/)).toBeInTheDocument();
+        });
+
+        test("nothing at the top: no file said; nothing in a directory: it said empty", async () => {
+            listFiles.mockResolvedValue({items: [], truncated: false});
+            up({n1: "up"});
+            const {unmount} = render(<VolumeFiles path={PATH}/>);
+            expect(await screen.findByText("This volume holds no file.")).toBeInTheDocument();
+            unmount();
+            render(<VolumeFiles path={PATH}/>, {at: "/objects?view=isos"});
+            expect(await screen.findByText("This directory is empty.")).toBeInTheDocument();
+        });
+
+        test("a directory under another: opened by its whole path, the breadcrumb its parts apart", async () => {
+            listFiles.mockImplementation(async (_p, _n, dir) => ({items: dir === "isos" ? [{name: "old", type: "dir", size: 1, modified_at: "2026-11-02T10:00:00Z"}] : [], truncated: false}));
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>, {at: "/objects?view=isos"});
+            await userEvent.click(await screen.findByRole("button", {name: "old/"}));
+            await waitFor(() => expect(listFiles).toHaveBeenLastCalledWith(PATH, "n1", "isos/old"));
+            expect(screen.getByTestId("where")).toHaveTextContent("?view=isos/old");
+            expect(screen.getByRole("navigation", {name: "Directory"})).toHaveTextContent(/^\/isos\/old$/);
+        });
+
+        test("an empty file: 0 B; uploaded by no one known: when alone; changed since: said", async () => {
+            listFiles.mockResolvedValue({items: [
+                ROW("empty.txt", {size: 0}),
+                ROW("anon.iso", {modified_at: "2026-11-02T11:00:00Z", uploaded_at: "2026-11-02T10:00:00Z"}),
+                ROW("conf.yaml", {modified_at: "2026-11-02T11:00:00Z", installed_from: "dev/cfg/oc3", installed_key: "conf.yaml", installed_at: "2026-11-02T10:00:00Z"}),
+            ], truncated: false});
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            const row = async (name) => (await screen.findByRole("button", {name})).closest("tr");
+            expect(within(await row("empty.txt")).getByText("0 B")).toBeInTheDocument();
+            const anon = await row("anon.iso");
+            expect(within(anon).queryByText(/^by /)).toBeNull();
+            expect(anon).toHaveTextContent("changed since");
+            expect(await row("conf.yaml")).toHaveTextContent("changed since");
+        });
+
+        test("one installed from a url deleted on a warning: the next install fetches it again", async () => {
+            listFiles.mockResolvedValue({items: [ROW("index.html.gz", {installed_from: "https://example.com/index.html.gz", installed_at: "2026-11-02T10:00:00Z"})], truncated: false});
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            await userEvent.click(await screen.findByRole("button", {name: "Delete index.html.gz"}));
+            expect(screen.getByRole("dialog", {name: "Delete index.html.gz?"})).toHaveTextContent("It is installed from https://example.com/index.html.gz: the next install fetches it again.");
+        });
+
+        test("the delete, the replace and the new directory dismissed by Escape or Cancel: nothing done", async () => {
+            listFiles.mockResolvedValue({items: [ROW("a.iso")], truncated: false});
+            makeDirectory.mockResolvedValue();
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            const escape = (dialog) => fireEvent.keyDown(dialog, {key: "Escape"});
+            await userEvent.click(await screen.findByRole("button", {name: "Delete a.iso"}));
+            escape(screen.getByRole("dialog", {name: "Delete a.iso?"}));
+            expect(screen.queryByRole("dialog")).toBeNull();
+            await userEvent.upload(screen.getByLabelText("The file to upload"), new File(["x"], "a.iso"));
+            escape(await screen.findByRole("dialog", {name: "Replace a.iso?"}));
+            expect(screen.queryByRole("dialog")).toBeNull();
+            await userEvent.click(screen.getByRole("button", {name: "New directory"}));
+            escape(await screen.findByRole("dialog", {name: "New directory in /"}));
+            expect(screen.queryByRole("dialog")).toBeNull();
+            await userEvent.click(screen.getByRole("button", {name: "New directory"}));
+            await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Cancel"}));
+            expect(screen.queryByRole("dialog")).toBeNull();
+            expect(deleteFile).not.toHaveBeenCalled();
+            expect(uploadFile).not.toHaveBeenCalled();
+            expect(makeDirectory).not.toHaveBeenCalled();
+        });
+
+        test("its button picks the file to upload", async () => {
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            await screen.findByText("noble.qcow2");
+            const picker = screen.getByLabelText("The file to upload");
+            const click = vi.spyOn(picker, "click");
+            await userEvent.click(screen.getByRole("button", {name: "Upload a file"}));
+            expect(click).toHaveBeenCalled();
+        });
+
+        test("an upload cancelled, or the tab left while it runs: the transfer stopped", async () => {
+            up({n1: "up"});
+            const abort = vi.fn();
+            uploadFile.mockImplementation(() => ({done: new Promise(() => {}), abort}));
+            const {unmount} = render(<VolumeFiles path={PATH}/>);
+            await screen.findByText("noble.qcow2");
+            await userEvent.upload(screen.getByLabelText("The file to upload"), new File(["x"], "debian.iso"));
+            await userEvent.click(await screen.findByRole("button", {name: "Cancel"}));
+            expect(abort).toHaveBeenCalledTimes(1);
+            unmount();
+            expect(abort).toHaveBeenCalledTimes(2);
+        });
+
+        test("a file dialog closed: gone, the listing as it was", async () => {
+            readFileHead.mockResolvedValue({blob: new Blob(["x"]), total: 1, partial: false});
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            await userEvent.click(await screen.findByRole("button", {name: "noble.qcow2"}));
+            fireEvent.keyDown(await screen.findByRole("dialog", {name: "noble.qcow2"}), {key: "Escape"});
+            expect(screen.queryByRole("dialog", {name: "noble.qcow2"})).toBeNull();
+            expect(screen.getByRole("button", {name: "noble.qcow2"})).toBeInTheDocument();
+        });
+
+        test("the key shown in place: closed, gone; failing, why said", async () => {
+            listFiles.mockResolvedValue({items: [ROW("conf.yaml", {installed_from: "dev/cfg/oc3", installed_key: "conf.yaml", installed_at: "2026-11-02T10:00:00Z"})], truncated: false});
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            await userEvent.click(await screen.findByRole("button", {name: "Show the key conf.yaml"}));
+            await userEvent.click(screen.getByRole("button", {name: "fail the key"}));
+            expect(screen.getByRole("alert")).toHaveTextContent("the key could not be read");
+            await userEvent.click(screen.getByRole("button", {name: "close the key"}));
+            expect(screen.queryByTestId("key-shown")).toBeNull();
+        });
     });
 });

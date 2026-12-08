@@ -74,4 +74,46 @@ describe('HeartbeatRelays', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Refresh'}));
         expect(await screen.findByText(/This node is not a relay/)).toBeInTheDocument();
     });
+
+    test('a slot of no write time: stale, its write time blank', async () => {
+        served = () => json({kind: 'RelayStatusList', items: [
+            {relay: 'dev3n1', cluster_id: 'c9', cluster_name: 'prod', nodename: 'p1', node_addr: '10.0.0.9:4000'},
+        ]});
+        render(<HeartbeatRelays/>);
+        const table = await screen.findByRole('table', {name: 'Slots held by dev3n1'});
+        const row = within(table).getAllByRole('row')[1];
+        expect(row).toHaveAttribute('data-state', 'stale');
+        expect(within(row).getAllByRole('cell').at(-1)).toBeEmptyDOMElement();
+    });
+
+    test('an answer listing no slot, from a node not naming itself: not a relay', async () => {
+        global.fetch = vi.fn(async (url) => {
+            const u = String(url);
+            if (u === '/api/cluster/status?selector=cluster') return json({cluster: {config: {id: 'c1', name: 'dev3', nodes: ['dev3n1']}}});
+            if (u === '/api/relay/status') return json({kind: 'RelayStatusList'});
+            return json({detail: 'not found'}, 404);
+        });
+        render(<HeartbeatRelays/>);
+        expect(await screen.findByText(/This node is not a relay/)).toBeInTheDocument();
+        expect(document.querySelector('[data-relay-node]')).toHaveTextContent(/^Slots held by$/);
+    });
+
+    test('laid out as the other pages: titled by the top bar, the width of the view, the table the page', async () => {
+        render(<HeartbeatRelays/>);
+        const table = await screen.findByRole('table', {name: 'Slots held by dev3n1'});
+        expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+        const page = document.querySelector('[data-box="relays"]');
+        expect(page).toHaveClass('p-4', 'space-y-3');
+        expect(page).not.toHaveClass('max-w-4xl');
+        // Not a relay: an empty row of the table, as an empty list of the other pages.
+        expect(within(table).getByText(/This node is not a relay/).closest('td')).toHaveAttribute('colspan', '5');
+        // Which node answers, said over the table as its caption says it to a screen reader.
+        expect(document.querySelector('[data-relay-node]')).toHaveTextContent('Slots held by dev3n1');
+    });
+
+    test('a failure with nothing in its body: its status said', async () => {
+        served = () => new Response('', {status: 502});
+        render(<HeartbeatRelays/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502');
+    });
 });

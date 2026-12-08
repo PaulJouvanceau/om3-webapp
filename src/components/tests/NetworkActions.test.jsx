@@ -61,4 +61,16 @@ describe("NetworkActions", () => {
         const item = await screen.findByRole("menuitem", {name: /Network setup/});
         expect(item).toBeDisabled();
     });
+
+    test("cancelled at the confirmation: closed, nothing run", async () => {
+        globalThis.fetch = vi.fn();
+        render(<Header><NetworkActions name="br-prd"/></Header>);
+        fireEvent.click(within(await screen.findByTestId("actions")).getByRole("button", {name: "Actions on the network br-prd"}));
+        fireEvent.click(await screen.findByRole("menuitem", {name: /Network setup/}));
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(within(dialog).getByRole("button", {name: "Cancel"}));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(globalThis.fetch).not.toHaveBeenCalled();
+        expect(useActionTracker.getState().tracked).toEqual([]);
+    });
 });

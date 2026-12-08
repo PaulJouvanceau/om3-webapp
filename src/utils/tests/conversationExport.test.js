@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import i18n from '../../i18n';
-import {conversationMarkdown, ExportTooLong, exportFileName, turnsOf, wholeHistory} from '../conversationExport.js';
+import {conversationMarkdown, exportDates, ExportTooLong, exportFileName, messageMeta, turnsOf, wholeHistory} from '../conversationExport.js';
 
 const prompt = (turn, text, at = '2026-11-26T09:00:00Z') => ({id: `${turn}:1`, turn_id: turn, role: 'user', text, created_at: at});
 const answer = (turn, text, fields = {}) => ({
@@ -61,6 +61,14 @@ describe('the export of a conversation', () => {
         ]);
         expect(turns).toHaveLength(1);
         expect(turns[0].answer).toMatchObject({text: 'First part.\n\nSecond part.', model_id: 'haiku'});
+    });
+
+    test('keeps an answer whose prompt is not in the history as a turn without prompt', () => {
+        const orphan = answer('t0', 'Answer to an older page.');
+        const turns = turnsOf([orphan, prompt('t1', 'Why?'), answer('t1', 'Because.')]);
+        expect(turns).toHaveLength(2);
+        expect(turns[0]).toEqual({id: 't0', prompt: null, answer: orphan});
+        expect(turns[1]).toMatchObject({id: 't1', prompt: {text: 'Why?'}, answer: {text: 'Because.'}});
     });
 
     test('writes the title, the cluster, the prompts, the answers and their steps', () => {
@@ -243,5 +251,14 @@ describe('the export of a conversation', () => {
         expect(text).not.toContain('/morning-check /morning-check');
         // Words that start with blank lines follow the procedure on its line.
         expect(markdown([{...prompt('t1', '\n\non n2'), skill: 'node-maintenance'}])).toContain('/node-maintenance on n2');
+    });
+});
+
+describe('messageMeta', () => {
+    test('an answer of no run timed: who and when, no duration', () => {
+        const dates = exportDates(i18n, 'UTC');
+        const meta = messageMeta('Assistant', {role: 'assistant', created_at: '2026-10-21T10:00:00Z', history: {runs: []}}, dates);
+        expect(meta).toBe(`Assistant · ${dates.format(new Date('2026-10-21T10:00:00Z'))}`);
+        expect(messageMeta('Assistant', {role: 'assistant', created_at: 'not a date'}, dates)).toBe('Assistant');
     });
 });

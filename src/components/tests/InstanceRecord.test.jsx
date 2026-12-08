@@ -161,6 +161,20 @@ describe('ObjectUsage', () => {
     });
 });
 
+describe('ObjectUsage, nothing to show', () => {
+    test('an object of no instance: said so, nothing read', () => {
+        inRouter(<ObjectUsage path="prod/svc/none"/>);
+        expect(screen.getByText('No instance.')).toBeInTheDocument();
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('its nodes holding no cgroup of it: said so', async () => {
+        pages = {n1: [''], n2: [''], n3: ['']};
+        inRouter(<ObjectUsage path="prod/svc/web"/>);
+        expect(await screen.findByText('No cgroup for this object on its nodes.')).toBeInTheDocument();
+    });
+});
+
 describe('InstanceUsage', () => {
     test('the cgroup of the instance on its node alone, then the cgroups around it there', async () => {
         inRouter(<InstanceUsage path="prod/svc/web" node="n2"/>);
@@ -173,6 +187,13 @@ describe('InstanceUsage', () => {
         // A resource, its panel on that instance.
         fireEvent.click(within(table).getByRole('button', {name: 'fs#1'}));
         expect(screen.getByTestId('search')).toHaveTextContent('peek=resource%3Aprod%2Fsvc%2Fweb%3Afs%231%40n2');
+    });
+
+    test('its node not read: the failure said, nothing said of its cgroup', async () => {
+        inRouter(<InstanceUsage path="prod/svc/web" node="n9"/>);
+        expect(await screen.findByText(/^Failed to fetch metrics: n9: /)).toBeInTheDocument();
+        expect(screen.queryByText(/No cgroup for this instance/)).toBeNull();
+        expect(screen.queryByText('Memory', {selector: 'dt'})).toBeNull();
     });
 
     test('no cgroup for it on its node: said so', async () => {
@@ -309,6 +330,27 @@ describe('InstanceStatus', () => {
         await waitFor(() => expect(screen.getByRole('checkbox', {name: 'Select app#1'})).not.toBeChecked());
     });
 
+    test('a resource checked again, or the selection cleared: nothing picked', () => {
+        inRouter(<InstanceStatus path="prod/svc/web" node="n1"/>);
+        const app = screen.getByRole('checkbox', {name: 'Select app#1'});
+        fireEvent.click(app);
+        fireEvent.click(app);
+        expect(app).not.toBeChecked();
+        expect(screen.getByText('Check resources to select them.')).toBeInTheDocument();
+        fireEvent.click(app);
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select fs#1'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Clear the selection'}));
+        expect(screen.getByRole('checkbox', {name: 'Select fs#1'})).not.toBeChecked();
+        expect(screen.getByText('Check resources to select them.')).toBeInTheDocument();
+    });
+
+    test('its monitor failed: clearing it offered first among its actions', () => {
+        useEventStore.setState({instanceMonitor: {'n1:prod/svc/web': {state: 'start failed'}}});
+        inRouter(<InstanceStatus path="prod/svc/web" node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Instance actions'}));
+        expect(within(screen.getByRole('menu', {name: 'Instance actions'})).getByRole('menuitem', {name: /Clear/})).toBeInTheDocument();
+    });
+
     test('its status refreshed on its node, no confirmation', async () => {
         inRouter(<InstanceStatus path="prod/svc/web" node="n1"/>);
         fireEvent.click(screen.getByRole('button', {name: 'Refresh the status'}));
@@ -351,6 +393,14 @@ describe('InstanceDetailPanel', () => {
         // n1 alone: n2's value of app#1 left out.
         expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Key', 'on n1']);
         expect(within(table).getByRole('row', {name: /pid/})).toHaveTextContent('pid42');
+    });
+
+    test('its usage tab: the cgroup of the instance read on its node alone', async () => {
+        render(<MemoryRouter><InstanceDetailPanel id="prod/svc/web@n2" tab="usage" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
+        const panel = screen.getByRole('dialog', {name: 'prod/svc/web @ n2'});
+        expect(within(panel).getByRole('tab', {name: 'Usage'})).toHaveAttribute('aria-selected', 'true');
+        await waitFor(() => expect(global.fetch.mock.calls.map(([url]) => url)).toContain('/api/node/name/n2/metrics/pg?path=prod%2Fsvc%2Fweb'));
+        expect(within(panel).queryByTestId('instance-status')).toBeNull();
     });
 
     test('its logs tab: the logs of the instance on its node alone', () => {
@@ -483,6 +533,11 @@ describe('ResourceStatus', () => {
         expect(screen.getByTestId('container-logs')).toHaveTextContent('prod/svc/web container#1 on n1+n2, up on n2');
     });
 
+    test('a container no node reports: what it writes read on the nodes of its object', () => {
+        render(<MemoryRouter><ResourceDetailPanel id="prod/svc/web:container#9" tab="container" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
+        expect(screen.getByTestId('container-logs')).toHaveTextContent('prod/svc/web container#9 on n1+n2+n3, up on');
+    });
+
     describe('its sessions', () => {
         const kvm = {'prod/svc/web': {
             n1: {avail: 'down', resources: {'container#1': {status: 'down', type: 'container.kvm'}}},
@@ -520,6 +575,17 @@ describe('ResourceStatus', () => {
             fireEvent.keyDown(document.body, {key: 'Escape'});
             fireEvent.click(screen.getByRole('button', {name: 'End the session'}));
             expect(onClose).toHaveBeenCalledTimes(1);
+        });
+
+        test('the question of closing on a session dismissed: the panel and its session kept', async () => {
+            const {onClose} = await open('console');
+            fireEvent.click(screen.getByRole('button', {name: 'Connect'}));
+            fireEvent.keyDown(document.body, {key: 'Escape'});
+            const dialog = screen.getByRole('dialog', {name: 'End the session?'});
+            fireEvent.keyDown(dialog, {key: 'Escape'});
+            await waitFor(() => expect(screen.queryByRole('dialog', {name: 'End the session?'})).not.toBeInTheDocument());
+            expect(onClose).not.toHaveBeenCalled();
+            expect(screen.getByRole('dialog', {name: 'container#1 of prod/svc/web'})).toBeInTheDocument();
         });
 
         test('nothing open, closing asks nothing', async () => {

@@ -286,6 +286,14 @@ describe('ObjectStatus', () => {
         expect(actions).not.toHaveClass('rounded-(--radius-pill)');
     });
 
+    test('an object that says none of its policies: no badge of policies', async () => {
+        const {topology: _t, orchestrate: _o, placement_policy: _p, ...bare} = dns;
+        answer(bare);
+        render(<ObjectStatus path="system/svc/dns"/>);
+        await screen.findByRole('table');
+        expect(screen.queryByLabelText('Policies')).toBeNull();
+    });
+
     test('the datastores its instances use, once each, a badge each, in the summary after the instances up', async () => {
         answer(dns);
         useEventStore.setState({objectInstanceStatus: {'system/svc/dns': {

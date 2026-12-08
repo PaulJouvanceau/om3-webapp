@@ -58,14 +58,23 @@ export function PanelTitle({
   const name = parts[parts.length - 1];
   const namespace = parts.length > 2 ? parts.slice(0, -2).join("/") : "";
   const kindPart = parts.length > 2 ? `/${parts[parts.length - 2]}/` : parts.length === 2 ? `${parts[0]}/` : "";
+  // On a phone, its actions around it, the bar left it too little room: "m…/vol/promethe…"
+  // for mon/vol/prometheus-data. There on two lines, cut after its kind ("mon/vol/", then
+  // "prometheus-data"), a name longer than a line cut where it must; two lines at most.
+  const WRAP = "max-md:whitespace-normal";
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <ObjectIcon kind={icon} />
-      <h2 className="flex min-w-0 text-title font-semibold" title={title} aria-label={title}>
+      <h2
+        className="flex min-w-0 text-title font-semibold max-md:line-clamp-2 max-md:[overflow-wrap:anywhere]"
+        title={title}
+        aria-label={title}
+      >
         {/* Cut to nothing but its "…", the namespace still said to be there: not "/svc/child". */}
-        {namespace !== "" && <span className="min-w-[1.5em] shrink-[1000] truncate">{namespace}</span>}
-        {kindPart !== "" && <span className="shrink-0 whitespace-pre">{kindPart}</span>}
-        <span className="min-w-0 truncate">{name}</span>
+        {namespace !== "" && <span className={`min-w-[1.5em] shrink-[1000] truncate ${WRAP}`}>{namespace}</span>}
+        {kindPart !== "" && <span className={`shrink-0 whitespace-pre ${WRAP}`}>{kindPart}</span>}
+        {kindPart !== "" && <wbr />}
+        <span className={`min-w-0 truncate ${WRAP}`}>{name}</span>
       </h2>
       {/* Empty, no room taken: its gap left to the title. */}
       {slotRef !== undefined && <div ref={slotRef} className="flex shrink-0 items-center gap-1 empty:hidden" />}

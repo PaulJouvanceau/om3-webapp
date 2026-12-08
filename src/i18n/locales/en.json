@@ -304,7 +304,8 @@
       "resize": "Resize",
       "cap": "Cap",
       "evict": "Evict",
-      "unstop": "Unstop"
+      "unstop": "Unstop",
+      "keyInstall": "Key install"
     }
   },
   "alerts": {
@@ -650,7 +651,7 @@
       "beatingOf_one": "{{beating}} of {{count}} beating",
       "beatingOf_other": "{{beating}} of {{count}} beating",
       "legend": {
-        "direction": "→ the way the beats go: from the sender its tx, then past the gap into the receiver its rx",
+        "direction": "Arrows point from sender to receiver: the sender's half of a line is what it sends (tx), the receiver's half what it receives (rx)",
         "up": "all beating",
         "warn": "some beating",
         "down": "none beating"
@@ -790,9 +791,7 @@
       "trayLabel": "Configure"
     },
     "relays": {
-      "title": "Relay",
       "refresh": "Refresh",
-      "reading": "Reading the relays",
       "readError": "Could not read the relays: {{message}}",
       "served": "Slots held by {{node}}",
       "columns": {
@@ -1038,6 +1037,26 @@
       "submit": "Rename",
       "renaming": "Renaming",
       "fromView": "Renamed from the key view (Rename)."
+    },
+    "install": {
+      "menu": "Reinstall",
+      "all": "All the keys",
+      "picked_one": "The key checked",
+      "picked_other": "The {{count}} keys checked",
+      "everyNode_one": "On the node",
+      "everyNode_other": "On every node ({{count}})",
+      "subjectAll": "the keys of {{path}} on {{nodes}}",
+      "subjectPicked_one": "{{count}} key of {{path}} on {{nodes}}",
+      "subjectPicked_other": "{{count}} keys of {{path}} on {{nodes}}"
+    },
+    "users": {
+      "title": "Used by",
+      "none": "None",
+      "of": "Services using {{key}}",
+      "unmatched": "Lines naming a key not held here, or a pattern matching none of its keys:",
+      "line": "{{rid}} {{keyword}}, key {{key}}",
+      "unknown_one": "Keys read not known, the configuration not readable:",
+      "unknown_other": "Keys read not known, the configurations not readable:"
     }
   },
   "containerLogs": {
@@ -1354,6 +1373,7 @@
       "kinds": "Kinds",
       "namespaces": "Namespaces",
       "pools": "Pools",
+      "instances": "Instances",
       "resources": "Resources",
       "stores": "Stores",
       "arrays": "Arrays",
@@ -1743,6 +1763,11 @@
       "title": "Logs",
       "close": "Close logs",
       "resize": "Resize drawer"
+    },
+    "datastore": {
+      "heading": "Datastore",
+      "registry": "Registry",
+      "store": "Store"
     }
   },
   "createObject": {
@@ -1868,7 +1893,9 @@
       "secrets": "Secrets",
       "users": "Users",
       "namespaces": "Namespaces",
-      "any": "All"
+      "any": "All",
+      "registries": "Registries",
+      "stores": "Stores"
     },
     "columns": {
       "object": "Object",
@@ -1880,7 +1907,12 @@
       "up": "Up",
       "size": "Size",
       "used": "Used",
-      "usedOf": "Space used by {{name}}"
+      "usedOf": "Space used by {{name}}",
+      "share": "Shared with",
+      "server": "Server",
+      "username": "Username",
+      "storeType": "Type",
+      "url": "URL"
     },
     "filters": {
       "show": "Show filters",
@@ -1950,7 +1982,10 @@
     "openNamespaceConfig": "Open the configuration of {{namespace}}",
     "count_one": "{{count}} object",
     "count_other": "{{count}} objects",
-    "clearSelection": "Clear"
+    "clearSelection": "Clear",
+    "share": {
+      "all": "All namespaces"
+    }
   },
   "pools": {
     "columns": {
@@ -2186,7 +2221,9 @@
       "network": "Networks",
       "namespace": "Namespaces",
       "instance": "Instances",
-      "resource": "Resources"
+      "resource": "Resources",
+      "registry": "Registries",
+      "store": "Stores"
     }
   },
   "statusBoard": {
@@ -2381,7 +2418,9 @@
         "network": "Network",
         "namespace": "Namespace",
         "instance": "Instance",
-        "resource": "Resource"
+        "resource": "Resource",
+        "registry": "Registry",
+        "store": "Store"
       }
     },
     "moreOf": "Show more {{kinds}}"
@@ -2646,7 +2685,8 @@
     "subjects": {
       "cluster": "the cluster",
       "instance": "{{path}} on {{node}}",
-      "resource": "{{rid}} of {{path}} on {{node}}"
+      "resource": "{{rid}} of {{path}} on {{node}}",
+      "key": "{{key}} of {{path}} on {{node}}"
     },
     "states": {
       "running": "Running",
@@ -2880,7 +2920,8 @@
       "syncUpdateEither": "Copy the changes of its datasets to the peers, or back them up into their stores.",
       "syncFullStore": "Back up its whole datasets into their stores.",
       "syncFullEither": "Copy its whole datasets to the peers, or back them up into their stores.",
-      "unstop": "Lower the flags a stop raised on the instance, starting nothing: the daemon may start it again on its own."
+      "unstop": "Lower the flags a stop raised on the instance, starting nothing: the daemon may start it again on its own.",
+      "keyInstall": "Install the keys of the datastore again in the volumes of this node that project them, without writing any."
     },
     "resource": {
       "start": "Bring up the resources picked.",
@@ -3129,6 +3170,40 @@
     "stale": "Not read again ({{message}}): the tombstones below are as last read.",
     "footer": "Read again {{seconds}} s after each read, while this page is shown. A node still publishing the configuration deleted holds a version the record makes it drop."
   },
+  "instances": {
+    "caption": "The instances of the cluster",
+    "filter": "Filter the instances",
+    "kind": "Kind",
+    "count": "{{shown}} / {{total}}",
+    "empty": "No instance reported.",
+    "noMatch": "No instance matches.",
+    "problemsOnly": "Problems only",
+    "rail": "Filters",
+    "columns": {
+      "object": "Object",
+      "objectStatus": "Object status",
+      "monitor": "Monitor",
+      "orchestrate": "Orchestration",
+      "started": "Last started"
+    },
+    "marks": {
+      "title": "Marks",
+      "frozen": "frozen",
+      "stopped": "stopped",
+      "notProvisioned": "not provisioned",
+      "leader": "leader",
+      "failed": "monitor failed"
+    },
+    "selection": {
+      "all": "Select all the instances",
+      "one": "Select {{path}} on {{node}}",
+      "hint": "Select instances to act on them",
+      "clear": "Clear",
+      "actions": "Actions on the instances selected",
+      "subject_one": "{{count}} instance",
+      "subject_other": "{{count}} instances"
+    }
+  },
   "resources": {
     "caption": "The resources of the cluster",
     "loading": "Reading the resources",
@@ -3187,7 +3262,8 @@
     "source": {
       "cluster": "Of the cluster configuration",
       "sec": "Declared by the secret",
-      "secNamed": "Declared by the secret {{sec}}"
+      "secNamed": "Declared by the secret {{sec}}",
+      "object": "The store object"
     },
     "facts": {
       "type": "Type",
@@ -3281,7 +3357,8 @@
       "byCluster": "By cluster",
       "cluster": "Cluster",
       "objectsFailed": "Could not read its objects: {{message}}",
-      "figuresComputed": "Figures computed {{age}}"
+      "figuresComputed": "Figures computed {{age}}",
+      "ofObject": "Configured in its store object:"
     },
     "snapshots": {
       "caption": "Snapshots of the store {{name}}",
@@ -3335,7 +3412,8 @@
     "open": "Open the store {{name}}",
     "card": {
       "cluster": "cluster configuration",
-      "sec": "secret {{sec}}"
+      "sec": "secret {{sec}}",
+      "object": "object {{path}}"
     },
     "check": {
       "failed": "Not reached at its last attempt: {{message}}",
@@ -3543,8 +3621,8 @@
       "title": "OpenSVC usage",
       "cpu": "CPU",
       "memory": "Memory",
-      "over_one": "Every opensvc cgroup, the daemon included, over {{count}} of {{total}} node",
-      "over_other": "Every opensvc cgroup, the daemon included, over {{count}} of {{total}} nodes",
+      "over_one": "Every opensvc cgroup, the daemon included, over {{count}} node of {{total}}",
+      "over_other": "Every opensvc cgroup, the daemon included, over {{count}} nodes of {{total}}",
       "byNode": "By node",
       "notShown": "The usage of the whole nodes is not shown to your grants.",
       "unread": "The usage of the nodes could not be read.",
@@ -3761,7 +3839,9 @@
       "pools": "Storage pools are where volumes get their disk space: a directory, an LVM volume group, a ZFS pool or a storage array, for example.",
       "stores": "Backup stores hold copies (snapshots) of your services' data and configuration, so you can restore them later, even on another node.",
       "arrays": "The storage arrays on which the cluster creates the disks of its Pure, Symmetrix, TrueNAS… pools. Each one is declared in the cluster configuration, with the address the nodes reach it at and the credentials to use.",
+      "instances": "An instance is an object on one node: a service or a volume has one on each node it may run on. This lists every instance of every object, one line each, with its state, what the daemon is doing with it and when it last started. Click a line for the details of the instance.",
       "resources": "This lists every resource of every service and volume, on every node: filesystems, IP addresses, disks, containers, applications. Problems only keeps what is down or in warn, leaving out the passive nodes of a failover service, down as they should be.",
+      "relay": "A relay is a third server the nodes of a cluster send their heartbeats through when they cannot reach each other directly, across sites for example. Any node can serve as a relay to other clusters: this page lists, for the node answering, the clusters and nodes writing to it, and whether they wrote lately.",
       "objects-services": "Services (svc) are the applications the cluster keeps running. Each one is built from resources, such as an IP address, a filesystem and a container. A service has one instance on each node it is allowed to run on.",
       "objects-volumes": "Volumes (vol) are storage that a service asks for. The cluster creates each volume in a storage pool when the service is provisioned.",
       "objects-configs": "Configs (cfg) hold settings and files that are not secret. Services use them as files or environment variables. The cluster's own configuration is listed here too.",

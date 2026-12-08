@@ -63,4 +63,14 @@ describe('useEventLogStore', () => {
             TYPE_C: 1,
         });
     });
+
+    test('the stream said open or closed; the same said again, the state kept', () => {
+        act(() => useEventLogStore.getState().setConnected(true));
+        expect(useEventLogStore.getState().connected).toBe(true);
+        const state = useEventLogStore.getState();
+        act(() => useEventLogStore.getState().setConnected(true));
+        expect(useEventLogStore.getState()).toBe(state);
+        act(() => useEventLogStore.getState().setConnected(false));
+        expect(useEventLogStore.getState().connected).toBe(false);
+    });
 });

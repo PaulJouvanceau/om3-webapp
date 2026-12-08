@@ -9,17 +9,27 @@ import {MemoryRouter, Route, Routes, useLocation, useNavigate} from 'react-route
 
 // The panel of a pool, on its own tested elsewhere: here, which pool it is given.
 vi.mock('../RecordPanels', () => ({
-    PoolDetailPanel: ({name}) => (name ? <div data-testid="pool-panel">{name}</div> : null),
+    PoolDetailPanel: ({name, onDeleted, onClose}) => (name ? (
+        <div data-testid="pool-panel">{name}<button onClick={() => onDeleted(name)}>deleted</button>
+            <button onClick={onClose}>close panel</button></div>
+    ) : null),
 }));
 // The wizard, on its own tested elsewhere: here, saving the pool it was given a name for.
 vi.mock('../PoolWizard', () => ({
-    PoolWizard: ({onSaved, nodes}) => (
+    PoolWizard: ({onSaved, onClose, nodes}) => (
         <div role="dialog" aria-label="New pool" data-nodes={nodes.join(' ')}>
             <button onClick={() => onSaved('fast')}>save fast</button>
+            <button onClick={onClose}>cancel</button>
         </div>
     ),
 }));
-vi.mock('../SectionConfig', () => ({readNodes: async () => ['n1', 'n2']}));
+const mockReadNodes = vi.hoisted(() => ({fails: false}));
+vi.mock('../SectionConfig', () => ({
+    readNodes: async () => {
+        if (mockReadNodes.fails) throw new Error('down');
+        return ['n1', 'n2'];
+    },
+}));
 // The grants of the user: root adds a pool.
 const mockGrants = vi.hoisted(() => ({value: {}}));
 vi.mock('../../hooks/useGrants', () => ({useGrants: () => mockGrants.value}));
@@ -50,7 +60,7 @@ vi.mock('../../hooks/useLiveChanges', async (importOriginal) => {
 // {data} or a rejection), an answer fetch would give.
 const {mockGet} = vi.hoisted(() => ({mockGet: vi.fn()}));
 vi.mock('../../services/auth-fetch.js', () => ({
-    authFetch: (url) => mockGet(url).then((res) => ({ok: true, status: 200, json: async () => res.data})),
+    authFetch: (url) => mockGet(url).then((res) => ({ok: res.status === undefined, status: res.status ?? 200, json: async () => res.data})),
 }));
 
 // Mock localStorage
@@ -92,6 +102,52 @@ describe('Pools Component', () => {
         expect(screen.getByTestId('pool-panel')).toHaveTextContent('tank');
     });
 
+    test('the panel of a pool closed: gone, the list left', async () => {
+        mockGet.mockResolvedValue({data: {items: [{name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'}]}});
+        render(<Pools/>, {wrapper: MemoryRouter});
+        fireEvent.click(await screen.findByText('tank', {selector: 'td'}));
+        fireEvent.click(screen.getByRole('button', {name: 'close panel'}));
+        expect(screen.queryByTestId('pool-panel')).toBeNull();
+        expect(screen.getByText('tank', {selector: 'td'})).toBeInTheDocument();
+    });
+
+    test('the wizard of a new pool cancelled: closed, nothing read again', async () => {
+        mockGrants.value = {root: null};
+        try {
+            mockGet.mockResolvedValue({data: {items: []}});
+            render(<Pools/>, {wrapper: MemoryRouter});
+            fireEvent.click(await screen.findByRole('button', {name: 'Add pool'}));
+            const wizard = await screen.findByRole('dialog', {name: 'New pool'});
+            const reads = mockGet.mock.calls.length;
+            fireEvent.click(within(wizard).getByRole('button', {name: 'cancel'}));
+            expect(screen.queryByRole('dialog', {name: 'New pool'})).toBeNull();
+            expect(mockGet.mock.calls.length).toBe(reads);
+        } finally {
+            mockGrants.value = {};
+        }
+    });
+
+    test('the daemon refusing the list: the failure said, the error logged with its status', async () => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
+        });
+        mockGet.mockResolvedValueOnce({status: 503});
+        render(<Pools/>, {wrapper: MemoryRouter});
+        expect(await screen.findByText('Failed to load pools. Please try again.')).toBeInTheDocument();
+        expect(consoleErrorSpy).toHaveBeenCalledWith('Error retrieving pools', expect.objectContaining({message: 'HTTP 503'}));
+    });
+
+    test('a pool of no name listed after a named one: first by name, from A', async () => {
+        mockGet.mockResolvedValueOnce({data: {items: [
+            {name: 'pool2', type: 'lvm', volume_count: 3, used: 0, size: 200, head: 'node2'},
+            {name: null, type: 'zfs', volume_count: 5, used: 50, size: 100, head: 'node1'},
+        ]}});
+        render(<Pools/>, {wrapper: MemoryRouter});
+        await screen.findByText('pool2');
+        const rows = screen.getAllByRole('row').slice(1);
+        expect(within(rows[0]).getByText('zfs')).toBeInTheDocument();
+        expect(within(rows[1]).getByText('pool2')).toBeInTheDocument();
+    });
+
     test('root adds a pool from a wizard, given the nodes: the list read until it has it, its panel then opened', async () => {
         const tank = {name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'};
         mockGet.mockResolvedValue({data: {items: [tank]}});
@@ -113,6 +169,52 @@ describe('Pools Component', () => {
         fireEvent.click(within(wizard).getByRole('button', {name: 'save fast'}));
         await waitFor(() => expect(screen.getByTestId('pool-panel')).toHaveTextContent('fast'), {timeout: 3000});
         mockGrants.value = {};
+    });
+
+    test('the nodes not read: the wizard opened all the same, no node to ask a per-node key of', async () => {
+        mockGrants.value = {root: null};
+        mockReadNodes.fails = true;
+        try {
+            mockGet.mockResolvedValue({data: {items: []}});
+            render(<Pools/>, {wrapper: MemoryRouter});
+            fireEvent.click(await screen.findByRole('button', {name: 'Add pool'}));
+            expect(await screen.findByRole('dialog', {name: 'New pool'})).toHaveAttribute('data-nodes', '');
+        } finally {
+            mockReadNodes.fails = false;
+            mockGrants.value = {};
+        }
+    });
+
+    test('added, the list not read again: no panel opened, the failure logged, the rows kept', async () => {
+        const tank = {name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'};
+        mockGrants.value = {root: null};
+        const logger = (await import('../../utils/logger')).default;
+        const logged = vi.spyOn(logger, 'error').mockImplementation(() => {});
+        try {
+            mockGet.mockResolvedValueOnce({data: {items: [tank]}}).mockRejectedValue(new Error('down'));
+            render(<Pools/>, {wrapper: MemoryRouter});
+            fireEvent.click(await screen.findByRole('button', {name: 'Add pool'}));
+            fireEvent.click(within(await screen.findByRole('dialog', {name: 'New pool'})).getByRole('button', {name: 'save fast'}));
+            await waitFor(() => expect(logged).toHaveBeenCalledWith('Error retrieving pools', expect.objectContaining({message: 'down'})));
+            expect(screen.queryByRole('dialog', {name: 'New pool'})).toBeNull();
+            expect(screen.queryByTestId('pool-panel')).toBeNull();
+            expect(screen.getByText('tank', {selector: 'td'})).toBeInTheDocument();
+        } finally {
+            mockGrants.value = {};
+        }
+    });
+
+    test('deleted from its panel: the panel closed, the list read until it is gone', async () => {
+        const tank = {name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'};
+        const fast = {name: 'fast', type: 'directory', size: 50, used: 0, volume_count: 0, head: '/srv'};
+        mockGet.mockResolvedValue({data: {items: [tank, fast]}});
+        render(<Pools/>, {wrapper: MemoryRouter});
+        fireEvent.click(await screen.findByText('fast', {selector: 'td'}));
+        mockGet.mockResolvedValue({data: {items: [tank]}});
+        fireEvent.click(within(screen.getByTestId('pool-panel')).getByRole('button', {name: 'deleted'}));
+        expect(screen.queryByTestId('pool-panel')).toBeNull();
+        await waitFor(() => expect(screen.queryByText('fast', {selector: 'td'})).toBeNull());
+        expect(screen.getByText('tank', {selector: 'td'})).toBeInTheDocument();
     });
 
     test('the page left before the pool added is listed: read no more, the URL of the page shown left alone', async () => {

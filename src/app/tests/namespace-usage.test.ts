@@ -27,6 +27,11 @@ describe("parseSize", () => {
     expect(parseSize(text)).toBe(bytes);
   });
 
+  test("bytes said with no prefix: bytes; with a prefix, decimal", () => {
+    expect(parseSize("512b")).toBe(512);
+    expect(parseSize("2kb")).toBe(2000);
+  });
+
   test("what is no size is undefined", () => {
     expect(parseSize("lots")).toBeUndefined();
     expect(parseSize(undefined)).toBeUndefined();
@@ -40,6 +45,10 @@ describe("parseCpuLimit", () => {
     ["50%", 0.5],
   ])("%s is %d cpus", (text, cpus) => {
     expect(parseCpuLimit(text)).toBe(cpus);
+  });
+
+  test("none written is no limit", () => {
+    expect(parseCpuLimit(undefined)).toBeUndefined();
   });
 
   test("@all, refused by a claim, is no limit", () => {
@@ -83,6 +92,13 @@ limit = 2
     ]);
     expect(computeLimit(claims, "cpu")).toBe(4);
     expect(computeLimit([], "memory")).toBeUndefined();
+  });
+
+  test("no configuration, no claim; a line neither a section nor a key, skipped", () => {
+    expect(parseClaims(undefined)).toEqual([]);
+    expect(parseClaims("[claim#1]\ntype = cpu\nnot a key\nlimit = 200%\n")).toEqual([
+      { type: "cpu", name: undefined, limit: 2, section: "claim#1", raw: "200%" },
+    ]);
   });
 
   test("a claim without a limit caps nothing", () => {
@@ -139,6 +155,28 @@ describe("usage", () => {
       free: 254,
       segments: [{ name: "default", used: 2, total: 256, claimed: false }],
     });
+  });
+
+  test("what the daemon leaves out: a volume of no pool or size, an address of no network or path, a pool of no size or gone", () => {
+    const held = poolHoldings([
+      { path: "ns1/vol/a", size: 10 },
+      { path: "ns1/vol/b", pool: "default" },
+      { path: "ns1/vol/c", pool: "gone", size: 3 },
+      { path: "ns1/vol/d", pool: "nosize", size: 2 },
+    ]);
+    expect(poolUsage("ns1", held, [{ name: "default", size: 100 }, { name: "nosize" }], []).segments).toEqual([
+      { name: "default", used: 0, total: 100, claimed: false },
+      { name: "gone", used: 3, total: 0, claimed: false },
+      { name: "nosize", used: 2, total: 0, claimed: false },
+    ]);
+    const addresses = networkHoldings([
+      { ip: "10.0.0.1", path: "ns1/svc/a" },
+      { ip: "10.0.0.2", path: "ns1/svc/a", network: {} },
+      { ip: "10.0.0.3", network: { name: "default" } },
+      { ip: "10.0.0.4", path: "ns1/svc/a", network: { name: "default" } },
+    ]);
+    expect(networkUsage("ns1", addresses, [{ name: "default", size: 256 }], []).used).toBe(1);
+    expect(networkUsage("ns2", addresses, [{ name: "default", size: 256 }], []).used).toBe(0);
   });
 
   test("used over the limit leaves nothing free, not less", () => {
@@ -204,6 +242,16 @@ describe("kindCounts", () => {
     expect(counts.get("root")).toEqual({ svc: { warn: 1 }, vol: {}, sec: 0, cfg: 0 });
     expect(counts.get("ns2")).toEqual({ svc: {}, vol: {}, sec: 0, cfg: 0 });
     expect(counts.has("ns2/")).toBe(false);
+  });
+
+  test("an object of no status, of no availability, or of no path: an unknown availability, or not counted", () => {
+    const counts = kindCounts({
+      "ns1/svc/a": {},
+      "ns1/svc/b": undefined,
+      "": { avail: "up" },
+    });
+    expect(counts.get("ns1")).toEqual({ svc: { "n/a": 1 }, vol: {}, sec: 0, cfg: 0 });
+    expect([...counts.keys()]).toEqual(["ns1"]);
   });
 
   test("a namespace configuration: its API path and its key in the cluster status", () => {

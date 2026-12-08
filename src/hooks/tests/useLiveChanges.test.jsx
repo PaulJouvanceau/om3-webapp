@@ -5,6 +5,7 @@ import {
     useChangeCount,
     useClusterConfigChanges,
     useInstanceConfigChanges,
+    useInstanceConfigChecksumChanges,
     useInstanceStatusChanges,
     useNodeConfigChanges,
     usePollTicks,
@@ -134,5 +135,50 @@ describe('the changes of an object, from the stream of the views', () => {
             useEventStore.setState({objectInstanceStatus: status('down', 'down')});
         });
         expect(result.current).toBe(1);
+    });
+
+    test('the status of all its instances: any change of any of them; another object nothing', () => {
+        act(() => {
+            useEventStore.setState({objectInstanceStatus: {'ns/svc/a': {n1: {avail: 'up'}}}});
+        });
+        const {result} = renderHook(() => useInstanceStatusChanges('ns/svc/a'));
+        act(() => {
+            useEventStore.setState({objectInstanceStatus: {'ns/svc/a': {n1: {avail: 'down'}}, 'ns/svc/b': {n1: {avail: 'up'}}}});
+        });
+        expect(result.current).toBe(1);
+        act(() => {
+            useEventStore.setState({objectInstanceStatus: {'ns/svc/a': {n1: {avail: 'down'}}, 'ns/svc/b': {n1: {avail: 'down'}}}});
+        });
+        expect(result.current).toBe(1);
+    });
+
+    test('no object shown: nothing claimed, no change counted', () => {
+        retainEventReception.mockClear();
+        const config = renderHook(() => useInstanceConfigChanges(undefined));
+        const status = renderHook(() => useInstanceStatusChanges(undefined));
+        act(() => {
+            useEventStore.setState({instanceConfig: {'ns/svc/a': {n1: {csum: '2'}}}, objectInstanceStatus: {'ns/svc/a': {n1: {avail: 'warn'}}}});
+        });
+        expect(retainEventReception).not.toHaveBeenCalled();
+        expect(config.result.current).toBe(0);
+        expect(status.result.current).toBe(0);
+    });
+
+    test('its configuration on a node, by its checksum: the others, and a node not given, nothing', () => {
+        act(() => {
+            useEventStore.setState({instanceConfig: {'ns/svc/a': {n1: {csum: '1'}, n2: {csum: '1'}}}});
+        });
+        const onN1 = renderHook(() => useInstanceConfigChecksumChanges('ns/svc/a', 'n1'));
+        const onNone = renderHook(() => useInstanceConfigChecksumChanges('ns/svc/a', undefined));
+        act(() => {
+            useEventStore.setState({instanceConfig: {'ns/svc/a': {n1: {csum: '1'}, n2: {csum: '2'}}}});
+        });
+        expect(onN1.result.current).toBe(0);
+        act(() => {
+            useEventStore.setState({instanceConfig: {'ns/svc/a': {n2: {csum: '2'}}}});
+        });
+        // Gone from n1: its checksum none.
+        expect(onN1.result.current).toBe(1);
+        expect(onNone.result.current).toBe(0);
     });
 });

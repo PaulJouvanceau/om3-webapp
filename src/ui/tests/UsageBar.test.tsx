@@ -37,8 +37,13 @@ describe("UsageBar", () => {
     }
   });
 
+  test("a share used too small to show at its decimals, less than the smallest shown, not 0.0%", () => {
+    render(<UsageBar value={(1 / 65536) * 100} label="Usage" />);
+    expect(screen.getByText("<0.1%")).toBeInTheDocument();
+  });
+
   test("writes the value and draws the bar beside it, in its state colour", () => {
-    render(<UsageBar value={63.47} label="Usage" title="3/5" />);
+    render(<UsageBar value={63.47} label="Usage" />);
     expect(screen.getByText("63.5%")).toBeInTheDocument();
     const bar = screen.getByRole("progressbar", { name: "Usage" });
     expect(bar).toHaveAttribute("aria-valuenow", "63.5");

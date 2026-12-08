@@ -93,14 +93,6 @@ export function Table({
 }
 
 /**
- * The page of a list on a wide screen: as wide as its table needs, no wider than
- * the window, its toolbar and pager over the width of the table. The columns of a
- * table filling a wide window drift apart, their row too long to be read across.
- * For the root of a page of a list, whose side panel slides over it.
- */
-export const LIST_PAGE_FIT = "2xl:w-fit 2xl:max-w-full";
-
-/**
  * The root of a page of a list whose rows scroll in their table (`sticky`), its
  * tools above held in view. On a small screen, a phone upright or on its side, those
  * tools and the intro of the page left only a few rows to see: there, the rows run
@@ -224,9 +216,10 @@ export function toggleCheckbox(row: HTMLElement): boolean {
   return true;
 }
 
-/** The next row of `row`'s body that opens something, by `key`: Up, Down, Home or End; null if none. */
+/** The next row of `row`'s table that opens something, by `key`: Up, Down, Home or End; null if none. */
 function rowBy(row: HTMLElement, key: string): HTMLElement | null {
-  const rows = [...(row.parentElement?.querySelectorAll<HTMLElement>(":scope > tr[tabindex='0']") ?? [])];
+  // Of the whole table: its rows may be in several bodies, a group of rows each.
+  const rows = [...(row.closest("table")?.querySelectorAll<HTMLElement>(":scope > tbody > tr[tabindex='0']") ?? [])];
   const at = rows.indexOf(row);
   switch (key) {
     case "ArrowDown":

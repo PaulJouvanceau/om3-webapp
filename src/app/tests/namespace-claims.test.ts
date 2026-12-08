@@ -45,12 +45,21 @@ describe("limits", () => {
     expect(toInput("network", "10")).toEqual({ amount: "10", unit: "g" });
     expect(toInput("cpu", undefined).amount).toBe("");
   });
+
+  test("an edit of a network claim not a count of addresses starts empty", () => {
+    expect(toInput("network", "ten")).toEqual({ amount: "", unit: "g" });
+  });
 });
 
 describe("writes", () => {
   test("a new claim goes after the highest section", () => {
     expect(nextSection([])).toBe("claim#1");
     expect(nextSection([{ type: "cpu", section: "claim#2" }, { type: "pool", section: "claim#7" }])).toBe("claim#8");
+  });
+
+  test("a claim of no section, or of another, counts for none", () => {
+    expect(nextSection([{ type: "cpu" }, { type: "pool", section: "other#9" }])).toBe("claim#1");
+    expect(nextSection([{ type: "cpu" }, { type: "pool", section: "claim#3" }])).toBe("claim#4");
   });
 
   test("the operations of a claim: all its section, the default removed when emptied", () => {

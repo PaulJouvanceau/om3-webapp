@@ -97,4 +97,14 @@ describe('paced-fetch', () => {
         expect((await r).status).toBe(429);
         expect(global.fetch).toHaveBeenCalledTimes(MAX_ATTEMPTS);
     });
+
+    test('reset while requests wait: the pending turn cancelled, nothing more sent', async () => {
+        global.fetch = vi.fn(() => Promise.resolve(answer(200)));
+        Array.from({length: PACE.burst + 3}, (_, i) => pacedFetch(`/api/x${i}`, {method: 'POST'}));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(global.fetch).toHaveBeenCalledTimes(PACE.burst);
+        resetPacing();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(global.fetch).toHaveBeenCalledTimes(PACE.burst);
+    });
 });

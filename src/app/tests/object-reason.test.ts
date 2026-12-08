@@ -142,6 +142,25 @@ describe("why an object is not up", () => {
     });
   });
 
+  test("a warning a resource logs: said with its resource, in its own words, no key to translate", () => {
+    const at = "2026-10-28T10:00:00Z";
+    const events: ObjectEvents = {
+      object: { avail: "warn", overall: "warn", topology: "failover", orchestrate: "no" },
+      instances: {
+        n1: {
+          avail: "warn",
+          overall: "warn",
+          resources: { "app#1": { status: "warn", log: [{ level: "warn", message: "pid file stale" }] } },
+        },
+      },
+      monitors: { n1: { state: "idle", updated_at: at } },
+      configs: undefined,
+    };
+    const reason = objectReason("root/svc/app", events);
+    expect(reason).toMatchObject({ level: "warn", text: "app#1: pid file stale", subject: "app#1" });
+    expect(reason).not.toHaveProperty("say");
+  });
+
   test("kept while what it is read from does not change", () => {
     const events = eventsOf(dns);
     const first = cachedReason("system/svc/dns", events);

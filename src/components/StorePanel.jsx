@@ -189,10 +189,18 @@ function shareText(t, share) {
     return share.includes("*") ? t("stores.everyNamespace") : share.join(", ");
 }
 
-/** Where a store is declared: the cluster configuration, or a sec, opening it. */
+/** Where a store is declared: the cluster configuration, a sec or its store object, opening them. */
 export function StoreSourceText({source}) {
     const {t} = useTranslation();
     if (source.kind === "cluster") return t("stores.source.cluster");
+    if (source.kind === "object") {
+        return (
+            <span className="inline-flex flex-wrap items-center gap-1">
+                {t("stores.source.object")}
+                <CrossLink kind="object" id={source.path}>{source.path}</CrossLink>
+            </span>
+        );
+    }
     return (
         <span className="inline-flex flex-wrap items-center gap-1">
             {t("stores.source.sec")}
@@ -735,11 +743,19 @@ const snapshotsInUse = async (ref) => ((await read(URL_STORE)).items ?? []).find
 /**
  * The configuration of a store: one of the cluster configuration its section
  * (`SectionConfig`), root editing it, modifying it in the store wizard, deleting it;
- * one of a sec said so, opening the sec, where it is configured.
+ * one of a sec or a store object said so, opening the object, where it is configured.
  */
 export function StoreConfig({name, onDeleted}) {
     const {t} = useTranslation();
     const source = storeSource(name);
+    if (source.kind === "object") {
+        return (
+            <p className="text-ink-muted">
+                {t("stores.panel.ofObject")}{" "}
+                <CrossLink kind="object" id={source.path} tab="config">{source.path}</CrossLink>
+            </p>
+        );
+    }
     if (source.kind === "sec") {
         return (
             <p className="text-ink-muted">

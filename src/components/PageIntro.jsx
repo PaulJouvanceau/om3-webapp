@@ -43,7 +43,8 @@ export function PageIntro() {
                         type="button"
                         aria-expanded={expanded}
                         onClick={() => setReadPage(expanded ? null : page)}
-                        className="flex w-full items-start gap-1 text-left"
+                        // For a finger, 24px high at least: a line of text is 20px.
+                        className="flex w-full items-start gap-1 text-left pointer-coarse:min-h-6"
                     >
                         <span className={cn("min-w-0 flex-1", !expanded && "truncate")}>{text}</span>
                         <ChevronDownIcon aria-hidden="true" className={cn("mt-1 h-3.5 w-3.5 shrink-0 text-ink-muted", expanded && "rotate-180")}/>

@@ -2,7 +2,7 @@ import React from "react";
 import {useTranslation} from "react-i18next";
 import useEventStore from "../hooks/useEventStore.js";
 import {useObjectData} from "../hooks/useObjectData";
-import {useKeyStats} from "../hooks/useKeyStats";
+import {useDatastore, useKeyStats} from "../hooks/useKeyStats";
 import {Cell} from "../ui/components/Table";
 import {NotProvisionedMark as PMark} from "../ui/components/StateMarks";
 import {FrozenMark} from "../ui/components/FrozenMark";
@@ -85,8 +85,8 @@ export const FlexBadge = ({min, max, target}) => {
 /** The look of the small badge over a path, or over the name of a namespace. */
 export const BADGE = "inline-flex h-4 shrink-0 items-center rounded-sm border border-line-strong px-0.5 text-[0.6875rem] leading-none font-medium text-ink-muted";
 
-/** The kinds of the objects holding keys others install from. */
-const DATASTORE_KINDS = ["cfg", "sec"];
+/** The kinds of the objects holding keys others use: install from, pull with, back up to. */
+const DATASTORE_KINDS = ["cfg", "sec", "registry", "store"];
 
 /**
  * The orchestrate and the topology of an object as one small badge over its path,
@@ -206,37 +206,103 @@ export const PropertyCells = ({objectName, narrow = false, columns = ["orchestra
 };
 
 /**
- * How many keys a cfg, sec or usr object holds, and their size as stored: read for
- * the rows shown only (useKeyStats). Nothing while read, a dash for an object
- * without keys of its own, the cluster object say.
+ * The columns of the lists of the objects holding keys, which have no status, as
+ * `om <kind> ls` shows them: their keys, how many and their size as stored, and
+ * the namespaces they are shared with; first, the server of a registry and the
+ * user its pulls log in as, the type of a store and where it keeps the backups.
  */
-export const KeyCells = ({objectName}) => {
+const KEY_COLUMNS = ["keys", "keysSize", "share"];
+const DATASTORE_COLUMNS = {
+    registries: ["server", "username", ...KEY_COLUMNS],
+    stores: ["storeType", "url", ...KEY_COLUMNS],
+};
+export const datastoreColumnsOf = (list) => DATASTORE_COLUMNS[list] ?? KEY_COLUMNS;
+
+/** The columns of numbers, right-aligned. */
+const NUMERIC_COLUMNS = ["keys", "keysSize"];
+export const isNumericDatastoreColumn = (column) => NUMERIC_COLUMNS.includes(column);
+
+/** The share of an object holding keys: "*" every namespace, the namespaces named, or none but its own. */
+export const ShareText = ({share}) => {
+    const {t} = useTranslation();
+    if (!share?.length) return <span className="text-ink-muted">–</span>;
+    if (share.includes("*")) return t("objects.share.all");
+    return share.join(", ");
+};
+
+/**
+ * The cells of an object holding keys, `columns` of datastoreColumnsOf: its keys,
+ * how many and their size as stored, as its status publishes them (useKeyStats;
+ * from an older daemon, read for the rows shown only, nothing while read), the
+ * namespaces it is shared with, the server and user of a registry, the type and
+ * url of a store. A dash for what the object has none of: the keys of the cluster
+ * object, a registry with no user.
+ */
+export const DatastoreCells = ({objectName, columns = KEY_COLUMNS}) => {
     const {i18n} = useTranslation();
     const stats = useKeyStats(objectName);
+    const share = useDatastore(objectName)?.share;
+    const registry = useEventStore((s) => s.objectStatus?.[objectName]?.registry);
+    const store = useEventStore((s) => s.objectStatus?.[objectName]?.store);
     const dash = <span className="text-ink-muted">–</span>;
+    const text = (value) => (value ? value : dash);
+    const cell = (column) => {
+        switch (column) {
+            case "keys":
+                return stats === null ? "" : stats === undefined ? dash : stats.count;
+            case "keysSize":
+                return stats === null ? "" : stats === undefined ? dash : stats.size > 0 ? formatBytes(stats.size, i18n.language) : "0 B";
+            case "share":
+                return <ShareText share={share}/>;
+            case "server":
+                return text(registry?.server);
+            case "username":
+                return text(registry?.username);
+            case "storeType":
+                return text(store?.type);
+            case "url":
+                return text(store?.url);
+            default:
+                return null;
+        }
+    };
     return (
         <>
-            <Cell numeric className="tabular-nums">{stats === null ? "" : stats === undefined ? dash : stats.count}</Cell>
-            <Cell numeric className="whitespace-nowrap tabular-nums">
-                {stats === null ? "" : stats === undefined ? dash : stats.size > 0 ? formatBytes(stats.size, i18n.language) : "0 B"}
-            </Cell>
+            {columns.map((column) => (
+                <Cell
+                    key={column}
+                    numeric={isNumericDatastoreColumn(column)}
+                    className={column === "url" ? "break-all" : "whitespace-nowrap tabular-nums"}
+                    data-column={column}
+                >
+                    {cell(column)}
+                </Cell>
+            ))}
         </>
     );
 };
 
-/** The status cell of an object row, read on its own from the store: its availability and marks. */
-export const ObjectStatusCell = ({objectName}) => {
+/** The keys of an object, how many and their size: the first two cells of DatastoreCells. */
+export const KeyCells = ({objectName}) => <DatastoreCells objectName={objectName} columns={["keys", "keysSize"]}/>;
+
+/** The status of an object, read on its own from the store: its availability and marks. */
+export const ObjectStatusMarks = ({objectName}) => {
     const objectData = useObjectData(objectName);
     const isDegraded = useEventStore((s) => s.objectStatus?.[objectName]?.overall === "warn");
     return (
-        <Cell className="whitespace-nowrap">
-            <StatusMarks
-                avail={objectData.avail}
-                isDegraded={isDegraded}
-                isNotProvisioned={objectData.isNotProvisioned}
-                frozen={objectData.frozen}
-                globalExpect={objectData.globalExpect}
-            />
-        </Cell>
+        <StatusMarks
+            avail={objectData.avail}
+            isDegraded={isDegraded}
+            isNotProvisioned={objectData.isNotProvisioned}
+            frozen={objectData.frozen}
+            globalExpect={objectData.globalExpect}
+        />
     );
 };
+
+/** The status cell of an object row (ObjectStatusMarks). */
+export const ObjectStatusCell = ({objectName}) => (
+    <Cell className="whitespace-nowrap">
+        <ObjectStatusMarks objectName={objectName}/>
+    </Cell>
+);

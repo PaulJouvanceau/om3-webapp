@@ -142,6 +142,12 @@ describe("apiFetch", () => {
         });
     });
 
+    test("a network failure telling nothing: a network error said", async () => {
+        fetch.mockRejectedValueOnce(new Error(""));
+
+        await expect(readStatus(token)).rejects.toMatchObject({name: 'ApiError', message: "Network error", body: null});
+    });
+
     test("works without token when token is not provided", async () => {
         const mockData = {status: "ok"};
 
@@ -499,6 +505,11 @@ describe("getResponseErrorMessage", () => {
         expect(result).toBe("bar | qux");
     });
 
+    test("a field not a text among them said as JSON", async () => {
+        const response = {text: async () => JSON.stringify({code: 42, reason: "busy"})};
+        expect(await getResponseErrorMessage(response)).toBe("42 | busy");
+    });
+
     test("the detail of a problem of the daemon, before its title", async () => {
         const response = {text: async () => JSON.stringify({detail: "object not found", status: 404, title: "Not found"})};
         expect(await getResponseErrorMessage(response)).toBe("object not found");
@@ -529,5 +540,19 @@ describe("getResponseErrorMessage", () => {
         const response = {};
         const result = await getResponseErrorMessage(response);
         expect(result).toBeNull();
+    });
+
+    test("reads the JSON of a response that has no text method", async () => {
+        const response = {json: async () => ({detail: "from json"})};
+        expect(await getResponseErrorMessage(response)).toBe("from json");
+    });
+
+    test("no message when the JSON of a response without text cannot be read", async () => {
+        const response = {
+            json: async () => {
+                throw new SyntaxError("Unexpected token");
+            },
+        };
+        expect(await getResponseErrorMessage(response)).toBeNull();
     });
 });

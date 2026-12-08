@@ -484,6 +484,7 @@ describe('ObjectDetail Component', () => {
             [undefined, undefined, ''],
             ['notfound', {resources: {}, encap: {c1: {resources: {}}}}, ''],
             ['rid1', {resources: {}, encap: {}}, ''],
+            ['rid1', {resources: {}}, ''],
             ['rid1', {resources: {rid1: {type: 'disk.disk'}}}, 'disk.disk'],
             ['rid2', {resources: {rid2: {type: 'fs.flag'}}}, 'fs.flag'],
             ['rid2', {
@@ -579,6 +580,27 @@ describe('ObjectDetail Component', () => {
         const node2 = screen.getByRole('group', {name: 'Instance on node node2'});
         expect(node2.querySelector('[data-state]')).toHaveAttribute('data-state', 'down');
         expect(within(node2).queryByText('frozen')).not.toBeInTheDocument();
+    });
+
+    test('an instance reporting no avail: said unknown', async () => {
+        const state = buildState();
+        delete state.objectInstanceStatus['root/svc/svc1'].node1.avail;
+        setStoreState(state);
+        renderSvc();
+        const node1 = await screen.findByRole('group', {name: 'Instance on node node1'});
+        expect(node1.querySelector('[data-state]')).toHaveAttribute('data-state', 'unknown');
+        expect(within(node1).getByText('unknown')).toHaveClass('sr-only');
+    });
+
+    test('embedded, an object of no instance: said so, no title of its own', async () => {
+        setStoreState({...emptyState(), objectInstanceStatus: {'root/svc/svc1': {}}});
+        render(
+            <MemoryRouter>
+                <ObjectDetail path="root/svc/svc1" embedded/>
+            </MemoryRouter>
+        );
+        expect(await screen.findByText('No information available for object.')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'root/svc/svc1'})).toBeNull();
     });
 
     test('getObjectStatus handles missing global_expect (none)', async () => {
@@ -858,6 +880,36 @@ describe('ObjectDetail Component', () => {
                 expect.objectContaining({method: 'POST'})
             );
         });
+    });
+
+    test('an instance action confirmed after its instance went: sent nothing', async () => {
+        setStoreState(buildState());
+        const {rerender} = renderSvc();
+        await waitForNode('node2');
+        await user.click(screen.getByRole('button', {name: /Node node2 actions/i}));
+        await user.click(getMenuItemByLabel('Start', screen.getByRole('menu', {name: 'Node node2 actions'})));
+        const dialog = await findActionDialog();
+
+        const state = buildState();
+        delete state.objectInstanceStatus['root/svc/svc1'].node2;
+        setStoreState(state);
+        rerenderSvc(rerender);
+        await waitFor(() => expect(screen.queryByText('node2')).not.toBeInTheDocument());
+
+        await confirmDialog(dialog);
+        await waitFor(() => expect(actionDialogs()).toHaveLength(0));
+        expect(global.fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({method: 'POST'}));
+    });
+
+    test('given where to open the logs of an instance, there they open: no drawer of its own', async () => {
+        const onOpenLogs = vi.fn();
+        mockUseParams.mockReturnValue({});
+        render(<MemoryRouter><ObjectDetail path="root/svc/svc1" onOpenLogs={onOpenLogs}/></MemoryRouter>);
+        await waitForNode('node1');
+        await user.click(screen.getByRole('button', {name: 'View logs for instance svc1 on node node1'}));
+        expect(onOpenLogs).toHaveBeenCalledWith('node1');
+        expect(screen.queryByTestId('logs-viewer')).not.toBeInTheDocument();
+        expect(logsPanel()).toHaveAttribute('inert');
     });
 
     // ── Individual node actions ───────────────────────────────────────────

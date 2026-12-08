@@ -252,6 +252,22 @@ describe('WhoAmI', () => {
         expect(global.fetch.mock.calls.some(([url]) => String(url).includes('github'))).toBe(false);
     });
 
+    test('the latest release said loading while GitHub has not answered, none told before', async () => {
+        setupMocks({appVersion: null});
+        const github = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation((url) => (String(url).includes('github') ? new Promise(() => {}) : github(url)));
+        renderComponent();
+        expect(await screen.findByText('vLoading...')).toBeInTheDocument();
+        expect(screen.queryByText('vUnknown')).toBeNull();
+    });
+
+    test('the latest release the very version built: said to be this version', async () => {
+        setupMocks({appVersion: null, githubData: [{tag_name: APP_VERSION}]});
+        renderComponent();
+        const mark = await screen.findByText('this version');
+        expect(mark.closest('dd')).toHaveTextContent(`v${APP_VERSION.replace(/^v/, '')}this version`);
+    });
+
     describe('app version', () => {
         const versionCases = [
             {
@@ -371,6 +387,15 @@ describe('WhoAmI', () => {
 
             expect(await screen.findByRole('button', {name: 'Dark'})).toHaveAttribute('aria-pressed', 'true');
         });
+
+        test('dark mode on, Light pressed: the theme toggled back', async () => {
+            setupMocks({isDarkMode: true});
+            renderComponent();
+            fireEvent.click(await screen.findByRole('button', {name: 'Light'}));
+            expect(mockToggleDarkMode).toHaveBeenCalledTimes(1);
+            fireEvent.click(screen.getByRole('button', {name: 'Dark'}));
+            expect(mockToggleDarkMode).toHaveBeenCalledTimes(1);
+        });
     });
 
     describe('language', () => {
@@ -390,6 +415,13 @@ describe('WhoAmI', () => {
             expect(screen.getByRole('combobox', {name: 'Langue'})).toHaveValue('fr');
             expect(mockLocalStorage.setItem).toHaveBeenCalledWith('om3.language', 'fr');
             expect(document.documentElement.lang).toBe('fr');
+        });
+
+        test('a language of the page not offered: the picker on English', async () => {
+            await i18n.changeLanguage('de');
+            setupMocks();
+            renderComponent();
+            expect(await screen.findByRole('combobox', {name: 'Language'})).toHaveValue('en');
         });
     });
 

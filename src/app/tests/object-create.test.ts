@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { knownPath, objectPath, pathErrors, withId } from "../object-create";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { knownPath, newId, objectPath, pathErrors, withId } from "../object-create";
 
 describe("the path of a new object, as om checks it", () => {
   test("a valid path has no error, the root namespace by default", () => {
@@ -18,6 +18,10 @@ describe("the path of a new object, as om checks it", () => {
     ["sec", "reserved"],
   ])("the name %s is refused: %s", (name, error) => {
     expect(pathErrors("ns1", "svc", name).name).toBe(error);
+  });
+
+  test("a scaler slice number with no name after it is an empty name", () => {
+    expect(pathErrors("ns1", "svc", "2.").name).toBe("empty");
   });
 
   test("namespace is a svc name the root namespace keeps; elsewhere it is free", () => {
@@ -76,5 +80,27 @@ describe("withId", () => {
 
   test("a configuration without a DEFAULT section gets one first", () => {
     expect(withId("[fs#1]\ntype = flag\n", "abc")).toBe("[DEFAULT]\nid = abc\n\n[fs#1]\ntype = flag\n");
+  });
+});
+
+describe("newId", () => {
+  const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("a random UUID, as the browser makes it", () => {
+    expect(newId()).toMatch(UUID_V4);
+  });
+
+  test("no randomUUID, outside a secure context: a version 4 UUID made of random bytes", () => {
+    const getRandomValues = vi.fn((bytes: Uint8Array) => bytes.fill(0xff));
+    vi.stubGlobal("crypto", { getRandomValues });
+    expect(newId()).toBe("ffffffff-ffff-4fff-bfff-ffffffffffff");
+    expect(getRandomValues).toHaveBeenCalledTimes(1);
+    getRandomValues.mockImplementation((bytes: Uint8Array) => bytes.fill(0));
+    expect(newId()).toBe("00000000-0000-4000-8000-000000000000");
+    expect(newId()).toMatch(UUID_V4);
   });
 });

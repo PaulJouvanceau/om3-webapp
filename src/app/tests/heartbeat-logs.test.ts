@@ -84,4 +84,14 @@ describe("heartbeat logs", () => {
       ],
     });
   });
+
+  test("a node reporting no streams yet, or a stream no peer yet: no watcher of theirs named", () => {
+    const status: HeartbeatStatus = {
+      ...STATUS,
+      n3: undefined,
+      n4: {},
+      n5: { streams: [{ id: "hb#2.rx", type: "disk" }] },
+    };
+    expect(heartbeatLogs(status, { hb: "hb#2" }, true).filters).toEqual(heartbeatLogs(STATUS, { hb: "hb#2" }, true).filters);
+  });
 });

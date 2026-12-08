@@ -11,8 +11,9 @@ import AiActivityBadge from "./AiActivityBadge.jsx";
 
 /**
  * The menu, in two sections. The cluster: its links (the heartbeats), nodes,
- * namespaces, networks, pools and the resources of all its objects. The objects: their title opens all of them, then
- * a list per kind. Names alone, no icon, but the assistant's, as oc3 shows it. The
+ * namespaces, networks, pools, stores and arrays, what it is made of. The objects:
+ * their title opens all of them, then a list per kind, then their instances and
+ * their resources, the objects broken down by node and by resource. Names alone, no icon, but the assistant's, as oc3 shows it. The
  * cluster overview and the user page are reached from the top bar: the logo and
  * the user button. `id` keys the alert of an entry; `labelKey` is the catalog key
  * of its name; `list`, the list of the Objects page it opens; `assistant`, the
@@ -37,7 +38,6 @@ export const NAV_SECTIONS = [
             {id: "pools", to: "/pools", labelKey: "nav.routes.pools"},
             {id: "stores", to: "/stores", labelKey: "nav.routes.stores"},
             {id: "arrays", to: "/arrays", labelKey: "nav.routes.arrays"},
-            {id: "resources", to: "/resources", labelKey: "nav.routes.resources"},
         ],
     },
     {
@@ -54,12 +54,17 @@ export const NAV_SECTIONS = [
         id: "objects-any",
         to: listUrl(ALL_LIST),
         list: ALL_LIST,
-        entries: OBJECT_LISTS.map((list) => ({
-            id: `objects-${list}`,
-            to: listUrl(list),
-            labelKey: `objects.lists.${list}`,
-            list,
-        })),
+        entries: [
+            ...OBJECT_LISTS.map((list) => ({
+                id: `objects-${list}`,
+                to: listUrl(list),
+                labelKey: `objects.lists.${list}`,
+                list,
+            })),
+            // The objects broken down further: an instance each, on its node; then a resource each.
+            {id: "instances", to: "/instances", labelKey: "nav.routes.instances"},
+            {id: "resources", to: "/resources", labelKey: "nav.routes.resources"},
+        ],
     },
     {
         // The assistant, then the words of OpenSVC, said plainly, then its book.
@@ -185,7 +190,7 @@ function NavSection({section, alerts, onNavigate, assistant}) {
                         to={section.to}
                         onClick={onNavigate}
                         aria-current={current ? "page" : undefined}
-                        className={cn(TITLE, "group flex items-center gap-0.5 rounded-(--radius-control) hover:text-ink", current && CURRENT)}
+                        className={cn(TITLE, "group flex items-center gap-0.5 rounded-(--radius-control) hover:text-ink pointer-coarse:min-h-6", current && CURRENT)}
                     >
                         {t(section.labelKey)}
                         {/* A caret after its name: a page it opens, not a heading alone (the help's), even

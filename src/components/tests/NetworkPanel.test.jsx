@@ -118,6 +118,47 @@ describe('the network panel', () => {
         await screen.findByRole('group', {name: /^Sketch of the network/});
     });
 
+    /** The daemon answering `u` as `answer` says (a Response, or undefined to answer as usual). */
+    const answering = (answer) => {
+        const usual = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (await answer(String(url), options)) ?? usual(url, options));
+    };
+    const jsonOf = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
+
+    test('a network the daemon does not know: said so; its read failing: why', async () => {
+        const {unmount} = renderIn(<NetworkOverview name="nope"/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('No network nope.');
+        unmount();
+        answering((u) => (u.startsWith('/api/network?name=') ? jsonOf({detail: 'down'}, 500) : undefined));
+        renderIn(<NetworkOverview name="backend3"/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Could not read the network: /);
+    });
+
+    test('answers listing nothing: no network, no address, no setup; a network of no count, none used', async () => {
+        answering((u) => (u.startsWith('/api/network?name=nolist') || u.startsWith('/api/network/ip') || u.startsWith('/api/network/node')
+            ? jsonOf({})
+            : u.startsWith('/api/network?name=bare') ? jsonOf({items: [{name: 'bare', type: 'bridge', network: '10.9.0.0/24', size: 256}]}) : undefined));
+        const {unmount} = renderIn(<NetworkOverview name="nolist"/>);
+        expect(await screen.findByRole('alert')).toHaveTextContent('No network nolist.');
+        unmount();
+        renderIn(<NetworkOverview name="bare"/>);
+        const usage = await screen.findByRole('region', {name: 'Usage'});
+        expect(within(usage).getByRole('group', {name: 'Usage of bare'})).toHaveTextContent('0.0%0 used0 free');
+        const sketch = await screen.findByRole('group', {name: /^Sketch of the network/});
+        expect(within(sketch).queryAllByRole('button')).toEqual([]);
+    });
+
+    test('a network telling no use: deleted without a word of addresses in use', async () => {
+        mockGrants.value = {root: null};
+        answering((u) => (u.startsWith('/api/network?name=backend3') ? jsonOf({items: [{name: 'backend3', size: 1024}]}) : undefined));
+        renderIn(<NetworkConfig name="backend3"/>);
+        fireEvent.click(await screen.findByRole('button', {name: 'Delete the network'}));
+        const dialog = screen.getByRole('dialog', {name: 'Delete the network backend3?'});
+        await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => String(u).startsWith('/api/network?name=backend3'))).toBe(true));
+        await act(async () => {});
+        expect(within(dialog).queryByText(/addresses of it are in use/)).toBeNull();
+    });
+
     test('the ring in the colour of the usage: none used, its track alone', () => {
         const {unmount} = render(<UsageRing used={0} size={256} free={256} label="u"/>);
         expect(document.querySelectorAll('circle')).toHaveLength(1);
@@ -125,6 +166,11 @@ describe('the network panel', () => {
         unmount();
         render(<UsageRing used={230} size={256} free={26} label="u"/>);
         expect(document.querySelector('[data-usage-ring]')).toHaveAttribute('data-usage-ring', 'down');
+    });
+
+    test('one address of 65,536 used: less than the smallest share shown, not none', () => {
+        render(<UsageRing used={1} size={65536} free={65535} label="u"/>);
+        expect(screen.getByRole('group', {name: 'u'})).toHaveTextContent(/^<0\.1%/);
     });
 
     test('the sketch: the range over the nodes, a box a node with its subnet, routed between them, its objects under each opening their panel', async () => {

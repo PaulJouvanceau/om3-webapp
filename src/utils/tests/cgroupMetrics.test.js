@@ -29,6 +29,16 @@ describe('parsePrometheusText', () => {
         expect(sample.labels.a).toBe('x"y\\z');
     });
 
+    test('turns an escaped n in a label value into a newline', () => {
+        const [sample] = parsePrometheusText('m{a="one\\ntwo"} 1');
+        expect(sample.labels.a).toBe('one\ntwo');
+    });
+
+    test('reads -Inf, and skips lines that are no sample', () => {
+        const samples = parsePrometheusText('m -Inf\n{bad} 1\n');
+        expect(samples).toEqual([{name: 'm', labels: {}, value: -Infinity}]);
+    });
+
     test('tolerates an empty body', () => {
         expect(parsePrometheusText('')).toEqual([]);
         expect(parsePrometheusText(undefined)).toEqual([]);

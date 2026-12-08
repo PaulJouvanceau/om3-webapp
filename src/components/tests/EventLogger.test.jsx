@@ -1243,6 +1243,43 @@ describe('EventLogger Component', () => {
             vi.useRealTimers();
         });
 
+        test('closed while dragged: the height waiting to be applied dropped with it', async () => {
+            vi.useFakeTimers();
+            const {unmount} = renderWithTheme(<EventLogger/>);
+            openDrawer();
+            act(() => vi.advanceTimersByTime(300));
+            const handle = screen.getByLabelText(/Resize handle/i);
+            act(() => fireEvent.mouseDown(handle, {clientY: 100}));
+            const before = vi.getTimerCount();
+            act(() => fireEvent.mouseMove(document, {clientY: 40}));
+            expect(vi.getTimerCount()).toBe(before + 1);
+            unmount();
+            expect(vi.getTimerCount()).toBeLessThanOrEqual(before);
+            vi.useRealTimers();
+        });
+
+        test('gone while dragged: the page selectable, touchable and scrollable again', () => {
+            const {unmount} = renderWithTheme(<EventLogger/>);
+            openDrawer();
+            act(() => fireEvent.mouseDown(screen.getByLabelText(/Resize handle/i), {clientY: 100}));
+            expect(document.body.style.userSelect).toBe('none');
+            expect(document.body.style.touchAction).toBe('none');
+            expect(document.body.style.overflow).toBe('hidden');
+            unmount();
+            expect(document.body.style.userSelect).toBe('');
+            expect(document.body.style.touchAction).toBe('');
+            expect(document.body.style.overflow).toBe('');
+        });
+
+        test('gone, not dragged: the page styles of others left alone', () => {
+            const {unmount} = renderWithTheme(<EventLogger/>);
+            openDrawer();
+            document.body.style.overflow = 'hidden';
+            unmount();
+            expect(document.body.style.overflow).toBe('hidden');
+            document.body.style.overflow = '';
+        });
+
         test('rapid successive mouse moves clear previous resize timeout', async () => {
             vi.useFakeTimers();
             renderWithTheme(<EventLogger/>);
@@ -1675,5 +1712,197 @@ describe('EventLog', () => {
             // Read from the top: not following.
             expect(screen.getByRole('button', {name: 'Follow'})).toBeInTheDocument();
         });
+
+        test('a line opened and closed by Enter or Space, not by another key', async () => {
+            useEventLogStore.mockReturnValue(mockStore({eventLogs: [event('1', 1, 'ns1/svc/a')]}));
+            render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+            await waitFor(() => expect(lines()).toHaveLength(1));
+            const toggle = within(lines()[0]).getByRole('button');
+            fireEvent.keyDown(toggle, {key: 'a'});
+            expect(toggle).toHaveAttribute('aria-expanded', 'false');
+            fireEvent.keyDown(toggle, {key: 'Enter'});
+            expect(toggle).toHaveAttribute('aria-expanded', 'true');
+            fireEvent.keyDown(toggle, {key: ' '});
+            expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        });
+
+        test('a deletion badged with the object its raw event names, else with its own path', async () => {
+            useEventLogStore.mockReturnValue(mockStore({eventLogs: [
+                makeLog({id: '3', eventType: 'ObjectDeleted', timestamp: at(3), data: {_rawEvent: '{"labels":{"path":"ns1/svc/raw"}}'}}),
+                makeLog({id: '2', eventType: 'ObjectDeleted', timestamp: at(2), data: {path: 'ns1/svc/own', _rawEvent: 'not json'}}),
+                makeLog({id: '1', eventType: 'ObjectDeleted', timestamp: at(1), data: {path: 'ns1/svc/plain', _rawEvent: '{"other":1}'}}),
+            ]}));
+            render(<EventLog eventTypes={['ObjectDeleted']} label="Events"/>);
+            await waitFor(() => expect(lines()).toHaveLength(3));
+            expect(lines().map((line) => line.querySelector('[data-meta]')?.textContent)).toEqual(['ns1/svc/plain', 'ns1/svc/own', 'ns1/svc/raw']);
+        });
+
+        test('the events shown downloaded as JSON lines, oldest first, named after what is followed', async () => {
+            const store = mockStore({
+                connected: true,
+                eventLogs: [
+                    makeLog({id: '3', eventType: 'InstanceStatusUpdated', timestamp: at(3), data: {path: 'ns1/svc/a', node: 'n1'}}),
+                    makeLog({id: '2', eventType: 'ObjectStatusUpdated', timestamp: at(2), data: {path: 'ns1/svc/a'}}),
+                    makeLog({id: '1', eventType: 'InstanceStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a', node: 'n2'}}),
+                ],
+            });
+            useEventLogStore.mockImplementation((selector) => (typeof selector === 'function' ? selector(store) : store));
+            const blobs = [];
+            const saved = {createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL};
+            const revokeObjectURL = vi.fn();
+            Object.assign(URL, {createObjectURL: vi.fn((blob) => {
+                blobs.push(blob);
+                return 'blob:events';
+            }), revokeObjectURL});
+            let anchor;
+            const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+                anchor = {href: this.href, download: this.download};
+            });
+            try {
+                render(<EventLog eventTypes={OBJECT_EVENT_TYPES} objectName="ns1/svc/a" label="Events"/>);
+                await waitFor(() => expect(lines()).toHaveLength(3));
+                fireEvent.change(screen.getByPlaceholderText('Search events…'), {target: {value: 'instancestatus'}});
+                await waitFor(() => expect(lines()).toHaveLength(2));
+                fireEvent.click(screen.getByRole('button', {name: 'Download the events shown'}));
+                expect(click).toHaveBeenCalledTimes(1);
+                expect(anchor.href).toBe('blob:events');
+                expect(anchor.download).toMatch(/^ns1_svc_a-events-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.ndjson$/);
+                expect(blobs[0].type).toBe('application/x-ndjson');
+                const text = await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.readAsText(blobs[0]);
+                });
+                expect(text.split('\n')).toEqual([
+                    JSON.stringify({timestamp: at(1), type: 'InstanceStatusUpdated', data: {path: 'ns1/svc/a', node: 'n2'}}),
+                    JSON.stringify({timestamp: at(3), type: 'InstanceStatusUpdated', data: {path: 'ns1/svc/a', node: 'n1'}}),
+                    '',
+                ]);
+                expect(revokeObjectURL).toHaveBeenCalledWith('blob:events');
+            } finally {
+                click.mockRestore();
+                Object.assign(URL, saved);
+                useEventLogStore.mockReset();
+            }
+        });
+    });
+});
+
+describe('EventLog as a feed, what the events and the store leave out', () => {
+    const at = (seconds) => new Date(Date.UTC(2026, 9, 17, 10, 0, seconds)).toISOString();
+    const lines = () => [...screen.getByRole('region', {name: 'Event list'}).querySelectorAll('.event-line')];
+    /** The store giving `store`, read whole or through a selector. */
+    const serve = (store) => useEventLogStore.mockImplementation((selector) => (typeof selector === 'function' ? selector(store) : store));
+
+    afterEach(() => {
+        useEventLogStore.mockReset();
+        useEventLogStore.mockImplementation(() => mockStore());
+    });
+
+    test('the events of a node: its own, by their node or its label; of another node or of no data, not', async () => {
+        serve(mockStore({eventLogs: [
+            makeLog({id: '5', eventType: 'CONNECTION_OPENED', timestamp: at(5), data: {}}),
+            makeLog({id: '4', eventType: 'NodeMonitorUpdated', timestamp: at(4), data: null}),
+            makeLog({id: '3', eventType: 'NodeStatusUpdated', timestamp: at(3), data: {node: 'n2'}}),
+            makeLog({id: '2', eventType: 'InstanceStatusUpdated', timestamp: at(2), data: {labels: {node: 'n1', path: 'ns1/svc/a'}}}),
+            makeLog({id: '1', eventType: 'NodeStatusUpdated', timestamp: at(1), data: {node: 'n1'}}),
+        ]}));
+        render(<EventLog eventTypes={['NodeStatusUpdated', 'InstanceStatusUpdated', 'NodeMonitorUpdated', 'CONNECTION_OPENED']} nodeName="n1" label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(2));
+        expect(lines().map((line) => line.querySelector('[data-tone]').textContent)).toEqual(['NodeStatusUpdated', 'InstanceStatusUpdated']);
+        // The node of an event by its label, on its column; its object, by its label too.
+        const second = lines()[1];
+        expect(second.querySelector('[data-node]')).toHaveTextContent('n1');
+        expect(second.querySelector('[data-meta]')).toHaveTextContent('ns1/svc/a');
+    });
+
+    test('an event of no id still a line of its own, opened on its own', async () => {
+        serve(mockStore({eventLogs: [
+            {eventType: 'ObjectStatusUpdated', timestamp: at(2), data: {data: {path: 'ns1/svc/b'}}},
+            {eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {data: {labels: {path: 'ns1/svc/a'}}}},
+        ]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(2));
+        expect(lines().map((line) => line.querySelector('[data-meta]').textContent)).toEqual(['ns1/svc/a', 'ns1/svc/b']);
+        fireEvent.click(within(lines()[0]).getByRole('button'));
+        expect(within(lines()[0]).getByRole('button')).toHaveAttribute('aria-expanded', 'true');
+        expect(within(lines()[1]).getByRole('button')).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('a search finds an event by the node of its labels', async () => {
+        serve(mockStore({eventLogs: [
+            makeLog({id: '1', eventType: 'InstanceStatusUpdated', timestamp: at(1), data: {labels: {node: 'alpha'}}}),
+            makeLog({id: '2', eventType: 'InstanceStatusUpdated', timestamp: at(2), data: {labels: {node: 'beta'}}}),
+        ]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(2));
+        fireEvent.change(screen.getByPlaceholderText('Search events…'), {target: {value: 'BETA'}});
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        expect(lines()[0].querySelector('[data-node]')).toHaveTextContent('beta');
+    });
+
+    test('no event yet: said so; an event of no data, a line with no object', async () => {
+        serve(mockStore({eventLogs: []}));
+        const {unmount} = render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        expect(await screen.findByText('No events logged')).toBeInTheDocument();
+        unmount();
+        serve(mockStore({eventLogs: [makeLog({id: '1', eventType: 'ObjectStatusUpdated', timestamp: at(1), data: null})]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        expect(lines()[0].querySelector('[data-meta]')?.textContent ?? '').toBe('');
+    });
+
+    test('in the drawer, events of no id: each a row of its own, opened on its own', async () => {
+        serve(mockStore({eventLogs: [
+            {eventType: 'ObjectStatusUpdated', timestamp: at(2), data: {path: 'ns1/svc/b'}},
+            {eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a'}},
+        ]}));
+        render(<EventLogger eventTypes={['ObjectStatusUpdated']} title="Event logger"/>);
+        await openDrawerAndWait();
+        const rows = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-expanded') && b.textContent.includes('ObjectStatusUpdated'));
+        await waitFor(() => expect(rows()).toHaveLength(2));
+        fireEvent.click(rows()[0]);
+        expect(rows().map((b) => b.getAttribute('aria-expanded'))).toEqual(['true', 'false']);
+    });
+
+    test('none matching the search: said so', async () => {
+        serve(mockStore({eventLogs: [makeLog({id: '1', eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a'}})]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        fireEvent.change(screen.getByPlaceholderText('Search events…'), {target: {value: 'nothing like it'}});
+        expect(await screen.findByText('No events match current filters')).toBeInTheDocument();
+    });
+
+    test('its actions: following left and taken again, the stream paused, the subscriptions opened', async () => {
+        const setPaused = vi.fn();
+        serve(mockStore({setPaused, eventLogs: [makeLog({id: '1', eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a'}})]}));
+        render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+        await waitFor(() => expect(lines()).toHaveLength(1));
+        fireEvent.click(screen.getByRole('button', {name: 'Following'}));
+        expect(screen.getByRole('button', {name: 'Follow'})).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(screen.getByRole('button', {name: 'Follow'}));
+        await waitFor(() => expect(screen.getByRole('button', {name: 'Following'})).toHaveAttribute('aria-pressed', 'true'));
+        fireEvent.click(screen.getByRole('button', {name: 'Pause'}));
+        expect(setPaused).toHaveBeenCalledWith(true);
+        fireEvent.click(screen.getByRole('button', {name: 'Manage subscriptions'}));
+        await waitFor(() => expect(screen.getByRole('dialog', {name: 'Event subscriptions', hidden: true})).not.toHaveAttribute('inert'));
+    });
+
+    test('downloaded, following nothing in particular: a file named after the events', async () => {
+        serve(mockStore({eventLogs: [makeLog({id: '1', eventType: 'ObjectStatusUpdated', timestamp: at(1), data: {path: 'ns1/svc/a'}})]}));
+        const createObjectURL = vi.fn(() => 'blob:events');
+        const revokeObjectURL = vi.fn();
+        vi.stubGlobal('URL', Object.assign(URL, {createObjectURL, revokeObjectURL}));
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+        try {
+            render(<EventLog eventTypes={OBJECT_EVENT_TYPES} label="Events"/>);
+            await waitFor(() => expect(lines()).toHaveLength(1));
+            fireEvent.click(screen.getByRole('button', {name: 'Download the events shown'}));
+            expect(click).toHaveBeenCalledTimes(1);
+            expect(click.mock.instances[0].download).toMatch(/^events-events-\d{4}-\d{2}-\d{2}T[\d-]+\.ndjson$/);
+        } finally {
+            click.mockRestore();
+            vi.unstubAllGlobals();
+        }
     });
 });

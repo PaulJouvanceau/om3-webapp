@@ -44,6 +44,12 @@ describe('authFetch', () => {
         expect(sentWith()).toEqual(['Bearer old', 'Bearer new']);
     });
 
+    test('headers given as a Headers object: kept, its Authorization replaced by the token', async () => {
+        fetch.mockResolvedValue(answer(200));
+        await authFetch('/api/x', {headers: new Headers({Accept: 'text/plain', Authorization: 'Bearer stale'})});
+        expect(fetch.mock.calls[0][1].headers).toEqual({accept: 'text/plain', Authorization: 'Bearer old'});
+    });
+
     test('refused, the session renewed, sent again once with the new token: its answer returned', async () => {
         const renew = renewTo('new');
         fetch.mockResolvedValueOnce(answer(401)).mockResolvedValueOnce(answer(200));

@@ -1,11 +1,18 @@
-import {useEffect, useState} from "react";
+import {useEffect, useMemo, useState} from "react";
 import useEventStore from "./useEventStore.js";
 import {URL_OBJECT} from "../config/apiPath.js";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
 import {authFetch} from "../services/auth-fetch.js";
 
 /** The kinds holding keys, whose keys are counted. */
-const KEYED_KINDS = ["cfg", "sec", "usr"];
+const KEYED_KINDS = ["cfg", "sec", "usr", "registry", "store"];
+
+/**
+ * What the daemon publishes of the keys of an object holding keys, in its status
+ * (`datastore`): how many, their size as stored, the
+ * namespaces it is shared with. Undefined from a daemon publishing none.
+ */
+export const useDatastore = (path) => useEventStore((s) => s.objectStatus?.[path]?.datastore);
 
 /**
  * The key count and size of each object read so far, by path: kept across the rows
@@ -43,13 +50,25 @@ async function readKeys(path) {
 }
 
 /**
- * How many keys a cfg, sec or usr object holds and their size as stored, the
- * encoding included (what /data/keys says of each): `{count, size}`, `null` while
- * read, `undefined` for an object of another kind or one that could not be read.
+ * How many keys an object holding keys (a cfg, a sec, a usr, a registry, a store)
+ * holds and their size as stored, the encoding included: `{count, size}`, as its
+ * status publishes them; from a daemon publishing none, as /data/keys says them,
+ * `null` while read. `undefined` for an object of another kind or one that could not
+ * be read.
  */
 export function useKeyStats(path) {
     const {kind} = parseObjectPath(path);
-    const keyed = KEYED_KINDS.includes(kind);
+    const published = useDatastore(path);
+    const fromStatus = useMemo(
+        () => (published ? {count: published.keys ?? 0, size: published.size ?? 0} : undefined),
+        [published],
+    );
+    const stats = useReadKeyStats(path, KEYED_KINDS.includes(kind) && !published);
+    return fromStatus ?? stats;
+}
+
+/** The key stats of `path` read from /data/keys, while `keyed`; `undefined` otherwise. */
+function useReadKeyStats(path, keyed) {
     const stamp = useEventStore((s) => (keyed ? stampOf(s.instanceConfig?.[path]) : ""));
     const key = `${path}#${stamp}`;
     const [stats, setStats] = useState(() => (keyed ? cached(path, stamp)?.value ?? null : undefined));

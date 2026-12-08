@@ -277,3 +277,130 @@ describe('NamespaceClaims: the wizard', () => {
         expect(await within(dialog()).findByText(/could not be written: .*requires the squatter grant/)).toBeInTheDocument();
     });
 });
+
+/** The daemon of the tests, but `fail` answering the requests it matches. */
+const failing = (match, fail) => {
+    const daemon = global.fetch;
+    global.fetch = vi.fn((url, options = {}) => (match(url, options.method ?? 'GET') ? fail() : daemon(url, options)));
+};
+
+describe('NamespaceClaims: what fails', () => {
+    test('the pools not read: said, the claims not listed', async () => {
+        failing((url) => url === '/api/pool', async () => new Response('{}', {status: 500}));
+        render(<NamespaceClaims namespace="prod"/>);
+        expect(await screen.findByText('Pool and network usage could not be read: /api/pool: HTTP 500')).toBeInTheDocument();
+        expect(line('Pooldefault')).toBeUndefined();
+    });
+
+    test('the claims of the namespace not read: none shown, the pools still', async () => {
+        failing((url) => url.endsWith('/nscfg/namespace/config/file'), async () => new Response('{}', {status: 500}));
+        render(<NamespaceClaims namespace="prod"/>);
+        await waitFor(() => expect(line('Poolshm')).toBeDefined());
+        expect(cells('Pooldefault').slice(0, 3)).toEqual(['Pooldefault', '10 GiB', '100 GiB (pool size, no claim)']);
+        expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
+    });
+
+    test('a write not reaching the daemon says why, in the wizard', async () => {
+        failing((url, method) => method === 'PATCH', () => Promise.reject(new TypeError('Failed to fetch')));
+        await renderClaims();
+        await waitFor(() => expect(line('Poolshm')).toBeDefined());
+        fireEvent.click(within(line('Poolshm')).getByRole('button', {name: 'Claim of shm'}));
+        fireEvent.change(within(dialog()).getByLabelText('Most it may take of shm'), {target: {value: '2'}});
+        next();
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Save the claim'}));
+        expect(await within(dialog()).findByText('The claim could not be written: Failed to fetch')).toBeInTheDocument();
+    });
+
+    test('a cpu claim reviewed with its default: what a container setting none gets said', async () => {
+        await renderClaims();
+        await waitFor(() => expect(line('CPU')).toBeDefined());
+        fireEvent.click(within(line('CPU')).getByRole('button', {name: 'Edit the claim of CPU'}));
+        next();
+        expect(within(dialog()).getByText(/A container setting no cap of its own gets/)).toHaveTextContent('50');
+        expect(within(dialog()).getByTestId('claim-preview')).toHaveTextContent('[claim#4] type = cpu limit = 400% default = 50%');
+    });
+
+    test('a removal refused says why, the dialog open, the button back', async () => {
+        refuse = 'requires the squatter grant';
+        await renderClaims();
+        await waitFor(() => expect(line('Pooldefault')).toBeDefined());
+        fireEvent.click(within(line('Pooldefault')).getByRole('button', {name: 'Remove the claim of default'}));
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Remove'}));
+        expect(await within(dialog()).findByText('The claim could not be removed: requires the squatter grant')).toBeInTheDocument();
+        expect(within(dialog()).getByRole('button', {name: 'Remove'})).toBeEnabled();
+    });
+
+    test('a removal not reaching the daemon says why', async () => {
+        failing((url, method) => method === 'PATCH', () => Promise.reject(new TypeError('Failed to fetch')));
+        await renderClaims();
+        await waitFor(() => expect(line('Pooldefault')).toBeDefined());
+        fireEvent.click(within(line('Pooldefault')).getByRole('button', {name: 'Remove the claim of default'}));
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Remove'}));
+        expect(await within(dialog()).findByText('The claim could not be removed: Failed to fetch')).toBeInTheDocument();
+    });
+});
+
+/** The daemon of the tests, but answering `url` with `body`. */
+const answering = (url, body) => failing((u, method) => u === url && method === 'GET', async () => new Response(JSON.stringify(body), {status: 200}));
+
+describe('NamespaceClaims: the less common paths', () => {
+    test('a pool nothing uses offered with none of it used; back from the pools to the types', async () => {
+        answering('/api/pool', {items: [...API['/api/pool'].items, {name: 'empty', size: 2 * GiB}]});
+        await renderClaims();
+        await waitFor(() => expect(line('Pooldefault')).toBeDefined());
+        fireEvent.click(screen.getByRole('button', {name: 'Add a claim'}));
+        fireEvent.click(within(dialog()).getByRole('radio', {name: /^Storage of a pool/}));
+        next();
+        expect(within(dialog()).getByText('0 B used of 2 GiB')).toBeInTheDocument();
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Back'}));
+        expect(within(dialog()).getByRole('radio', {name: /^Storage of a pool/})).toBeChecked();
+    });
+
+    test('a network not claimed yet offered to claim', async () => {
+        answering('/api/network', {items: [...API['/api/network'].items, {name: 'other', size: 256}]});
+        await renderClaims();
+        await waitFor(() => expect(line('Networkdefault')).toBeDefined());
+        fireEvent.click(screen.getByRole('button', {name: 'Add a claim'}));
+        fireEvent.click(within(dialog()).getByRole('radio', {name: /^Addresses of a network/}));
+        next();
+        expect(within(dialog()).getAllByRole('radio').map((r) => r.value)).toEqual(['other']);
+    });
+
+    test('a default of cpu not a number: said, no step further', async () => {
+        await renderClaims();
+        await waitFor(() => expect(line('CPU')).toBeDefined());
+        fireEvent.click(within(line('CPU')).getByRole('button', {name: 'Edit the claim of CPU'}));
+        fireEvent.change(within(dialog()).getByLabelText('Cpus of a container setting none (optional)'), {target: {value: 'x'}});
+        expect(within(dialog()).getByText('Enter a number greater than 0.')).toBeInTheDocument();
+        expect(within(dialog()).getByRole('button', {name: 'Next'})).toBeDisabled();
+    });
+
+    test('the wizard and the removal cancelled: closed, nothing written', async () => {
+        await renderClaims();
+        await waitFor(() => expect(cells('Memory').slice(0, 3)).toEqual(['Memory', '1 GiB', '4 GiB']));
+        fireEvent.click(screen.getByRole('button', {name: 'Add a claim'}));
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Cancel'}));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        // A claim of no name: said by its type.
+        fireEvent.click(within(line('Memory')).getByRole('button', {name: 'Remove the claim of Memory'}));
+        expect(dialog()).toHaveTextContent(/Memory/);
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Cancel'}));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    });
+
+    test('a write or a removal refused with no words: its status said', async () => {
+        failing((url, method) => method === 'PATCH', async () => new Response('', {status: 500}));
+        await renderClaims();
+        await waitFor(() => expect(line('Poolshm')).toBeDefined());
+        fireEvent.click(within(line('Poolshm')).getByRole('button', {name: 'Claim of shm'}));
+        fireEvent.change(within(dialog()).getByLabelText('Most it may take of shm'), {target: {value: '2'}});
+        next();
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Save the claim'}));
+        expect(await within(dialog()).findByText('The claim could not be written: HTTP 500')).toBeInTheDocument();
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Cancel'}));
+        fireEvent.click(within(line('Pooldefault')).getByRole('button', {name: 'Remove the claim of default'}));
+        fireEvent.click(within(dialog()).getByRole('button', {name: 'Remove'}));
+        expect(await within(dialog()).findByText('The claim could not be removed: HTTP 500')).toBeInTheDocument();
+    });
+});

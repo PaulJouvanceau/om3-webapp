@@ -37,7 +37,8 @@ import {Dialog} from "../ui/components/Dialog";
 import {useGrants, useIsRoot} from "../hooks/useGrants";
 import {Checkbox} from "../ui/components/Field";
 import {BoltIcon, CloseIcon} from "../ui/icons";
-import {INSTANCE_ACTIONS, RESOURCE_ACTIONS, actionLabel} from "../constants/actions";
+import {RESOURCE_ACTIONS, actionLabel, instanceActionsFor} from "../constants/actions";
+import {parseObjectPath} from "../utils/objectUtils.jsx";
 import {actionDescription, explainedMenu} from "../app/action-menu";
 import {SymbolHelp} from "../app/SymbolHelp";
 import {Term} from "../app/Term";
@@ -181,7 +182,7 @@ export function InstanceStatus({path, node}) {
     const failed = (monitor.state ?? "").endsWith("failed");
     const onInstance = {targets: [{node}], subject: t("statusBoard.subjects.instance", {path, where: node})};
     const instanceTypes = resources.map(([, r]) => r.type).filter(Boolean);
-    const instanceItems = [...(failed ? [CLEAR_ACTION] : []), ...INSTANCE_ACTIONS].map((a) => {
+    const instanceItems = [...(failed ? [CLEAR_ACTION] : []), ...instanceActionsFor(parseObjectPath(path).kind)].map((a) => {
         const variant = syncVariant(a.name, instanceTypes);
         return {
             key: a.name,

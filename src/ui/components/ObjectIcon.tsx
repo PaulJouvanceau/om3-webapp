@@ -67,7 +67,8 @@ export type ObjectKind =
   | "heartbeat"
   | "config"
   | "secret"
-  | "account";
+  | "account"
+  | "registry";
 
 /**
  * Pictogram and tint of an object kind. The same vocabulary in the menu, in panel
@@ -142,6 +143,9 @@ const KINDS: Record<ObjectKind, { Icon: typeof ServerIcon; className: string }> 
   secret: { Icon: LockIcon, className: "text-icon-dashboard" },
   // An om3 user object, not the collector's people in their salmon.
   account: { Icon: UserIcon, className: "text-icon-dashboard" },
+  // An image registry, where the images of the containers are pulled from: the
+  // cube of an image, in the neutral ink of the other objects holding credentials.
+  registry: { Icon: CubeIcon, className: "text-icon-dashboard" },
 };
 
 /**
@@ -154,6 +158,8 @@ const OM3_KINDS: Record<string, ObjectKind> = {
   cfg: "config",
   sec: "secret",
   usr: "account",
+  registry: "registry",
+  store: "store",
   ccfg: "cluster",
   nscfg: "namespace",
 };

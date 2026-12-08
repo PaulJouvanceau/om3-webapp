@@ -6,19 +6,21 @@ import { useListOffsets } from "../components/Table";
 /** The heights of the elements, by their tag or their tools mark. */
 const heights = { thead: 30, tools: 28 };
 
-function Page() {
+function Page({ bare = false }: { bare?: boolean }) {
   const page = useRef<HTMLDivElement>(null);
   useListOffsets(page);
   return (
     <div ref={page} data-testid="page">
-      <div data-list-tools="" />
-      <table>
-        <thead>
-          <tr>
-            <th>Name</th>
-          </tr>
-        </thead>
-      </table>
+      {!bare && <div data-list-tools="" />}
+      {!bare && (
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+            </tr>
+          </thead>
+        </table>
+      )}
     </div>
   );
 }
@@ -53,6 +55,24 @@ describe("list offsets", () => {
     heights.tools = 72;
     act(() => resized());
     expect(page.style.getPropertyValue("--list-tools")).toBe("72px");
+  });
+
+  test("a page of no header nor tools: both offsets none", () => {
+    const observed: Element[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(element: Element) {
+          observed.push(element);
+        }
+        disconnect() {}
+      },
+    );
+    const { getByTestId } = render(<Page bare />);
+    const page = getByTestId("page");
+    expect(page.style.getPropertyValue("--list-head")).toBe("0px");
+    expect(page.style.getPropertyValue("--list-tools")).toBe("0px");
+    expect(observed).toEqual([page]);
   });
 
   test("no ResizeObserver: nothing given, the lines under no offset", () => {

@@ -569,6 +569,26 @@ describe('NodesTable', () => {
             expect(actionPosts()[0][0]).toContain('/node-2/');
         });
 
+        test('a node not frozen in the selection is not unfrozen, the frozen ones are', async () => {
+            setStore({
+                nodeStatus: {
+                    ...createDefaultStore().nodeStatus,
+                    'node-2': {...createDefaultStore().nodeStatus['node-2'], frozen_at: '2023-01-01T00:00:00Z'},
+                },
+            });
+            global.fetch = vi.fn().mockResolvedValue({ok: true});
+            renderWithRouter(<NodesTable/>);
+            fireEvent.click(await screen.findByRole('checkbox', {name: 'select node-2'}));
+            await actOnFirstNode('Unfreeze');
+            fireEvent.click(screen.getByRole('button', {name: 'Confirm'}));
+            await waitFor(() => expect(tray()).toEqual([
+                ['unfreeze', 'node-2', 'succeeded', null],
+                ['unfreeze', 'node-1', 'refused', 'not frozen'],
+            ]));
+            expect(actionPosts()).toHaveLength(1);
+            expect(actionPosts()[0][0]).toContain('/node-2/');
+        });
+
         test('handles HTTP error response', async () => {
             global.fetch = vi.fn().mockResolvedValue({ok: false, status: 500});
             renderWithRouter(<NodesTable/>);
@@ -735,6 +755,50 @@ describe('NodesTable', () => {
             } finally {
                 scroll.mockRestore();
                 client.mockRestore();
+            }
+        });
+
+        test('the page resized: laid out again from the whole table; resized to the same width, left as it is', async () => {
+            // Every observer of the page told it was resized, as a browser tells them.
+            const observers = new Set();
+            const resized = () => observers.forEach((callback) => callback());
+            vi.stubGlobal('ResizeObserver', class {
+                constructor(callback) {
+                    this.callback = callback;
+                }
+
+                observe() {
+                    observers.add(this.callback);
+                }
+
+                disconnect() {
+                    observers.delete(this.callback);
+                }
+            });
+            let width = 2000;
+            const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => width);
+            const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+            try {
+                const {unmount} = renderWithRouter(<NodesTable/>);
+                await screen.findByTestId('props-node-1');
+                const headers = () => screen.getAllByRole('columnheader').length;
+                // Overflowing: scaled down to its smallest.
+                expect(headers()).toBeLessThan(12);
+                expect(observers.size).toBeGreaterThan(0);
+                // The same width: nothing laid out again.
+                act(() => resized());
+                expect(headers()).toBeLessThan(12);
+                // Wider, the table fitting now: laid out again from the whole table.
+                width = 500;
+                client.mockReturnValue(1600);
+                act(() => resized());
+                expect(headers()).toBe(12);
+                unmount();
+                expect(observers.size).toBe(0);
+            } finally {
+                scroll.mockRestore();
+                client.mockRestore();
+                vi.unstubAllGlobals();
             }
         });
 
@@ -1054,6 +1118,98 @@ describe('NodesTable', () => {
                 expect(rows[1]).toHaveTextContent('node-2');
                 expect(rows[2]).toHaveTextContent('node-1');
             });
+        });
+    });
+
+    describe('what the daemon tells in part', () => {
+        afterEach(() => {
+            mockGrants.value = {};
+        });
+
+        /** The rail beside the table, as on a wide screen. */
+        const wide = () => {
+            const matchMedia = window.matchMedia;
+            window.matchMedia = (query) => ({matches: query.includes('1536px'), addEventListener() {}, removeEventListener() {}});
+            return () => {
+                window.matchMedia = matchMedia;
+            };
+        };
+
+        test('the info answered as a list of items, as its spec says; a label of no value, its key alone', async () => {
+            global.fetch = vi.fn(async () => ({
+                ok: true,
+                json: async () => ({items: [
+                    {nodename: 'node-1', env: 'PRD', labels: {maint: ''}},
+                    {nodename: 'node-2', env: 'DEV', labels: {zone: 'a'}},
+                ]}),
+            }));
+            renderWithRouter(<NodesTable/>);
+            await screen.findByText('node-1');
+            const group = (name) => screen.getByRole('group', {name});
+            await waitFor(() => expect(within(group('Env')).getByRole('checkbox', {name: 'PRD'})).toBeInTheDocument());
+            expect(within(group('Label')).getByRole('checkbox', {name: 'maint'})).toBeInTheDocument();
+            expect(within(group('Label')).getByRole('checkbox', {name: 'zone=a'})).toBeInTheDocument();
+        });
+
+        test('wide: the name searched in the rail, a filter cleared from its facet', async () => {
+            window.history.replaceState({}, '', '/nodes?state=busy');
+            const restore = wide();
+            try {
+                renderWithRouter(<NodesTable/>);
+                await screen.findByText('node-2');
+                const rail = screen.getByRole('complementary', {name: 'Filters'});
+                const names = () => screen.getAllByTestId(/row-/).map((row) => within(row).getAllByRole('cell')[1].textContent);
+                expect(names()).toEqual(['node-2']);
+                fireEvent.click(within(rail).getByRole('button', {name: 'Clear the State filter'}));
+                await waitFor(() => expect(names()).toEqual(['node-1', 'node-2', 'node-3']));
+                fireEvent.change(within(rail).getByRole('searchbox', {name: 'Name'}), {target: {value: '3'}});
+                expect(names()).toEqual(['node-3']);
+            } finally {
+                restore();
+            }
+        });
+
+        test('root, nodes selected: the enroll kept off the line of the selection on a phone; its dialog closed again', async () => {
+            mockGrants.value = {root: null};
+            renderWithRouter(<NodesTable/>);
+            const enroll = await screen.findByRole('button', {name: 'Enroll'});
+            expect(enroll).not.toHaveClass('max-md:hidden');
+            fireEvent.click(screen.getByRole('checkbox', {name: 'select node-1'}));
+            expect(screen.getByRole('button', {name: 'Enroll'})).toHaveClass('max-md:hidden');
+            fireEvent.click(screen.getByRole('button', {name: 'Enroll'}));
+            const dialog = screen.getByRole('dialog', {name: 'Enroll a node'});
+            fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'}));
+            expect(screen.queryByRole('dialog', {name: 'Enroll a node'})).toBeNull();
+        });
+
+        test.each([
+            ['State', 'node-2'],
+            ['Score', 'node-2'],
+            ['Load (15m)', 'node-2'],
+            ['Memory available', 'node-2'],
+            ['Swap available', 'node-2'],
+            ['Version', 'node-2'],
+            ['Env', 'node-2'],
+            ['Booted at', 'node-2'],
+            ['Updated at', 'node-2'],
+        ])('nodes reporting nothing sorted by %s as nothing: after, descending', async (header, first) => {
+            setStore({
+                nodeStatus: {
+                    'node-0': {},
+                    'node-9': {},
+                    'node-2': {agent: 'v2.0', booted_at: '2023-01-02T00:00:00Z'},
+                },
+                nodeStats: {'node-2': {score: 18, load_15m: 2.0, mem_avail: 2000, swap_avail: 1000}},
+                nodeMonitor: {'node-2': {state: 'zzz', updated_at: '2023-01-01T00:00:00Z'}},
+            });
+            global.fetch = vi.fn(async () => ({ok: true, json: async () => ({'node-2': {env: 'PRD'}})}));
+            renderWithRouter(<NodesTable/>);
+            await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+            await act(async () => {});
+            fireEvent.click(screen.getByRole('button', {name: header}));
+            fireEvent.click(screen.getByRole('button', {name: header}));
+            await waitFor(() => expect(screen.getAllByTestId(/row-/)[0]).toHaveAttribute('data-testid', `row-${first}`));
+            expect(screen.getAllByTestId(/row-/)).toHaveLength(3);
         });
     });
 });

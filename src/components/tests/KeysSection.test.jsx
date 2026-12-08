@@ -15,6 +15,8 @@ vi.mock('../../eventSourceManager.jsx', () => ({
     retainEventReception: vi.fn(() => () => {}),
     configureEventSource: vi.fn(),
 }));
+// The nodes of the cluster, those the keys are installed again on.
+vi.mock('../../hooks/useClusterNodeOrder', () => ({useClusterNodeOrder: vi.fn(() => ['n1', 'n2'])}));
 
 const mockLocalStorage = {
     getItem: vi.fn(() => 'mock-token'),
@@ -144,7 +146,7 @@ describe('KeysSection', () => {
     test('the keys are on all the nodes: no node column; a line clicked shows its key, no tool on it', async () => {
         mockFetch({keys: [{name: 'k', node: 'n', size: 100}]});
         await renderAndWait('root/sec/sec1', 1);
-        expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['', 'Name▲', 'Size']);
+        expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['', 'Name▲', 'Size', 'Used by']);
         expect(screen.queryByText('n')).not.toBeInTheDocument();
         // The names at the left, as the other columns.
         expect(screen.getByRole('rowheader', {name: 'k'})).toHaveClass('text-left');
@@ -225,6 +227,26 @@ describe('KeysSection', () => {
         expect(deleted).toEqual(['k2']);
     });
 
+    test('the keys checked, installed again from the header; none checked, all of them', async () => {
+        mockFetch({keys: [{name: 'k1', size: 1}, {name: 'k2', size: 1}]});
+        await renderAndWait('root/cfg/cfg1', 2);
+        await act(async () => user.click(screen.getByRole('button', {name: 'Reinstall'})));
+        expect(screen.getByText('All the keys')).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', {name: /On every node \(2\)/})).toBeInTheDocument();
+        await act(async () => user.keyboard('{Escape}'));
+        await act(async () => user.click(screen.getByRole('checkbox', {name: 'Select key k2'})));
+        await act(async () => user.click(screen.getByRole('button', {name: 'Reinstall'})));
+        expect(screen.getByText('The key checked')).toBeInTheDocument();
+        await act(async () => user.click(screen.getByRole('menuitem', {name: 'n2'})));
+        expect(screen.getByRole('dialog', {name: /key install/i})).toHaveTextContent('1 key of root/cfg/cfg1 on n2');
+    });
+
+    test('a registry: its keys installed by no volume, no reinstall', async () => {
+        mockFetch({keys: [{name: 'k1', size: 1}]});
+        await renderAndWait('root/registry/hub', 1);
+        expect(screen.queryByRole('button', {name: 'Reinstall'})).not.toBeInTheDocument();
+    });
+
     test('the keys checked, removed together once confirmed; nothing checked, a hint', async () => {
         const deleted = [];
         mockFetch({
@@ -235,10 +257,12 @@ describe('KeysSection', () => {
             }},
         });
         await renderAndWait('root/cfg/cfg1', 3);
-        // In the header of the list, left of the Add button.
+        // In the header of the list, left of the keys installed again and of the Add button.
         const hint = screen.getByText('Check keys to select them.');
         const add = screen.getByRole('button', {name: 'Add new key'});
-        expect(hint.parentElement.nextElementSibling).toBe(add);
+        const reinstall = screen.getByRole('button', {name: 'Reinstall'});
+        const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(before(hint, reinstall) && before(reinstall, add)).toBe(true);
         await act(async () => {
             await user.click(screen.getByRole('checkbox', {name: 'Select key k1'}));
             await user.click(screen.getByRole('checkbox', {name: 'Select key k3'}));
@@ -247,7 +271,7 @@ describe('KeysSection', () => {
         expect(screen.queryByRole('dialog', {name: /View key/})).not.toBeInTheDocument();
         const remove = screen.getByRole('button', {name: 'Remove 2 keys'});
         expect(remove).toHaveClass('bg-state-down');
-        expect(remove.parentElement.nextElementSibling).toBe(add);
+        expect(before(remove, reinstall) && before(reinstall, add)).toBe(true);
         expect(screen.queryByText('Check keys to select them.')).not.toBeInTheDocument();
         await act(async () => {
             await user.click(remove);
@@ -1627,6 +1651,33 @@ describe('KeysSection keyboard', () => {
     });
 });
 
+describe('KeysSection, the browser reading its own way', () => {
+    test('a file with bytes of its own read from them, a text one loaded in place', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        const file = new File(['ignored'], 'app.conf', {type: 'text/plain'});
+        // A browser giving a File its arrayBuffer, which jsdom does not.
+        file.arrayBuffer = vi.fn(async () => encodeText('port = 80\n').buffer);
+        await act(async () => {
+            await user.upload(within(dialog).getByTestId('key-file-input'), file);
+        });
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('port = 80\n'));
+        expect(file.arrayBuffer).toHaveBeenCalled();
+    });
+
+    test('a key answered with no blob of its own: read from its text', async () => {
+        mockFetch({keys: [{name: 'k', node: 'n', size: 5}], methods: {
+            GET: (url) => (url.includes('/data/key?')
+                ? Promise.resolve({ok: true, text: () => Promise.resolve('hello')})
+                : undefined),
+        }});
+        await renderAndWait('root/cfg/cfg1', 1);
+        const view = await openDialog('view', 'k');
+        expect(await within(view).findByDisplayValue('hello')).toBeInTheDocument();
+    });
+});
+
 describe('KeysSection certificate', () => {
     test('a sec: its certificate created or renewed from the menu of its keys; written, its keys read again', async () => {
         mockFetch({keys: [{name: 'certificate', node: 'node1', size: 1200}]});
@@ -1712,5 +1763,241 @@ describe('KeysSection in French', () => {
         expect(await screen.findByText("Clés de l'objet (1)")).toBeInTheDocument();
         expect(screen.getByText('12 octets')).toBeInTheDocument();
         expect(screen.getByRole('checkbox', {name: 'Sélectionner la clé key1'})).toBeInTheDocument();
+    });
+});
+
+describe('KeysSection, the less common paths', () => {
+    test('the keys not read, the daemon\'s words after the reason', async () => {
+        global.fetch = vi.fn(() => Promise.resolve({ok: false, status: 500, text: () => Promise.resolve('store offline')}));
+        render(<KeysSection decodedObjectName="root/cfg/cfg1" openSnackbar={openSnackbar}/>);
+        expect(await screen.findByText(/Failed to fetch keys: 500 - store offline/)).toBeInTheDocument();
+    });
+
+    test('the largest key in no round unit: said in bytes', async () => {
+        resetMaxKeySize();
+        mockFetch({
+            keys: [],
+            methods: {GET: (url) => (url === '/api/cluster/status?selector=cluster' ? Promise.resolve({
+                ok: true,
+                json: () => Promise.resolve({daemon: {nodename: 'n1'}, cluster: {node: {n1: {config: {max_key_size: 999}}}}}),
+            }) : undefined)},
+        });
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        expect(await within(dialog).findByText('0 bytes of up to 999 B')).toBeInTheDocument();
+        resetMaxKeySize();
+    });
+
+    test('a key the daemon gives as a Blob: downloaded as it is', async () => {
+        const createObjectURL = vi.fn(() => 'blob:key');
+        Object.assign(URL, {createObjectURL, revokeObjectURL: vi.fn()});
+        const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+        try {
+            const blob = new Blob(['hello']);
+            blob.arrayBuffer = () => Promise.resolve(encodeText('hello').buffer);
+            mockFetch({keys: [{name: 'app.conf', node: 'n', size: 5}], keyBlob: blob});
+            await renderAndWait('root/cfg/cfg1', 1);
+            const view = await openDialog('view', 'app.conf');
+            await waitFor(() => expect(queryLoading(within(view))).not.toBeInTheDocument());
+            await act(async () => {
+                await user.click(within(view).getByRole('button', {name: 'Download the key'}));
+            });
+            expect(createObjectURL).toHaveBeenCalledWith(blob);
+            expect(click).toHaveBeenCalled();
+        } finally {
+            click.mockRestore();
+        }
+    });
+
+    test('an empty file browsed for: an empty key, typed in place', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'Key content'}), {target: {value: 'typed'}});
+        await act(async () => {
+            await user.upload(within(dialog).getByTestId('key-file-input'), new File([], 'empty.txt'));
+        });
+        await waitFor(() => expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue(''));
+        expect(within(dialog).getByRole('textbox', {name: /Key name/i})).toHaveValue('empty.txt');
+        expect(within(dialog).getByText(/^0 bytes/)).toBeInTheDocument();
+    });
+
+    test('dragged over then away: the zone no longer said; a drop of no file changes nothing', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        const zone = dialog.querySelector('[data-drop-zone]');
+        fireEvent.dragOver(zone);
+        expect(zone).toHaveAttribute('data-drag-over');
+        fireEvent.dragLeave(zone);
+        expect(zone).not.toHaveAttribute('data-drag-over');
+        expect(within(dialog).queryByText('Drop to load the file')).toBeNull();
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'Key content'}), {target: {value: 'kept'}});
+        await act(async () => {
+            fireEvent.drop(zone, {dataTransfer: {files: []}});
+        });
+        expect(within(dialog).getByRole('textbox', {name: 'Key content'})).toHaveValue('kept');
+        expect(within(dialog).getByRole('textbox', {name: /Key name/i})).toHaveValue('');
+    });
+
+    test('browse opens the picker of the files', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        const input = within(dialog).getByTestId('key-file-input');
+        const click = vi.spyOn(input, 'click');
+        fireEvent.click(within(dialog).getByRole('button', {name: 'browse…'}));
+        expect(click).toHaveBeenCalled();
+    });
+
+    test('sorted by name the other way; by size, keys of the same size by name', async () => {
+        mockFetch({keys: [
+            {name: 'b', node: 'n', size: 10},
+            {name: 'c', node: 'n', size: 10},
+            {name: 'a', node: 'n', size: 20},
+        ]});
+        await renderAndWait('root/cfg/cfg1', 3);
+        const names = () => screen.getAllByRole('rowheader').map((h) => h.textContent);
+        await act(async () => {
+            await user.click(screen.getByRole('button', {name: /^Name/}));
+        });
+        expect(screen.getByRole('columnheader', {name: /Name/})).toHaveAttribute('aria-sort', 'descending');
+        expect(names()).toEqual(['c', 'b', 'a']);
+        await act(async () => {
+            await user.click(screen.getByRole('button', {name: 'Size'}));
+        });
+        expect(names()).toEqual(['a', 'c', 'b']);
+    });
+
+    test('a key checked, then unchecked: no longer selected', async () => {
+        mockFetch({keys: [{name: 'k1', node: 'n', size: 1}, {name: 'k2', node: 'n', size: 1}]});
+        await renderAndWait('root/cfg/cfg1', 2);
+        const box = screen.getByRole('checkbox', {name: 'Select key k1'});
+        await act(async () => {
+            await user.click(box);
+        });
+        expect(box).toBeChecked();
+        await act(async () => {
+            await user.click(box);
+        });
+        expect(box).not.toBeChecked();
+        expect(screen.getByText('Check keys to select them.')).toBeInTheDocument();
+    });
+
+    test('the key not read again when updated: nothing written, the reason said', async () => {
+        let readFails = false;
+        mockFetch({
+            keys: [{name: 'key1', node: 'n1', size: 5}],
+            methods: {
+                GET: (url) => (url.includes('/data/key?name=') ? Promise.resolve(readFails
+                    ? {ok: false, status: 503, text: () => Promise.resolve('')}
+                    : {ok: true, headers: new Headers(), blob: () => Promise.resolve(makeMockBlob(encodeText('hello')))}) : undefined),
+                PUT: () => Promise.resolve({ok: true, json: () => Promise.resolve({})}),
+            },
+        });
+        await renderAndWait('root/cfg/cfg1', 1);
+        const dialog = await openDialog('edit', 'key1');
+        const content = within(dialog).getByRole('textbox', {name: 'Key content'});
+        await waitFor(() => expect(content).toHaveValue('hello'));
+        fireEvent.change(content, {target: {value: 'hello you'}});
+        readFails = true;
+        await act(async () => {
+            await user.click(within(dialog).getByRole('button', {name: 'Update'}));
+        });
+        await waitFor(() => expect(openSnackbar).toHaveBeenCalledWith(expect.stringMatching(/503/), 'error'));
+        expect(global.fetch.mock.calls.filter(([, o]) => o?.method === 'PUT')).toEqual([]);
+        expect(screen.getByRole('dialog', {name: /Update Key/i})).toBeInTheDocument();
+    });
+});
+
+describe('KeysSection, the services reading each key', () => {
+    // What the daemon publishes: the resources of each instance and the datastores they use.
+    const CONFIGS = {
+        'ns1/svc/web': {
+            n2: {csum: 'a', resources: {'volume#1': {uses: ['ns1/cfg/conf', 'ns1/vol/web']}}},
+            n1: {csum: 'a', resources: {'volume#1': {uses: ['ns1/cfg/conf', 'ns1/vol/web']}, 'app#1': {uses: ['ns1/cfg/conf']}}},
+        },
+        'ns1/svc/db': {n1: {csum: 'b', resources: {'container#1': {uses: ['ns1/cfg/conf']}}}},
+        'ns2/svc/far': {n1: {csum: 'c', resources: {'volume#1': {uses: ['ns1/cfg/conf']}}}},
+        'ns1/svc/none': {n1: {csum: 'd', resources: {'volume#1': {uses: ['ns1/cfg/other']}}}},
+    };
+    // Their lines, evaluated on a node of theirs.
+    const LINES = {
+        'ns1/svc/web': [
+            {keyword: 'volume#1.install', evaluated: ['/etc/nginx/', 'from', './cfg/conf', 'key', 'nginx/*', '/etc/a', 'from', './cfg/conf', 'key', 'gone']},
+            {keyword: 'app#1.environment', evaluated: ['PORT', 'from', './cfg/conf', 'key', 'port']},
+        ],
+        'ns1/svc/db': [{keyword: 'container#1.configs_environment', evaluated: ['DB_PORT=conf/port']}],
+    };
+    let configReads;
+
+    beforeEach(async () => {
+        const {clearKeyUsers} = await import('../../hooks/useKeyUsers.js');
+        clearKeyUsers();
+        const useEventStore = (await import('../../hooks/useEventStore.js')).default;
+        useEventStore.mockImplementation((selector) => selector({instanceConfig: CONFIGS}));
+        configReads = [];
+        mockFetch({
+            keys: [{name: 'port', size: 2}, {name: 'nginx/site.conf', size: 10}, {name: 'unused', size: 1}],
+            methods: {
+                GET: (url) => {
+                    const match = /\/object\/path\/([^/]+)\/svc\/([^/]+)\/config\?(.*)$/.exec(url);
+                    if (!match) return undefined;
+                    const object = `${match[1]}/svc/${match[2]}`;
+                    configReads.push([object, new URLSearchParams(match[3])]);
+                    // Another namespace, not readable.
+                    if (object === 'ns2/svc/far') return Promise.resolve({ok: false, status: 403, json: () => Promise.resolve({})});
+                    return Promise.resolve({ok: true, json: () => Promise.resolve({items: LINES[object] ?? []})});
+                },
+            },
+        });
+    });
+
+    afterEach(async () => {
+        const useEventStore = (await import('../../hooks/useEventStore.js')).default;
+        useEventStore.mockReset();
+    });
+
+    const renderKeys = async (path = 'ns1/cfg/conf') => {
+        const {MemoryRouter} = await import('react-router-dom');
+        render(<MemoryRouter><KeysSection decodedObjectName={path} openSnackbar={openSnackbar}/></MemoryRouter>);
+        await screen.findByRole('rowheader', {name: 'port'});
+    };
+    const usersOf = (key) => within(screen.getByRole('rowheader', {name: key}).closest('tr'));
+
+    test('each key, the services reading it with their resources; a key read by none said so', async () => {
+        await renderKeys();
+        expect(screen.getByRole('columnheader', {name: 'Used by'})).toBeInTheDocument();
+        await waitFor(() => expect(usersOf('port').getByRole('list', {name: 'Services using port'})).toBeInTheDocument());
+        const port = usersOf('port').getByRole('list', {name: 'Services using port'});
+        expect(within(port).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['ns1/svc/dbcontainer#1', 'ns1/svc/webapp#1']);
+        expect(within(port).getByRole('button', {name: 'ns1/svc/web'})).toBeInTheDocument();
+        expect(usersOf('nginx/site.conf').getByRole('list').textContent).toBe('ns1/svc/webvolume#1');
+        expect(usersOf('unused').getByText('None')).toBeInTheDocument();
+    });
+
+    test('the readers only asked, a request each, their resources evaluated on a node saying so', async () => {
+        await renderKeys();
+        await waitFor(() => expect(configReads).toHaveLength(3));
+        const [web] = configReads.filter(([object]) => object === 'ns1/svc/web');
+        expect(web[1].get('impersonate')).toBe('n1');
+        expect(web[1].get('evaluate')).toBe('true');
+        expect(web[1].getAll('kw')).toEqual(expect.arrayContaining(['app#1.*environment', 'volume#1.instal*']));
+        expect(configReads.map(([object]) => object)).not.toContain('ns1/svc/none');
+    });
+
+    test('a line naming a key not held, and a service whose lines could not be read, said under the keys', async () => {
+        await renderKeys();
+        expect(await screen.findByText('Lines naming a key not held here, or a pattern matching none of its keys:')).toBeInTheDocument();
+        expect(screen.getByText('volume#1 install, key gone')).toBeInTheDocument();
+        expect(screen.getByText(/Keys read not known, the configuration not readable/)).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'ns2/svc/far'})).toBeInTheDocument();
+    });
+
+    test('a registry, whose keys no service line reads: no column, nothing asked', async () => {
+        await renderKeys('ns1/registry/hub');
+        await waitFor(() => expect(queryLoading()).not.toBeInTheDocument());
+        expect(screen.queryByRole('columnheader', {name: 'Used by'})).not.toBeInTheDocument();
+        expect(configReads).toEqual([]);
     });
 });

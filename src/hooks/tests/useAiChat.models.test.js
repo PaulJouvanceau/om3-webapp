@@ -78,6 +78,28 @@ describe('useAiChat models', () => {
         const next = await setup();
         expect(next.result.current.model).toBe('luna');
     });
+    it('storage refused: the default model at first, a choice holding for the page', async () => {
+        const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            const {result} = await setup();
+            expect(result.current.model).toBe('default');
+            act(() => result.current.selectModel('luna'));
+            expect(result.current.model).toBe('luna');
+            await act(async () => {
+                await result.current.send('hello');
+            });
+            expect(sentModel()).toBe('luna');
+            expect(write).toHaveBeenCalledWith(MODEL_KEY, 'luna');
+        } finally {
+            read.mockRestore();
+            write.mockRestore();
+        }
+    });
     it('passes over a choice the list does not offer', async () => {
         localStorage.setItem(MODEL_KEY, 'gone');
         client.listModels.mockResolvedValue([haiku, {...luna, ready: false}]);

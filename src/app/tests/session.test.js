@@ -102,4 +102,14 @@ describe("broadcastLogout", () => {
             global.BroadcastChannel = original;
         }
     });
+
+    test("tells no tab, and does not fail, where the browser has no BroadcastChannel", () => {
+        const original = global.BroadcastChannel;
+        global.BroadcastChannel = undefined;
+        try {
+            expect(() => broadcastLogout()).not.toThrow();
+        } finally {
+            global.BroadcastChannel = original;
+        }
+    });
 });

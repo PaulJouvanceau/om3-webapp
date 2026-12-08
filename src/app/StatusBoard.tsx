@@ -546,9 +546,12 @@ function NodeBlocks({
       <div role="list" aria-label={t("statusBoard.caption", { path: board.path })} data-node-blocks="" className="space-y-3">
         {board.nodes.map((n, j) => {
           const picked = selection?.isNode(n.name) ?? false;
-          // The resources on this node, their subsets and labels with the first of them after.
+          // The resources on this node, their subsets with the first of them after, and
+          // the parts of their labels said of this node: a label row follows its
+          // resource, and is of its own nodes alone.
           const onNode = resourceRows.filter((r, i) => {
             if (r.kind === "resource") return rowNodes(board, r).includes(n.name);
+            if (r.kind === "label") return r.on?.includes(n.name) ?? false;
             const next = resourceRows.slice(i + 1).find((x) => x.kind === "resource");
             return next !== undefined && rowNodes(board, next).includes(n.name);
           });

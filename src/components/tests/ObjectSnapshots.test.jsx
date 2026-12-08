@@ -165,6 +165,21 @@ describe('ObjectSnapshots', () => {
         expect(tray()).toEqual([['restore', 'ns1/svc/web on n2', 'refused', 'HTTP 409 an action is running on ns1/svc/web']]);
     });
 
+    test('failing on the way: the error in the form, kept open and free again; refused in the tray', async () => {
+        renderSnapshots();
+        const dialog = await openRestore('7c0e41d2');
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => {
+            if (options.method === 'POST') throw new Error('network down');
+            return read(url, options);
+        });
+        fireEvent.change(within(dialog).getByLabelText('Directory'), {target: {value: '/srv/r'}});
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Restore aside'}));
+        expect(await within(dialog).findByText('network down')).toBeInTheDocument();
+        expect(tray()).toEqual([['restore', 'ns1/svc/web on n2', 'refused', 'network down']]);
+        expect(within(dialog).getByRole('button', {name: 'Restore aside'})).toBeEnabled();
+    });
+
     test('a daemon older than the snapshots: said as such, not as a failure', async () => {
         answers.snapshots = {status: 404, body: {message: 'Not Found'}};
         renderSnapshots();
@@ -206,5 +221,70 @@ describe('ObjectSnapshots', () => {
         await waitFor(() => expect(requests).toHaveLength(4));
         expect(rows()).toHaveLength(3);
         expect(screen.queryByText(/The snapshots could not be read/)).toBeNull();
+    });
+
+    test('the nodes holding a store, none running the object: offered by name', async () => {
+        useEventStore.setState({objectInstanceStatus: {[PATH]: {
+            n3: {avail: 'down', resources: {'sync#1': {type: 'sync.store'}}},
+            n1: {avail: 'down', resources: {'sync#1': {type: 'sync.store'}}},
+        }}});
+        renderSnapshots();
+        expect([...screen.getByLabelText('Read from').options].map((o) => o.textContent)).toEqual(['n1', 'n3']);
+    });
+
+    test('the daemon not reached when reading them: why said', async () => {
+        global.fetch = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+        renderSnapshots();
+        expect(await screen.findByText(/^The snapshots could not be read: .*Failed to fetch/)).toBeInTheDocument();
+    });
+
+    test('a snapshot of no node known: a dash for who took it', async () => {
+        const {node: _node, ...anonymous} = NEW;
+        answers.snapshots = {status: 200, body: {kind: 'SyncSnapshotList', items: [item(anonymous)]}};
+        renderSnapshots();
+        await waitFor(() => expect(rows()).toHaveLength(1));
+        expect(rows()[0][3]).toBe('–');
+    });
+
+    test('a head unpicked then picked again; in place then aside again: the directory asked again', async () => {
+        renderSnapshots();
+        const dialog = await openRestore('7c0e41d2');
+        const head = within(dialog).getByRole('checkbox', {name: 'fs#2'});
+        fireEvent.click(head);
+        expect(head).not.toBeChecked();
+        fireEvent.click(head);
+        expect(head).toBeChecked();
+        fireEvent.click(within(dialog).getByRole('radio', {name: /In place, into the heads/}));
+        expect(within(dialog).queryByLabelText('Directory')).toBeNull();
+        fireEvent.click(within(dialog).getByRole('radio', {name: /Aside/}));
+        expect(within(dialog).getByLabelText('Directory')).toBeInTheDocument();
+        expect(within(dialog).getByRole('button', {name: 'Restore aside'})).toBeDisabled();
+    });
+
+    test('Enter in the form while it is not ready: nothing sent', async () => {
+        renderSnapshots();
+        const dialog = await openRestore('7c0e41d2');
+        fireEvent.submit(within(dialog).getByLabelText('Directory').closest('form'));
+        expect(posts()).toEqual([]);
+    });
+
+    test('closed by Escape: gone, nothing sent', async () => {
+        renderSnapshots();
+        await openRestore('7c0e41d2');
+        fireEvent.keyDown(document.activeElement ?? document.body, {key: 'Escape'});
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(posts()).toEqual([]);
+    });
+
+    test('Escape while the restore is being sent: the dialog kept', async () => {
+        renderSnapshots();
+        const dialog = await openRestore('7c0e41d2');
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation((url, options = {}) => (options.method === 'POST' ? new Promise(() => {}) : read(url, options)));
+        fireEvent.change(within(dialog).getByLabelText('Directory'), {target: {value: '/srv/r'}});
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Restore aside'}));
+        await waitFor(() => expect(within(dialog).getByRole('button', {name: 'Cancel'})).toBeDisabled());
+        fireEvent.keyDown(document.activeElement ?? document.body, {key: 'Escape'});
+        expect(screen.getByRole('dialog', {name: 'Restore 7c0e41d2 of sync#1'})).toBeInTheDocument();
     });
 });

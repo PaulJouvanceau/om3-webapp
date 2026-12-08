@@ -6,6 +6,7 @@ import {
   formatDuration,
   formatMHz,
   formatPercent,
+  formatUsagePercent,
   formatBytes,
   formatRelativeTime,
   formatSizeMiB,
@@ -154,6 +155,22 @@ describe("formatPercent", () => {
     expect(formatPercent(50, "en", 1, false)).toBe("50%");
     expect(formatPercent(4.25, "en", 1, false)).toBe("4.3%");
     expect(formatPercent(800, "en")).toBe("800.0%");
+  });
+});
+
+describe("formatUsagePercent", () => {
+  test("a share used too small to show, less than the smallest shown, not none", () => {
+    // 1 address of a /16 used.
+    expect(formatUsagePercent((1 / 65536) * 100, "en")).toBe("<0.1%");
+    expect(formatUsagePercent(0.001, "fr")).toMatch(/^<0,1[\u00a0\u202f]%$/);
+    expect(formatUsagePercent(0.004, "en", 2)).toBe("<0.01%");
+  });
+
+  test("nothing used, or a share large enough, as formatPercent writes it", () => {
+    expect(formatUsagePercent(0, "en")).toBe("0.0%");
+    expect(formatUsagePercent(0.05, "en")).toBe("0.1%");
+    expect(formatUsagePercent(0.3, "en")).toBe("0.3%");
+    expect(formatUsagePercent(63, "en")).toBe("63.0%");
   });
 });
 

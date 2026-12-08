@@ -9,6 +9,20 @@ describe("useKeyStats", () => {
     beforeEach(() => clearKeyStats());
     afterEach(() => vi.restoreAllMocks());
 
+    test("the keys the daemon publishes in the status of the object, of a registry or a store too: no read", () => {
+        const fetch = vi.spyOn(global, "fetch");
+        act(() => useEventStore.setState({objectStatus: {
+            "root/cfg/a": {datastore: {keys: 3, size: 1559}},
+            "ns1/registry/hub": {datastore: {keys: 1, size: 190, share: ["*"]}, registry: {server: "r.example.com"}},
+            "ns1/store/backup": {datastore: {keys: 0, size: 0}, store: {type: "tar", url: "/srv"}},
+        }}));
+        expect(renderHook(() => useKeyStats("root/cfg/a")).result.current).toEqual({count: 3, size: 1559});
+        expect(renderHook(() => useKeyStats("ns1/registry/hub")).result.current).toEqual({count: 1, size: 190});
+        expect(renderHook(() => useKeyStats("ns1/store/backup")).result.current).toEqual({count: 0, size: 0});
+        expect(fetch).not.toHaveBeenCalled();
+        act(() => useEventStore.setState({objectStatus: {}}));
+    });
+
     test("one read for the object, kept for the next rows showing it", async () => {
         const fetch = vi.spyOn(global, "fetch").mockResolvedValue(keys([{size: 3}, {size: 4}]));
         const first = renderHook(() => useKeyStats("root/cfg/a"));
@@ -47,5 +61,13 @@ describe("useKeyStats", () => {
         const next = renderHook(() => useKeyStats("root/cfg/a"));
         await waitFor(() => expect(next.result.current).toEqual({count: 0, size: 0}));
         expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    test("the keys not read, the daemon refusing: not known", async () => {
+        const fetch = vi.spyOn(global, "fetch").mockResolvedValue({ok: false, status: 500, json: async () => ({})});
+        const view = renderHook(() => useKeyStats("root/cfg/b"));
+        expect(view.result.current).toBeNull();
+        await waitFor(() => expect(fetch).toHaveBeenCalled());
+        await waitFor(() => expect(view.result.current).toBeUndefined());
     });
 });

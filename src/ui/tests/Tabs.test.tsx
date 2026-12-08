@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TabList, type TabItem } from "../components/Tabs";
 import { tabPanelProps, useTabsId } from "../components/tabs-ids";
@@ -317,5 +317,60 @@ describe("CategoryTabs past the edge", () => {
     await user.keyboard("{End}");
     // The third chip, 200 to 300: its end and the fade in a strip 200 wide.
     expect(strip.scrollLeft).toBe(300 + 28 - 200);
+  });
+
+  test("the arrow at the start scrolls back toward the first chips", () => {
+    sized();
+    const { container } = render(<Categories />);
+    const strip = screen.getByRole("tablist", { name: "Categories" });
+    strip.scrollLeft = 300;
+    fireEvent.scroll(strip);
+    const start = container.querySelector<HTMLButtonElement>('[data-more-arrow="start"]')!;
+    fireEvent.click(start);
+    expect(strip.scrollLeft).toBe(300 - (200 - 2 * 28));
+  });
+
+  test("the strip resized: measured again, the arrows following", () => {
+    let onResize: () => void = () => {};
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          onResize = callback;
+        }
+        observe = observe;
+        disconnect = disconnect;
+      },
+    );
+    try {
+      const { container, unmount } = render(<Categories />);
+      const strip = screen.getByRole("tablist", { name: "Categories" });
+      expect(observe).toHaveBeenCalledWith(strip);
+      expect(container.querySelector('[data-more-arrow="end"]')).toBeNull();
+      // Narrowed: the chips no longer fit.
+      sized();
+      act(() => onResize());
+      expect(container.querySelector('[data-more-arrow="end"]')).not.toBeNull();
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("CategoryTabs, other keys", () => {
+  test("a key other than the arrows, Home and End changes nothing", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<Categories onSelect={onSelect} />);
+    const services = screen.getByRole("tab", { name: "Services" });
+    services.focus();
+    await user.keyboard("a");
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(services).toHaveFocus();
+    expect(services).toHaveAttribute("aria-selected", "true");
   });
 });

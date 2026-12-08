@@ -71,6 +71,12 @@ const settle = async () => {
 };
 
 describe("serializeSilentRenew", () => {
+  test("a manager with no silent renewal is returned as it is", () => {
+    const um = { getUser: vi.fn() } as unknown as UserManager;
+    expect(serializeSilentRenew(um)).toBe(um);
+    expect(um).not.toHaveProperty("signinSilent");
+  });
+
   test("renewals asked together send one request, its user to all of them: the refresh token is spent once", async () => {
     const { um, signinSilent, pending } = manager();
     const first = um.signinSilent();

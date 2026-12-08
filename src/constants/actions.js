@@ -12,6 +12,7 @@ import {
     FileIcon,
     GearIcon,
     InfoIcon,
+    KeyIcon,
     PauseIcon,
     PlayIcon,
     PowerIcon,
@@ -72,13 +73,16 @@ export const OBJECT_ACTIONS = [
 ];
 
 /** Kinds holding keys, on all the nodes: no status, nothing to start or place. */
-export const KEY_KINDS = ["cfg", "sec", "usr"];
+export const KEY_KINDS = ["cfg", "sec", "usr", "registry", "store"];
 
 /**
- * What `om sec`, `om cfg` and `om usr` do to the object as a whole, as the webapp
- * offers it: a secret is deleted, not purged.
+ * What `om sec`, `om cfg`, `om usr`, `om registry` and `om store` do to the object
+ * as a whole, as the webapp offers it: a secret is deleted, not purged.
  */
-const KEY_KIND_ACTIONS = {cfg: ["delete", "purge"], sec: ["delete"], usr: ["delete", "purge"]};
+const KEY_KIND_ACTIONS = {
+    cfg: ["delete", "purge"], sec: ["delete"], usr: ["delete", "purge"],
+    registry: ["delete", "purge"], store: ["delete", "purge"],
+};
 
 /** Whether the action `name` is offered on an object of the key `kind`. */
 export const isKeyKindAction = (kind, name) => (KEY_KIND_ACTIONS[kind] ?? []).includes(name);
@@ -131,7 +135,15 @@ export const INSTANCE_ACTIONS = [
     {name: "pg update", group: "adminPg", icon: icon(RefreshIcon), endpoint: "pg/update"},
     {name: "pg reset", group: "adminPg", icon: icon(ResetIcon), endpoint: "pg/reset"},
     {name: "delete", group: "admin", icon: icon(TrashIcon), endpoint: "delete", color: "red"},
+
+    // Operator, the keys of a datastore: installed again in the volumes of the node
+    // projecting them, a key or all of them (`om <path> key install`). Offered from
+    // the keys of the datastore, which has no instance menu.
+    {name: "key install", group: "operatorInstance", icon: icon(KeyIcon), endpoint: "key/install", kinds: ["cfg", "sec", "usr"]},
 ];
+
+/** Of the instance actions, those an instance of an object of `kind` takes. */
+export const instanceActionsFor = (kind, actions = INSTANCE_ACTIONS) => actions.filter((a) => !a.kinds || a.kinds.includes(kind));
 
 /** The driver group of a resource type, "sync.rsync" → "sync"; a type of no driver, its group. */
 const groupOf = (type) => String(type).split(".")[0];

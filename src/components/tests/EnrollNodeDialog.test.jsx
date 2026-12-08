@@ -80,4 +80,55 @@ describe('EnrollNodeDialog', () => {
         expect(onClose).not.toHaveBeenCalled();
         expect(tray()[0]).toMatchObject({state: 'refused', error: expect.stringContaining('HTTP 409')});
     });
+
+    test('failing on the way: the error said in the dialog and the tray, the dialog kept, enroll offered again', async () => {
+        global.fetch = vi.fn().mockRejectedValue(new Error('network down'));
+        const onClose = vi.fn();
+        render(<EnrollNodeDialog open onClose={onClose}/>);
+        fill();
+        fireEvent.click(screen.getByRole('button', {name: 'Enroll'}));
+        expect(await screen.findByText(/Enrollment refused: network down/)).toBeInTheDocument();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(tray()[0]).toMatchObject({state: 'refused', error: 'network down'});
+        expect(screen.getByRole('button', {name: 'Enroll'})).toBeEnabled();
+    });
+
+    test('a join address given: sent; the answer naming no node, followed under the address typed', async () => {
+        global.fetch = vi.fn().mockResolvedValue({...answer(200), json: async () => { throw new Error('no body'); }});
+        const onClose = vi.fn();
+        render(<EnrollNodeDialog open onClose={onClose}/>);
+        fill({node: 'dev3n9'});
+        fireEvent.click(screen.getByText('More options'));
+        fireEvent.change(screen.getByRole('textbox', {name: 'Address of this cluster for the node'}), {target: {value: ' dev2n1:1215 '}});
+        fireEvent.click(screen.getByRole('button', {name: 'Enroll'}));
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({node: 'dev3n9', token: 'eyJ.join.token', join_addr: 'dev2n1:1215'});
+        expect(tray()[0]).toMatchObject({state: 'running', label: 'Enroll dev3n9'});
+    });
+
+    test('refused without a reason: its status said', async () => {
+        global.fetch = vi.fn().mockResolvedValue(answer(500));
+        render(<EnrollNodeDialog open onClose={vi.fn()}/>);
+        fill();
+        fireEvent.click(screen.getByRole('button', {name: 'Enroll'}));
+        expect(await screen.findByText(/Enrollment refused: HTTP 500/)).toBeInTheDocument();
+    });
+
+    test('cancelled: closed; while it is sent, Escape closes nothing', async () => {
+        let reply;
+        global.fetch = vi.fn().mockReturnValue(new Promise((resolve) => (reply = resolve)));
+        const onClose = vi.fn();
+        render(<EnrollNodeDialog open onClose={onClose}/>);
+        // Pressed, the focus not taken from the field it is on: its default prevented.
+        expect(fireEvent.mouseDown(screen.getByRole('button', {name: 'Cancel'}))).toBe(false);
+        fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+        expect(onClose).toHaveBeenCalledTimes(1);
+        fill();
+        fireEvent.click(screen.getByRole('button', {name: 'Enroll'}));
+        expect(screen.getByRole('button', {name: 'Cancel'})).toBeDisabled();
+        fireEvent.keyDown(screen.getByRole('dialog'), {key: 'Escape'});
+        expect(onClose).toHaveBeenCalledTimes(1);
+        await act(async () => reply(answer(200, {node: 'dev3n1'})));
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
+    });
 });

@@ -91,6 +91,13 @@ describe("ResourceConsole", () => {
         expect(mounted.gone).toHaveLength(1);
     });
 
+    test("without a node: says so, and shows nothing while hidden", () => {
+        const {rerender, container} = render(panel({nodes: [], upNodes: []}));
+        expect(screen.getByText("No instance to read the logs of.")).toBeInTheDocument();
+        rerender(panel({nodes: [], upNodes: [], hidden: true}));
+        expect(container).toBeEmptyDOMElement();
+    });
+
     test("hidden, the session goes on", () => {
         const {rerender} = render(panel());
         connect();

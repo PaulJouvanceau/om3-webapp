@@ -30,6 +30,11 @@ describe('replaceSection', () => {
         expect(replaceSection('[DEFAULT]\nnodes = *\n', 'fs#1', '[fs#1]\ntype = flag'))
             .toBe('[DEFAULT]\nnodes = *\n\n[fs#1]\ntype = flag\n');
     });
+
+    test('a file of nothing yet, none read or empty: the section alone', () => {
+        expect(replaceSection(null, 'app#1', '[app#1]\ntype = simple\n')).toBe('[app#1]\ntype = simple\n');
+        expect(replaceSection('', 'app#1', '[app#1]\ntype = simple')).toBe('[app#1]\ntype = simple\n');
+    });
 });
 
 describe('a line of a value looking like a section header', () => {

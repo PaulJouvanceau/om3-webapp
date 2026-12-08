@@ -43,8 +43,8 @@ const patches = () => requests.filter((r) => r.method === 'PATCH');
 const tray = () => useActionTracker.getState().tracked.map((e) => [e.label, e.state, e.error ?? null]);
 
 /** The key `name` opened, then renamed from its view: the rename dialog. */
-const openRename = async (user, name) => {
-    render(<KeysSection decodedObjectName="ns1/cfg/settings" openSnackbar={vi.fn()}/>);
+const openRename = async (user, name, openSnackbar = vi.fn()) => {
+    render(<KeysSection decodedObjectName="ns1/cfg/settings" openSnackbar={openSnackbar}/>);
     const row = await screen.findByRole('rowheader', {name});
     await act(() => user.click(row.closest('tr')));
     const view = await screen.findByRole('dialog', {name: `View key: ${name}`});
@@ -99,6 +99,50 @@ describe('a key renamed', () => {
         expect(tray()).toEqual([['Rename key a to c', 'refused', expect.stringContaining('a: key already exists: c')]]);
     });
 
+    test('no name: nothing to send, Enter sending nothing either', async () => {
+        const user = userEvent.setup();
+        const dialog = await openRename(user, 'a');
+        const input = within(dialog).getByRole('textbox', {name: 'New name'});
+        fireEvent.change(input, {target: {value: '   '}});
+        expect(within(dialog).getByRole('button', {name: 'Rename'})).toBeDisabled();
+        fireEvent.submit(input.closest('form'));
+        expect(patches()).toHaveLength(0);
+    });
+
+    test('Enter in the name sends it, as the button does', async () => {
+        const user = userEvent.setup();
+        const dialog = await openRename(user, 'a');
+        const input = within(dialog).getByRole('textbox', {name: 'New name'});
+        fireEvent.change(input, {target: {value: 'c'}});
+        fireEvent.submit(input.closest('form'));
+        await waitFor(() => expect(patches()).toHaveLength(1));
+        expect(JSON.parse(patches()[0].body)).toEqual([{action: 'rename', name: 'a', to: 'c'}]);
+        await waitFor(() => expect(tray()).toEqual([['Rename key a to c', 'succeeded', null]]));
+    });
+
+    test('the daemon not reached: the dialog stays open, why said in it and in the tray', async () => {
+        const user = userEvent.setup();
+        patch = () => Promise.reject(new TypeError('Failed to fetch'));
+        const dialog = await openRename(user, 'a');
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'New name'}), {target: {value: 'c'}});
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Rename'})));
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent('Failed to fetch');
+        expect(tray()).toEqual([['Rename key a to c', 'refused', expect.stringContaining('Failed to fetch')]]);
+        expect(within(dialog).getByRole('button', {name: 'Rename'})).toBeEnabled();
+    });
+
+    test('the session ended meanwhile: said, the dialog closed, nothing sent', async () => {
+        const user = userEvent.setup();
+        const openSnackbar = vi.fn();
+        const dialog = await openRename(user, 'a', openSnackbar);
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'New name'}), {target: {value: 'c'}});
+        localStorage.removeItem('authToken');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Rename'})));
+        expect(openSnackbar).toHaveBeenCalledWith('Auth token not found.', 'error');
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Rename the key a'})).toBeNull());
+        expect(patches()).toHaveLength(0);
+    });
+
     test('the wait always: no choice to leave it out', async () => {
         const user = userEvent.setup();
         const dialog = await openRename(user, 'a');
@@ -114,5 +158,30 @@ describe('a key renamed', () => {
         await act(() => user.click(within(view).getByRole('button', {name: 'Edit'})));
         const form = await screen.findByRole('dialog', {name: 'Update key'});
         await waitFor(() => expect(within(form).getByRole('textbox', {name: /Key name/i})).toHaveAttribute('readonly'));
+    });
+});
+
+describe('a key rename given up', () => {
+    test('cancelled, or closed by Escape: nothing sent', async () => {
+        const user = userEvent.setup();
+        let dialog = await openRename(user, 'a');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Cancel'})));
+        expect(screen.queryByRole('dialog', {name: 'Rename the key a'})).toBeNull();
+        const view = () => screen.findByRole('dialog', {name: 'View key: a'});
+        await act(() => user.click(screen.getByRole('rowheader', {name: 'a'}).closest('tr')));
+        await act(async () => user.click(within(await view()).getByRole('button', {name: 'Rename'})));
+        dialog = await screen.findByRole('dialog', {name: 'Rename the key a'});
+        await act(() => user.keyboard('{Escape}'));
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Rename the key a'})).toBeNull());
+        expect(patches()).toHaveLength(0);
+    });
+
+    test('refused with no words of the daemon: its status said', async () => {
+        const user = userEvent.setup();
+        patch = () => json(500, {});
+        const dialog = await openRename(user, 'a');
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'New name'}), {target: {value: 'c'}});
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Rename'})));
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent('HTTP 500');
     });
 });

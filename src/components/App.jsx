@@ -51,6 +51,7 @@ const Stores = lazy(() => import("./Stores"));
 const Arrays = lazy(() => import("./Arrays"));
 const ClusterView = lazy(() => import("./ClusterView"));
 const Resources = lazy(() => import("./Resources"));
+const Instances = lazy(() => import("./Instances"));
 const Network = lazy(() => import("./Network"));
 const WhoAmI = lazy(() => import("./WhoAmI"));
 const Glossary = lazy(() => import("./Glossary"));
@@ -605,6 +606,7 @@ const AppShell = ({authInfo, sessionReady}) => {
                                             <Route path="/pools" element={<ProtectedRoute><Pools/></ProtectedRoute>}/>
                                             <Route path="/stores" element={<ProtectedRoute><Stores/></ProtectedRoute>}/>
                                             <Route path="/arrays" element={<ProtectedRoute><Arrays/></ProtectedRoute>}/>
+                                            <Route path="/instances" element={<ProtectedRoute><Instances/></ProtectedRoute>}/>
                                             <Route path="/resources" element={<ProtectedRoute><Resources/></ProtectedRoute>}/>
                                             <Route path="/network" element={<ProtectedRoute><Network/></ProtectedRoute>}/>
                                             <Route path="/network/:networkName" element={<NetworkRedirect/>}/>

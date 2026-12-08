@@ -304,7 +304,8 @@
       "resize": "Redimensionner",
       "cap": "Plafonner",
       "evict": "Évincer",
-      "unstop": "Lever l'arrêt"
+      "unstop": "Lever l'arrêt",
+      "keyInstall": "Réinstaller les clés"
     }
   },
   "alerts": {
@@ -650,7 +651,7 @@
       "beatingOf_one": "{{beating}} actif sur {{count}}",
       "beatingOf_other": "{{beating}} actifs sur {{count}}",
       "legend": {
-        "direction": "→ sens des émissions : du tx de l'émetteur, par-delà l'espace, au rx du récepteur",
+        "direction": "Les flèches vont de l'émetteur au récepteur : la moitié d'une ligne côté émetteur est ce qu'il envoie (tx), celle côté récepteur ce qu'il reçoit (rx)",
         "up": "tous actifs",
         "warn": "certains actifs",
         "down": "aucun actif"
@@ -790,9 +791,7 @@
       "trayLabel": "Configurer"
     },
     "relays": {
-      "title": "Relais",
       "refresh": "Rafraîchir",
-      "reading": "Lecture des relais",
       "readError": "Impossible de lire les relais : {{message}}",
       "served": "Emplacements hébergés par {{node}}",
       "columns": {
@@ -1038,6 +1037,26 @@
       "submit": "Renommer",
       "renaming": "Renommage",
       "fromView": "Le renommage se fait depuis la vue de la clé (Renommer)."
+    },
+    "install": {
+      "menu": "Réinstaller",
+      "all": "Toutes les clés",
+      "picked_one": "La clé cochée",
+      "picked_other": "Les {{count}} clés cochées",
+      "everyNode_one": "Sur le nœud",
+      "everyNode_other": "Sur chaque nœud ({{count}})",
+      "subjectAll": "les clés de {{path}} sur {{nodes}}",
+      "subjectPicked_one": "{{count}} clé de {{path}} sur {{nodes}}",
+      "subjectPicked_other": "{{count}} clés de {{path}} sur {{nodes}}"
+    },
+    "users": {
+      "title": "Utilisée par",
+      "none": "Aucun",
+      "of": "Services utilisant {{key}}",
+      "unmatched": "Lignes nommant une clé absente d'ici, ou un motif ne correspondant à aucune de ses clés :",
+      "line": "{{rid}} {{keyword}}, clé {{key}}",
+      "unknown_one": "Clés lues inconnues, la configuration illisible :",
+      "unknown_other": "Clés lues inconnues, les configurations illisibles :"
     }
   },
   "containerLogs": {
@@ -1354,6 +1373,7 @@
       "kinds": "Types",
       "namespaces": "Namespaces",
       "pools": "Pools",
+      "instances": "Instances",
       "resources": "Ressources",
       "stores": "Dépôts",
       "arrays": "Baies de stockage",
@@ -1743,6 +1763,11 @@
       "title": "Journaux",
       "close": "Fermer les journaux",
       "resize": "Redimensionner le panneau"
+    },
+    "datastore": {
+      "heading": "Datastore",
+      "registry": "Registre",
+      "store": "Dépôt"
     }
   },
   "createObject": {
@@ -1868,7 +1893,9 @@
       "secrets": "Secrets",
       "users": "Utilisateurs",
       "namespaces": "Namespaces",
-      "any": "Tous"
+      "any": "Tous",
+      "registries": "Registres",
+      "stores": "Dépôts"
     },
     "columns": {
       "object": "Objet",
@@ -1880,7 +1907,12 @@
       "up": "Démarrées",
       "size": "Taille",
       "used": "Utilisé",
-      "usedOf": "Espace utilisé par {{name}}"
+      "usedOf": "Espace utilisé par {{name}}",
+      "share": "Partagé avec",
+      "server": "Serveur",
+      "username": "Utilisateur",
+      "storeType": "Type",
+      "url": "URL"
     },
     "filters": {
       "show": "Afficher les filtres",
@@ -1950,7 +1982,10 @@
     "openNamespaceConfig": "Ouvrir la configuration de {{namespace}}",
     "count_one": "{{count}} objet",
     "count_other": "{{count}} objets",
-    "clearSelection": "Désélectionner"
+    "clearSelection": "Désélectionner",
+    "share": {
+      "all": "Tous les namespaces"
+    }
   },
   "pools": {
     "columns": {
@@ -2186,7 +2221,9 @@
       "network": "Réseaux",
       "namespace": "Namespaces",
       "instance": "Instances",
-      "resource": "Ressources"
+      "resource": "Ressources",
+      "registry": "Registres",
+      "store": "Dépôts"
     }
   },
   "statusBoard": {
@@ -2381,7 +2418,9 @@
         "network": "Réseau",
         "namespace": "Namespace",
         "instance": "Instance",
-        "resource": "Ressource"
+        "resource": "Ressource",
+        "registry": "Registre",
+        "store": "Dépôt"
       }
     },
     "moreOf": "Voir plus de {{kinds}}"
@@ -2646,7 +2685,8 @@
     "subjects": {
       "cluster": "le cluster",
       "instance": "{{path}} sur {{node}}",
-      "resource": "{{rid}} de {{path}} sur {{node}}"
+      "resource": "{{rid}} de {{path}} sur {{node}}",
+      "key": "{{key}} de {{path}} sur {{node}}"
     },
     "states": {
       "running": "En cours",
@@ -2880,7 +2920,8 @@
       "syncUpdateEither": "Copier les changements de ses jeux de données vers les pairs, ou les sauvegarder dans leurs dépôts.",
       "syncFullStore": "Sauvegarder tous ses jeux de données dans leurs dépôts.",
       "syncFullEither": "Copier tous ses jeux de données vers les pairs, ou les sauvegarder dans leurs dépôts.",
-      "unstop": "Retirer les marques posées par un arrêt sur l'instance, sans rien démarrer : le démon peut la redémarrer de lui-même."
+      "unstop": "Retirer les marques posées par un arrêt sur l'instance, sans rien démarrer : le démon peut la redémarrer de lui-même.",
+      "keyInstall": "Réinstaller les clés du datastore dans les volumes de ce nœud qui les projettent, sans en écrire aucune."
     },
     "resource": {
       "start": "Démarrer les ressources choisies.",
@@ -3129,6 +3170,40 @@
     "stale": "Non relus ({{message}}) : les tombstones ci-dessous sont ceux de la dernière lecture.",
     "footer": "Relus {{seconds}} s après chaque lecture, tant que cette page est affichée. Un nœud qui publie encore la configuration supprimée détient une version que l'enregistrement lui fait abandonner."
   },
+  "instances": {
+    "caption": "Les instances du cluster",
+    "filter": "Filtrer les instances",
+    "kind": "Type",
+    "count": "{{shown}} / {{total}}",
+    "empty": "Aucune instance signalée.",
+    "noMatch": "Aucune instance ne correspond.",
+    "problemsOnly": "Problèmes seulement",
+    "rail": "Filtres",
+    "columns": {
+      "object": "Objet",
+      "objectStatus": "État de l'objet",
+      "monitor": "Moniteur",
+      "orchestrate": "Orchestration",
+      "started": "Dernier démarrage"
+    },
+    "marks": {
+      "title": "Marques",
+      "frozen": "gelée",
+      "stopped": "arrêtée",
+      "notProvisioned": "non provisionnée",
+      "leader": "leader",
+      "failed": "moniteur en échec"
+    },
+    "selection": {
+      "all": "Sélectionner toutes les instances",
+      "one": "Sélectionner {{path}} sur {{node}}",
+      "hint": "Sélectionnez des instances pour agir dessus",
+      "clear": "Effacer",
+      "actions": "Actions sur les instances sélectionnées",
+      "subject_one": "{{count}} instance",
+      "subject_other": "{{count}} instances"
+    }
+  },
   "resources": {
     "caption": "Les ressources du cluster",
     "loading": "Lecture des ressources",
@@ -3187,7 +3262,8 @@
     "source": {
       "cluster": "De la configuration du cluster",
       "sec": "Déclaré par le secret",
-      "secNamed": "Déclaré par le secret {{sec}}"
+      "secNamed": "Déclaré par le secret {{sec}}",
+      "object": "L'objet dépôt"
     },
     "facts": {
       "type": "Type",
@@ -3281,7 +3357,8 @@
       "byCluster": "Par cluster",
       "cluster": "Cluster",
       "objectsFailed": "Impossible de lire ses objets : {{message}}",
-      "figuresComputed": "Chiffres calculés {{age}}"
+      "figuresComputed": "Chiffres calculés {{age}}",
+      "ofObject": "Configuré dans son objet dépôt :"
     },
     "snapshots": {
       "caption": "Instantanés du dépôt {{name}}",
@@ -3335,7 +3412,8 @@
     "open": "Ouvrir le dépôt {{name}}",
     "card": {
       "cluster": "configuration du cluster",
-      "sec": "secret {{sec}}"
+      "sec": "secret {{sec}}",
+      "object": "objet {{path}}"
     },
     "check": {
       "failed": "Injoignable lors de la dernière tentative : {{message}}",
@@ -3761,7 +3839,9 @@
       "pools": "Les pools de stockage fournissent aux volumes leur espace disque : un répertoire, un groupe de volumes LVM, un pool ZFS ou une baie de stockage, par exemple.",
       "stores": "Les dépôts de sauvegarde conservent des copies (instantanés) des données et de la configuration de vos services, pour les restaurer plus tard, même sur un autre nœud.",
       "arrays": "Les baies de stockage sur lesquelles le cluster crée les disques de ses pools Pure, Symmetrix, TrueNAS… Chaque baie est déclarée dans la configuration du cluster, avec l'adresse par laquelle les nœuds la joignent et les identifiants à utiliser.",
+      "instances": "Une instance est un objet sur un nœud : un service ou un volume en a une sur chaque nœud où il peut tourner. Cette page liste chaque instance de chaque objet, une ligne chacune, avec son état, ce que le démon en fait et son dernier démarrage. Cliquez une ligne pour le détail de l'instance.",
       "resources": "Cette page liste chaque ressource de chaque service et volume, sur chaque nœud : systèmes de fichiers, adresses IP, disques, conteneurs, applications. « Problèmes seulement » ne garde que ce qui est down ou en warn, hors nœuds passifs d'un service failover, down comme prévu.",
+      "relay": "Un relais est un serveur tiers par lequel les nœuds d'un cluster font passer leurs heartbeats quand ils ne peuvent pas se joindre directement, entre deux sites par exemple. Tout nœud peut servir de relais à d'autres clusters : cette page liste, pour le nœud qui répond, les clusters et les nœuds qui y écrivent, et s'ils l'ont fait récemment.",
       "objects-services": "Les services (svc) sont les applications que le cluster maintient en marche. Chacun est composé de ressources, comme une adresse IP, un système de fichiers et un conteneur. Un service a une instance sur chaque nœud où il est autorisé à tourner.",
       "objects-volumes": "Les volumes (vol) sont l'espace de stockage demandé par un service. Le cluster crée chaque volume dans un pool de stockage quand le service est provisionné.",
       "objects-configs": "Les configs (cfg) contiennent des réglages et des fichiers qui ne sont pas secrets. Les services les utilisent comme fichiers ou variables d'environnement. La configuration du cluster lui-même est listée ici aussi.",

@@ -471,6 +471,29 @@ describe('AuthProvider', () => {
             expect(logger.info).not.toHaveBeenCalledWith('Token refresh tried again in', expect.any(Number), 'seconds');
         });
 
+        test('a refresh refused once the access token expired, no refresh token left: logged out here and in the other tabs', async () => {
+            // The answer comes late, past the expiry of the access token.
+            refreshToken.mockImplementation(async () => {
+                vi.setSystemTime(Date.now() + 60000);
+                return null;
+            });
+            decodeToken.mockReturnValue({exp: Math.floor(Date.now() / 1000) + 10});
+            renderProvider();
+            setValidToken();
+            expect(getText('isAuthenticated')).toBe('true');
+            await act(async () => {
+                vi.advanceTimersByTime(5100);
+                await Promise.resolve();
+            });
+            await act(async () => {
+                await Promise.resolve();
+            });
+            expect(refreshToken).toHaveBeenCalledTimes(1);
+            expect(getText('isAuthenticated')).toBe('false');
+            expect(getText('accessToken')).toBe('null');
+            expect(broadcastInstance._messages).toContainEqual({type: 'logout'});
+        });
+
         test('does not schedule refresh when authChoice is openid', () => {
             renderProvider();
             click('setAuthChoiceOpenid');

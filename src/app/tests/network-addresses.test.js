@@ -18,5 +18,7 @@ describe('network-addresses', () => {
         // An address given back: another one.
         expect(addressesSignature({...a, 't/svc/b': {n2: {resources: {'ip#0': {status: 'down', info: {}}}}}})).toBe('t/svc/a@n1 ip#0=10.0.0.2');
         expect(addressesSignature(undefined)).toBe('');
+        // An object or an instance with nothing reported yet: no address of it.
+        expect(addressesSignature({...a, 't/svc/c': null, 't/svc/d': {n1: {avail: 'n/a'}, n2: null}})).toBe(addressesSignature(a));
     });
 });

@@ -122,6 +122,13 @@ describe('the pool panel', () => {
         expect(decodeURIComponent(screen.getByTestId('search').textContent)).toContain('peek=instance:ns/svc/db@n2');
     });
 
+    test('a pool no volume is made of: said so, no row', async () => {
+        renderIn(<PoolVolumes name="shm"/>);
+        const table = await screen.findByRole('table', {name: 'Volumes of the pool shm'});
+        await waitFor(() => expect(table).toHaveTextContent('No volume.'));
+        expect(table.querySelector('[data-volume]')).toBeNull();
+    });
+
     test('the configuration: its section; root edits it, written as the keys changed', async () => {
         const {unmount} = renderIn(<PoolConfig name="drbdz"/>);
         expect(await screen.findByLabelText('Configuration of the pool drbdz')).toHaveTextContent('[pool#drbdz] type = drbd vg = data');
@@ -217,4 +224,81 @@ describe('the pool panel', () => {
         expect(paths()).toEqual(['ns/vol/logs', 'ns/vol/old']);
         expect(screen.queryByText(/Could not read the pool/)).toBeNull();
     });
+
+    test('a pool the daemon does not list: said so; its list not read: why said', async () => {
+        answer((u) => (u === '/api/pool?name=drbdz' ? json({}) : undefined));
+        const {unmount} = renderIn(<PoolOverview name="drbdz"/>);
+        expect(await screen.findByText('No pool drbdz.')).toBeInTheDocument();
+        unmount();
+        answer((u) => (u === '/api/pool?name=drbdz' ? json({detail: 'forbidden'}, 403) : undefined));
+        renderIn(<PoolOverview name="drbdz"/>);
+        expect(await screen.findByText(/^Could not read the pool: .*forbidden/)).toBeInTheDocument();
+    });
+
+    test('a pool saying no use, its nodes and their use not read: its ring at zero, its sketch over no node', async () => {
+        answer((u) => {
+            if (u === '/api/pool?name=drbdz') return json({items: [{name: 'drbdz', type: 'drbd', size: 12 * GiB}]});
+            if (u.startsWith('/api/pool?name=drbdz&node=') || u === '/api/node') return json({detail: 'down'}, 500);
+            if (u.startsWith('/api/pool/volume')) return json({});
+            return undefined;
+        });
+        renderIn(<PoolOverview name="drbdz"/>);
+        const usage = await screen.findByRole('region', {name: 'Usage'});
+        expect(within(usage).getByRole('group', {name: 'Usage of drbdz'})).toHaveTextContent('0 B used0 B free');
+        expect(await screen.findByRole('group', {name: 'Sketch of the pool drbdz over 0 nodes'})).toBeInTheDocument();
+    });
+
+    test('a built-in pool, of no section: its sketch all the same', async () => {
+        answer((u) => (u.startsWith('/api/pool?name=shm') ? json({items: [{name: 'shm', type: 'shm', size: GiB}]}) : undefined));
+        renderIn(<PoolOverview name="shm"/>);
+        const sketch = await screen.findByRole('group', {name: 'Sketch of the pool shm over 2 nodes'});
+        expect(sketch.querySelector('[data-band]')).toHaveTextContent('shm · shm');
+    });
+
+    test('the nodes reporting the pool listed without items: none', async () => {
+        answer((u) => (u.startsWith('/api/pool?name=drbdz&node=') ? json({}) : undefined));
+        renderIn(<PoolOverview name="drbdz"/>);
+        const sketch = await screen.findByRole('group', {name: 'Sketch of the pool drbdz over 2 nodes'});
+        expect(sketch.querySelector('[data-node=n1]')).not.toHaveTextContent('used');
+    });
+
+    test('in the sketch, a volume of no size named without one, more than a node shows counted', async () => {
+        const many = Array.from({length: 7}, (_, i) => ({path: `ns/vol/v${i}`, pool: 'drbdz', children: ['ns/svc/a@n1']}));
+        answer((u) => (u.startsWith('/api/pool/volume') ? json({items: [...many, {path: 'ns/vol/free', pool: 'drbdz', is_orphan: true}, {path: 'ns/vol/both', pool: 'drbdz', children: ['ns/svc/b@n1', 'ns/svc/b@n2']}]}) : undefined));
+        renderIn(<PoolOverview name="drbdz"/>);
+        const sketch = await screen.findByRole('group', {name: 'Sketch of the pool drbdz over 2 nodes'});
+        expect(within(sketch).getByRole('button', {name: 'ns/vol/v0, , on n1'})).toBeInTheDocument();
+        expect(within(sketch).getByRole('button', {name: 'ns/vol/free, , used by no service'})).toBeInTheDocument();
+        expect(within(sketch).getByRole('button', {name: 'ns/vol/both, , on n1, n2'})).toBeInTheDocument();
+        expect(sketch).toHaveTextContent('+2 more volumes');
+    });
+
+    test('the volumes not read: why said, none listed; one of no size nor consumer said so, an object consumer opening its object', async () => {
+        answer((u) => (u.startsWith('/api/pool/volume') ? json({detail: 'down'}, 500) : undefined));
+        const {unmount} = renderIn(<PoolVolumes name="drbdz"/>);
+        expect(await screen.findByText(/^Could not read the pool: .*down/)).toBeInTheDocument();
+        expect(screen.getByRole('table')).toHaveTextContent('No volume.');
+        unmount();
+        answer((u) => (u.startsWith('/api/pool/volume') ? json({items: [
+            {path: 'ns/vol/a', pool: 'drbdz', is_orphan: false},
+            {path: 'ns/vol/b', pool: 'drbdz', size: GiB, children: ['ns/svc/web']},
+        ]}) : undefined));
+        renderIn(<PoolVolumes name="drbdz"/>);
+        const table = await screen.findByRole('table', {name: 'Volumes of the pool drbdz'});
+        const rows = within(table).getAllByRole('row').slice(1);
+        expect(rows[0]).toHaveTextContent(/^ns\/vol\/a–none$/);
+        fireEvent.click(within(rows[1]).getByRole('button', {name: 'ns/svc/web'}));
+        expect(decodeURIComponent(screen.getByTestId('search').textContent)).toContain('peek=object:ns/svc/web');
+    });
+
+    test('deleted, a pool whose list says no count of volumes: none said to remain', async () => {
+        mockGrants.value = {root: null};
+        answer((u) => (u === '/api/pool?name=drbdz' ? json({items: [{name: 'drbdz', type: 'drbd'}]}) : undefined));
+        renderIn(<PoolConfig name="drbdz" onDeleted={vi.fn()}/>);
+        fireEvent.click(await screen.findByRole('button', {name: 'Delete the pool'}));
+        const dialog = screen.getByRole('dialog', {name: 'Delete the pool drbdz?'});
+        await waitFor(() => expect(within(dialog).getByRole('button', {name: 'Delete the pool'})).toBeEnabled());
+        expect(within(dialog).queryByText(/remain/)).toBeNull();
+    });
 });
+

@@ -62,9 +62,10 @@ vi.mock('../../hooks/useLiveChanges', async (importOriginal) => {
 });
 
 vi.mock('../NodeActionDialog', () => ({
-    NodeActionDialog: ({pending: pendingAction, onConfirm: handleConfirm, target}) => (pendingAction === null ? null : (
+    NodeActionDialog: ({pending: pendingAction, onConfirm: handleConfirm, onClose, target}) => (pendingAction === null ? null : (
         <div role="alertdialog" aria-label={`${pendingAction.action} ${target}`}>
             <button type="button" onClick={() => handleConfirm(pendingAction.action)}>Confirm</button>
+            <button type="button" onClick={onClose}>Cancel</button>
         </div>
     )),
 }));
@@ -681,6 +682,70 @@ describe('NodeDetailPanel', () => {
         expect(requests.filter((r) => r.method === 'PUT')).toEqual([]);
     });
 
+    test('a frozen node says so in its monitor, with how long ago', () => {
+        useEventStore.setState({nodeStatus: {dev3n1: {frozen_at: '2026-10-10T12:00:00Z'}}});
+        renderPanel();
+        const monitor = within(panel()).getByRole('region', {name: 'Monitor'});
+        // The snowflake, said to screen readers, then since when.
+        expect(monitor).toHaveTextContent(/Frozenfrozen/);
+        expect(monitor).not.toHaveTextContent('FrozenNo');
+        expect(monitor.querySelector('time[datetime="2026-10-10T12:00:00.000Z"]')).not.toBeNull();
+    });
+
+    test('the file as stored not read: no editor, why said', async () => {
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        global.fetch.mockImplementationOnce(async () => new Response(JSON.stringify({detail: 'file locked'}), {status: 500}));
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        expect(await within(panel()).findByRole('alert')).toHaveTextContent('file locked');
+        expect(within(panel()).queryByRole('textbox', {name: 'Node configuration file'})).toBeNull();
+    });
+
+    test('an edit cancelled leaves the file as it was, nothing written', async () => {
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        const editor = await within(panel()).findByRole('textbox', {name: 'Node configuration file'});
+        fireEvent.change(editor, {target: {value: 'garbage'}});
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Cancel'}));
+        expect(within(panel()).queryByRole('textbox', {name: 'Node configuration file'})).toBeNull();
+        expect(within(panel()).getByLabelText('Node configuration file')).toHaveTextContent('env = TST');
+        expect(requests.filter((r) => r.method === 'PUT')).toEqual([]);
+    });
+
+    test('a write refused keeps the editor open, says why there and in the actions tray', async () => {
+        const answer = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (options.method === 'PUT'
+            ? new Response(JSON.stringify({detail: 'syntax error'}), {status: 400})
+            : answer(url, options)));
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        const editor = await within(panel()).findByRole('textbox', {name: 'Node configuration file'});
+        fireEvent.change(editor, {target: {value: `${CONFIG}bad\n`}});
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Save'}));
+        expect(await within(panel()).findByRole('alert')).toHaveTextContent('Failed to update config: syntax error');
+        expect(within(panel()).getByRole('textbox', {name: 'Node configuration file'})).toHaveValue(`${CONFIG}bad\n`);
+        expect(trayEntries()).toEqual([['Update the configuration', 'dev3n1', 'refused', expect.stringMatching(/syntax error/)]]);
+    });
+
+    test('a write that fails on the way keeps the editor open, the error said there and in the actions tray', async () => {
+        const answer = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => {
+            if (options.method === 'PUT') throw new Error('network down');
+            return answer(url, options);
+        });
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        const editor = await within(panel()).findByRole('textbox', {name: 'Node configuration file'});
+        fireEvent.change(editor, {target: {value: `${CONFIG}x = 1\n`}});
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Save'}));
+        expect(await within(panel()).findByRole('alert')).toHaveTextContent('Failed to update config: network down');
+        expect(trayEntries()).toEqual([['Update the configuration', 'dev3n1', 'refused', 'network down']]);
+        expect(within(panel()).getByRole('button', {name: 'Save'})).toBeEnabled();
+    });
+
     test('its schedules, its drivers and capabilities filtered, its logs', async () => {
         renderPanel('?peek=node:dev3n1&peektab=schedules');
         const schedules = await within(panel()).findByRole('table', {name: 'Schedules'});
@@ -753,6 +818,50 @@ describe('NodeDetailPanel', () => {
         })));
         await waitFor(() => expect(reads()).toBe(2));
         expect(within(panel()).getByRole('button', {name: 'Rescan'})).toBeEnabled();
+    });
+
+    describe('a capabilities scan not followed', () => {
+        const scanAnswering = (respond) => {
+            const answer = global.fetch.getMockImplementation();
+            global.fetch.mockImplementation(async (url, options = {}) => {
+                if (options.method !== 'POST' || !url.endsWith('/action/scan/capabilities')) return answer(url, options);
+                requests.push({method: 'POST', url, body: options.body});
+                return respond();
+            });
+        };
+        const scans = () => useActionTracker.getState().tracked.map((e) => [e.action, e.subject, e.state, e.error ?? null]);
+        const capabilityReads = () => requests.filter((r) => r.method === 'GET' && r.url.endsWith('/capabilities')).length;
+        const rescan = async () => {
+            renderPanel('?peek=node:dev3n1&peektab=drivers');
+            await within(panel()).findByRole('table', {name: 'Drivers'});
+            expect(capabilityReads()).toBe(1);
+            fireEvent.click(within(panel()).getByRole('button', {name: 'Rescan'}));
+        };
+
+        test('refused: said in the actions tray, the button free again, nothing read again', async () => {
+            scanAnswering(() => new Response(JSON.stringify({detail: 'scan busy'}), {status: 409}));
+            await rescan();
+            await waitFor(() => expect(scans()).toEqual([['capabilities', 'dev3n1', 'refused', expect.stringMatching(/scan busy/)]]));
+            expect(within(panel()).getByRole('button', {name: 'Rescan'})).toBeEnabled();
+            expect(capabilityReads()).toBe(1);
+        });
+
+        test('done before the daemon answered, no execution to follow: the capabilities read again at once', async () => {
+            scanAnswering(() => new Response(JSON.stringify({}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            await rescan();
+            await waitFor(() => expect(capabilityReads()).toBe(2));
+            expect(within(panel()).getByRole('button', {name: 'Rescan'})).toBeEnabled();
+        });
+
+        test('failed on the way: said in the actions tray, the button free again', async () => {
+            scanAnswering(() => {
+                throw new Error('network down');
+            });
+            await rescan();
+            await waitFor(() => expect(scans()).toEqual([['capabilities', 'dev3n1', 'refused', 'network down']]));
+            expect(within(panel()).getByRole('button', {name: 'Rescan'})).toBeEnabled();
+            expect(capabilityReads()).toBe(1);
+        });
     });
 
     test('its events, read for the node alone, in a tab', async () => {
@@ -931,6 +1040,153 @@ describe('NodeDetailPanel', () => {
         });
     });
 
+    test('an action asked then cancelled: nothing posted', async () => {
+        renderPanel();
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Node actions'}));
+        fireEvent.click(screen.getByRole('menuitem', {name: 'Freeze'}));
+        fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', {name: 'Cancel'}));
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(requests.filter((r) => r.method === 'POST')).toEqual([]);
+    });
+
+    test('the orchestration of its monitor clicked: the logs of that orchestration', () => {
+        renderPanel();
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Show the logs of the orchestration 0cbb5d5e-0d1c-4a7c-8f1a-3c0f1e1d2b3a'}));
+        expect(within(panel()).getByRole('tab', {name: 'Logs'})).toHaveAttribute('aria-selected', 'true');
+        expect(within(panel()).getByTestId('logs')).toHaveTextContent('node logs of dev3n1 where ORCHESTRATION_ID=0cbb5d5e-0d1c-4a7c-8f1a-3c0f1e1d2b3a');
+    });
+
+    test('the health of an overloaded node said in warning; a memory of no total, a dash for it', () => {
+        useEventStore.setState({
+            nodeStatus: {dev3n1: {agent: 'v3.0.0', is_overloaded: true}},
+            nodeStats: {dev3n1: {score: 10, mem_avail: 3}},
+        });
+        renderPanel();
+        const health = within(panel()).getByRole('region', {name: 'Health'});
+        expect(within(health).getByText('Yes')).toHaveClass('text-state-warn');
+        expect(health).toHaveTextContent('Memory available3% of –');
+    });
+
+    test('the inventory of sparse answers: a disk of no vendor nor region, an address of no mask, a SAN path of one end; a view not read red', async () => {
+        api['system/disk'].items = [{data: {devpath: '/dev/vdb', id: 'vdb', model: 'M1', size: 1024, type: 'disk'}}];
+        api['system/ipaddress'].items = [{data: {address: '10.0.0.5', intf: 'eth0', type: 'ipv4', mac: ''}}];
+        api['system/san/path'].items = [{initiator: {name: 'iqn.init', type: 'iscsi'}}, {target: {name: 'iqn.tgt', type: 'fc'}}, {initiator: {name: 'iqn.bare'}}];
+        api['system/group'].items.push({data: {name: 'nogid'}});
+        delete api['system/user'];
+        renderPanel('?peek=node:dev3n1&peektab=inventory&view=disks');
+        const disks = await within(panel()).findByRole('table', {name: 'Disks'});
+        const disk = within(disks).getAllByRole('row')[1];
+        expect([...disk.cells].map((cell) => cell.textContent)).toEqual(['/dev/vdb', 'disk', 'M1', '1 KiB', '']);
+        fireEvent.click(inventoryChip('Addresses'));
+        const addresses = await within(panel()).findByRole('table', {name: 'IP addresses'});
+        expect(within(addresses).getAllByRole('row').find((row) => !row.hasAttribute('data-interface-row') && row.cells[0]?.textContent.startsWith('10.')).cells[0])
+            .toHaveTextContent(/^10\.0\.0\.5$/);
+        fireEvent.click(inventoryChip('SAN'));
+        const paths = await within(panel()).findByRole('table', {name: 'SAN paths'});
+        expect(within(paths).getAllByRole('row').slice(1).map((row) => [...row.cells].map((cell) => cell.textContent)))
+            .toEqual([['iqn.init', '', 'iscsi'], ['', 'iqn.tgt', 'fc'], ['iqn.bare', '', '']]);
+        await waitFor(() => expect(inventoryChip('Accounts')).toHaveClass('text-state-down'));
+        fireEvent.click(inventoryChip('Accounts'));
+        const groups = await within(panel()).findByRole('table', {name: 'Groups'});
+        expect([...within(groups).getAllByRole('row').find((row) => row.textContent.includes('nogid')).cells].map((cell) => cell.textContent))
+            .toEqual(['nogid', '']);
+        expect(inventoryChip('SAN')).not.toHaveClass('text-state-down');
+        // Back on the first view: no view in the URL.
+        fireEvent.click(inventoryChip('Hardware'));
+        expect(screen.getByTestId('location')).not.toHaveTextContent('view=');
+    });
+
+    test('a schedule of no schedule nor run, needing the instances provisioned: said so', async () => {
+        api.schedule.items = [{data: {action: 'pushasset', key: 'pushasset.schedule', schedule: '', require: '', require_collector: false, require_provisioned: true, last_run_at: '0001-01-01T00:00:00Z'}}];
+        renderPanel('?peek=node:dev3n1&peektab=schedules');
+        const schedules = await within(panel()).findByRole('table', {name: 'Schedules'});
+        const row = within(schedules).getAllByRole('row')[1];
+        expect(row).toHaveTextContent('not scheduled');
+        expect(row).toHaveTextContent('provisioned');
+        expect(row).not.toHaveTextContent('collector');
+        expect(row).toHaveTextContent('–');
+    });
+
+    test('a read refused saying nothing: its status said', async () => {
+        const usual = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (url.includes('/schedule')
+            ? new Response('', {status: 503})
+            : usual(url, options)));
+        renderPanel('?peek=node:dev3n1&peektab=schedules');
+        expect(await within(panel()).findByText(/HTTP 503/)).toBeInTheDocument();
+    });
+
+    test('its keywords evaluated in a dialog from the configuration, closed again', async () => {
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        fireEvent.click(await within(panel()).findByRole('button', {name: 'Evaluate the keywords'}));
+        const dialog = await screen.findByRole('dialog', {name: /^Keywords of .*, evaluated$/});
+        fireEvent.keyDown(dialog, {key: 'Escape'});
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: /, evaluated$/})).toBeNull());
+        expect(panel()).toBeInTheDocument();
+    });
+
+    test('a property of no title named by its name; one failing to be read, its error; one with no value, a dash', async () => {
+        api['system/property'].items.push(
+            {data: {name: 'gizmo', source: 'probe', value: 'on'}},
+            {data: {name: 'cpu_model', source: 'probe', value: '', error: 'probe failed'}},
+            {data: {name: 'cpu_threads', source: 'probe', value: ''}},
+            {data: {name: 'cpu_cores', source: 'probe', value: '4'}},
+        );
+        renderPanel();
+        const cpu = await within(panel()).findByRole('region', {name: 'CPU'});
+        expect(within(cpu).getByText('probe failed')).toHaveClass('text-ink-muted');
+        expect(cpu).toHaveTextContent(/Threads–/);
+        expect(within(panel()).getByText('gizmo')).toBeInTheDocument();
+    });
+
+    test('an organisation property not set, its default the hint of its field; the write refused, why said in the bar', async () => {
+        api['system/property'].items.push({data: {name: 'loc_city', source: 'default', title: 'loc, city', value: 'Lyon', error: ''}});
+        api.config = {items: [{keyword: 'node.loc_city', value: ''}]};
+        const usual = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (options.method === 'PATCH'
+            ? new Response(JSON.stringify({detail: 'locked'}), {status: 409})
+            : usual(url, options)));
+        mockGrants.value = {root: null};
+        renderPanel();
+        const location = await within(panel()).findByRole('region', {name: 'Location'});
+        fireEvent.click(within(location).getByRole('button', {name: 'Edit the organisation properties'}));
+        const city = await within(panel()).findByRole('textbox', {name: 'City'});
+        expect(city).toHaveAttribute('placeholder', 'Lyon');
+        fireEvent.change(city, {target: {value: 'Nice'}});
+        const bar = within(panel()).getByRole('region', {name: 'Changes of the organisation properties'});
+        fireEvent.click(within(bar).getByRole('button', {name: 'Apply 1 change'}));
+        expect(await within(bar).findByRole('alert')).toHaveTextContent('locked');
+    });
+
+    test('the file to edit not read, or its write refused, saying nothing: their status said', async () => {
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        global.fetch.mockImplementationOnce(async () => new Response('', {status: 502}));
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        expect(await within(panel()).findByRole('alert')).toHaveTextContent('HTTP 502');
+        const usual = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (options.method === 'PUT' ? new Response('', {status: 500}) : usual(url, options)));
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Edit the configuration file'}));
+        const editor = await within(panel()).findByRole('textbox', {name: 'Node configuration file'});
+        fireEvent.change(editor, {target: {value: `${CONFIG}x = 1\n`}});
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Save'}));
+        expect(await within(panel()).findByText('Failed to update config: HTTP 500')).toBeInTheDocument();
+    });
+
+    test('a minimum of free memory of 0: said none, the memory not tinted', async () => {
+        api.config = {items: [{keyword: 'node.min_avail_mem', value: '0', evaluated_text: '0%'}]};
+        renderPanel();
+        const health = within(panel()).getByRole('region', {name: 'Health'});
+        await waitFor(() => expect(health).toHaveTextContent('42% of 5.8 GiB· no minimum'));
+        expect(within(health).getByText(/^42% of/)).not.toHaveClass('text-state-warn');
+    });
+
+    test('a node of no capability: no node tool, said none', async () => {
+        api.capabilities.items = [];
+        renderPanel('?peek=node:dev3n1&peektab=drivers&view=tools');
+        expect(await within(panel()).findByRole('list', {name: 'Node tools'})).toHaveTextContent(/^None$/);
+    });
+
     describe('daemon tab', () => {
         const section = (name) => within(panel()).getByRole('region', {name: new RegExp(`^${name}`)});
         const confirmDialog = () => screen.getByRole('dialog', {name: /^Confirm: /});
@@ -997,6 +1253,43 @@ describe('NodeDetailPanel', () => {
             fireEvent.click(chip('Overview'));
             expect(screen.getByTestId('location')).not.toHaveTextContent('view=');
             expect(await within(panel()).findByRole('table', {name: 'Components'})).toBeInTheDocument();
+        });
+
+        test('the executions filtered by what they run, from the first page', async () => {
+            await openDaemon();
+            fireEvent.click(chip('Executions'));
+            const execs = await within(panel()).findByRole('table', {name: 'Executions'});
+            const total = api['daemon/exec'].items.length;
+            expect(within(execs).getAllByRole('row').slice(1)).toHaveLength(Math.min(total, 50));
+            fireEvent.change(within(panel()).getByLabelText('Filter executions'), {target: {value: 'system/svc/vip'}});
+            const kept = within(execs).getAllByRole('row').slice(1);
+            expect(kept.length).toBeGreaterThan(0);
+            expect(kept.length).toBeLessThan(total);
+            for (const row of kept) expect(row).toHaveTextContent('system/svc/vip');
+        });
+
+        test('a component that tells nothing beyond its state: an empty detail', async () => {
+            delete api['cluster/status'].cluster.node.dev3n1.daemon.daemondata.queue_size;
+            await openDaemon();
+            const components = within(panel()).getByRole('table', {name: 'Components'});
+            const row = within(components).getByRole('row', {name: /^Daemon data/});
+            expect(row).toHaveTextContent('running');
+            expect(row).not.toHaveTextContent(/queue/);
+            // The others still say theirs.
+            expect(within(components).getByRole('row', {name: /^Scheduler/})).toHaveTextContent('max 10');
+        });
+
+        test('a request failing on the way is said in the actions tray, with the error', async () => {
+            await openDaemon();
+            global.fetch.mockImplementationOnce(async () => {
+                throw new Error('network down');
+            });
+            fireEvent.click(within(panel()).getByRole('button', {name: 'Actions on the listener api.inet'}));
+            fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', {name: 'Restart'}));
+            confirm();
+            await waitFor(() => expect(trayEntries()).toEqual([
+                ['Restart', 'the api.inet listener of dev3n1', 'refused', 'network down'],
+            ]));
         });
 
         test('the audit on a view of its own, for root, nothing asked of the daemon until started', async () => {

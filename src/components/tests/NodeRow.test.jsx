@@ -387,4 +387,17 @@ describe('NodeRow Component', () => {
         fireEvent.keyDown(row, {key: 'Enter'});
         expect(onOpen).toHaveBeenCalledWith('node1');
     });
+
+    test('a node reporting nothing opens its panel all the same', () => {
+        const onOpen = jest.fn();
+        render(<NodeRow {...defaultProps} stats={undefined} status={undefined} monitor={undefined} onOpen={onOpen}/>);
+        fireEvent.click(screen.getByText('node1'));
+        expect(onOpen).toHaveBeenCalledWith('node1');
+    });
+
+    test('scaled down, a node of no load nor memory told: N/A for each in its figures', () => {
+        render(<NodeRow {...defaultProps} stats={{score: 85, swap_avail: 75}} layout={nodeLayout(5)}/>);
+        const metrics = screen.getByRole('row', {name: /Node node1 row/i}).querySelector('[data-metrics]');
+        expect(metrics).toHaveTextContent(/^score85loadN\/AmemN\/Aswap75%$/);
+    });
 });

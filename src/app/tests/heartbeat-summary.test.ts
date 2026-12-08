@@ -65,4 +65,9 @@ describe("heartbeat summary", () => {
     ]);
   });
 
+  test("a stream named without its side, neither tx nor rx, is no routine", () => {
+    const rows = routinesOf([...ends("hb#1", "n1", "n2", true), link("hb#3", "unicast", "n1", "n2", true, { dir: "" })]);
+    expect(rows.map((r) => r.id)).toEqual(["hb#1.tx", "hb#1.rx"]);
+  });
+
 });

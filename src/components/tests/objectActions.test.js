@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {actionRequest, postAction} from '../objectActions';
+import {actionRequest, actionUrl, noteFixAction, postAction, refusalReason} from '../objectActions';
 import {clearConfigStamps, recordConfigWrite} from '../../app/config-stamps';
 import {trackWrite, useActionTracker} from '../../app/action-tracker';
 
@@ -27,6 +27,14 @@ describe('the request of an action', () => {
             .toEqual({url: '/api/node/name/n1/instance/path/ns1/svc/web/action/start?rid=fs%231%2Cfs%232&force=true'});
     });
 
+    test('the keys of a datastore installed again on a node: the key named, all of them when none, no configuration asked for', () => {
+        recordConfigWrite('ns1/sec/tls', written('2026-10-23T09:00:00.123456789Z'));
+        expect(actionRequest({path: 'ns1/sec/tls', action: 'key install', node: 'n1', key: 'tls.crt'}))
+            .toEqual({url: '/api/node/name/n1/instance/path/ns1/sec/tls/action/key/install?name=tls.crt'});
+        expect(actionRequest({path: 'ns1/sec/tls', action: 'key install', node: 'n1'}))
+            .toEqual({url: '/api/node/name/n1/instance/path/ns1/sec/tls/action/key/install'});
+    });
+
     test('the cluster object takes none: its freeze is the cluster\'s', () => {
         expect(actionRequest({path: 'root/ccfg/cluster', action: 'freeze', options: {force: true}}))
             .toEqual({url: '/api/cluster/action/freeze'});
@@ -43,6 +51,24 @@ describe('the request of an action', () => {
         // Another object written nothing: asks nothing.
         expect(actionRequest({path: 'ns1/svc/db', action: 'start', node: 'n1'}).url)
             .toBe('/api/node/name/n1/instance/path/ns1/svc/db/action/start');
+    });
+});
+
+describe('the address of an action of no menu', () => {
+    test('its name for its endpoint: of the object, of an instance, of resources', () => {
+        expect(actionUrl({path: 'ns1/svc/web', action: 'custom'})).toBe('/api/object/path/ns1/svc/web/action/custom');
+        expect(actionUrl({path: 'ns1/svc/web', action: 'custom', node: 'n1'}))
+            .toBe('/api/node/name/n1/instance/path/ns1/svc/web/action/custom');
+        expect(actionUrl({path: 'ns1/svc/web', action: 'a b', node: 'n1', rid: 'fs#1'}))
+            .toBe('/api/node/name/n1/instance/path/ns1/svc/web/action/a%20b?rid=fs%231');
+    });
+});
+
+describe('refusalReason', () => {
+    test('its status and the reason, either one alone when the other is missing', () => {
+        expect(refusalReason({status: 409, detail: 'busy'})).toBe('HTTP 409 busy');
+        expect(refusalReason({status: 500})).toBe('HTTP 500');
+        expect(refusalReason({detail: 'network down'})).toBe('network down');
     });
 });
 
@@ -136,5 +162,23 @@ describe('postAction', () => {
             method: 'POST',
             headers: {Authorization: 'Bearer tok'},
         });
+    });
+});
+
+describe('noteFixAction', () => {
+    test('a note of the object, on no node: the action of its menu, where the object takes it', () => {
+        expect(noteFixAction('ns1/svc/web', {action: 'start', nodes: []})).toMatchObject({name: 'start'});
+        // A configuration does not start.
+        expect(noteFixAction('ns1/cfg/c1', {action: 'start', nodes: []})).toBeUndefined();
+    });
+
+    test('a note of instances: the instance actions, the clear among them', () => {
+        expect(noteFixAction('ns1/svc/web', {action: 'clear', nodes: ['n1']})).toMatchObject({name: 'clear'});
+        expect(noteFixAction('ns1/svc/web', {action: 'start', nodes: ['n1']})).toMatchObject({name: 'start'});
+    });
+
+    test('a note of the cluster object on its nodes: its freeze and unfreeze alone', () => {
+        expect(noteFixAction('cluster', {action: 'freeze', nodes: ['n1']})).toMatchObject({name: 'freeze'});
+        expect(noteFixAction('cluster', {action: 'start', nodes: ['n1']})).toBeUndefined();
     });
 });

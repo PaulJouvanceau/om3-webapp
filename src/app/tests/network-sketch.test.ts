@@ -258,4 +258,49 @@ describe("network sketch", () => {
       { key: "ports", value: "eno2.300 eno3.300!" },
     ]);
   });
+  test("a node of a lan that reported its setup: its device, then its gateway and vlan tag as configured", () => {
+    const reports = [{ name: "san", node: "n1", dev: "eth1" }];
+    const values = { "gateway@n1": "192.168.10.254", vlan_tag: "300", "vlan_tag@n1": "301" };
+    expect(nodeFacts({ name: "san", type: "lan", values, reports }, "n1")).toEqual([
+      { key: "dev", value: "eth1" },
+      { key: "gateway", value: "192.168.10.254" },
+      { key: "vlan_tag", value: "301" },
+    ]);
+  });
+
+  test("a node of a l2_bridge that reported nothing: its bridge, the network's name unless one is set", () => {
+    expect(nodeFacts({ name: "l2", type: "l2_bridge", values: {} }, "n1")).toEqual([{ key: "dev", value: "obr_l2" }]);
+    expect(nodeFacts({ name: "l2", type: "l2_bridge", values: { dev: "br0" } }, "n1")).toEqual([{ key: "dev", value: "br0" }]);
+  });
+
+  test("a peer reported with no way said, by an older daemon: by its tunnel when it names one, else routed", () => {
+    const reports = [
+      { name: "backend3", node: "n1", peers: [{ nodename: "n2", tunnel: "tun1", tunnel_mode: "gre" }, { nodename: "n3" }] },
+      { name: "backend3", node: "n2" },
+    ];
+    expect(routeVias(reports)).toEqual(["route", "tunnel"]);
+    expect(tunnelModes(reports)).toEqual(["gre"]);
+    expect(nodeFacts({ ...ROUTED, reports }, "n1")).toEqual([
+      { key: "addr", value: "fd00::11" },
+      { key: "tunnel@n2", value: "tun1 gre" },
+      { key: "route@n3", value: "" },
+    ]);
+  });
+
+  test("a node that left the network alone says why", () => {
+    const reports = [{ name: "default", node: "n1", skipped: "bridge exists" }];
+    expect(nodeFacts({ name: "default", type: "bridge", values: {}, reports }, "n1")).toEqual([{ key: "skipped", value: "bridge exists" }]);
+  });
+
+  test("the band of a bridge: its public range when set", () => {
+    expect(bandFacts({ type: "bridge", network: "10.22.0.0/24", values: { public: "true" } })).toEqual([
+      { key: "network", value: "10.22.0.0/24" },
+      { key: "public", value: "true" },
+    ]);
+  });
+
+  test("no report: no way and no tunnel mode", () => {
+    expect(routeVias(undefined)).toEqual([]);
+    expect(tunnelModes(undefined)).toEqual([]);
+  });
 });

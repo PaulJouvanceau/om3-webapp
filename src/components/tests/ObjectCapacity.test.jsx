@@ -211,4 +211,111 @@ describe('the capacity of an object', () => {
             expect(within(caps()).getByLabelText('New value of pg_cpus')).toHaveValue('0-7');
         });
     });
+
+    test('a resize failing on the way: the form says why, as the tray does, the size kept', async () => {
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => {
+            if (options.method === 'POST') throw new Error('network down');
+            return read(url, options);
+        });
+        render(<ObjectCapacity path="ns1/vol/data"/>);
+        const size = section('Size');
+        fireEvent.change(within(size).getByLabelText('New size'), {target: {value: '+1g'}});
+        fireEvent.click(within(size).getByRole('button', {name: 'Resize'}));
+        expect(await within(size).findByText('network down')).toBeInTheDocument();
+        expect(within(size).getByLabelText('New size')).toHaveValue('+1g');
+        expect(mockTrackRefused).toHaveBeenCalledWith({action: 'resize', subject: 'ns1/vol/data', path: 'ns1/vol/data', reason: 'network down'});
+        expect(mockTrackResponse).not.toHaveBeenCalled();
+    });
+
+    test('the pg keywords not read: why said, an empty table of caps, the caps configured still applied on demand', async () => {
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (url.endsWith('/config/keywords')
+            ? new Response('{}', {status: 500})
+            : read(url, options)));
+        render(<ObjectCapacity path="ns1/svc/web"/>);
+        const caps = section('Process group caps');
+        expect(await within(caps).findByText('HTTP 500')).toBeInTheDocument();
+        const table = within(caps).getByRole('table', {name: 'Process group caps'});
+        expect(within(table).getAllByRole('row')).toHaveLength(1);
+        expect(within(caps).getByRole('button', {name: 'Apply the caps configured'})).toBeEnabled();
+    });
+
+    /** The reads of the configuration answered by `answerConfig(url)`, the rest as before. */
+    const configAnswered = (answerConfig) => {
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (url.includes('/config?') ? answerConfig(url) : read(url, options)));
+    };
+
+    test.each([
+        ['no items', {}],
+        ['the size without a value', {items: [{keyword: 'size'}]}],
+    ])('the configuration answering %s: no size configured said', async (_, body) => {
+        configAnswered(() => new Response(JSON.stringify(body), {status: 200}));
+        render(<ObjectCapacity path="ns1/vol/data"/>);
+        expect(await within(section('Size')).findByText('none')).toBeInTheDocument();
+    });
+
+    test('a resize asked again while the first is posted: posted once', async () => {
+        let accept;
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation((url, options = {}) => (options.method === 'POST'
+            ? new Promise((resolve) => { accept = () => resolve(new Response('{}', {status: 200})); })
+            : read(url, options)));
+        render(<ObjectCapacity path="ns1/vol/data"/>);
+        const size = section('Size');
+        fireEvent.change(within(size).getByLabelText('New size'), {target: {value: '+1g'}});
+        const form = within(size).getByLabelText('New size').closest('form');
+        fireEvent.submit(form);
+        await waitFor(() => expect(accept).toBeDefined());
+        fireEvent.submit(form);
+        await act(async () => accept());
+        expect(global.fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+    });
+
+    test('caps asked again while the first are posted: posted once', async () => {
+        let accept;
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation((url, options = {}) => (options.method === 'POST'
+            ? new Promise((resolve) => { accept = () => resolve(new Response('{}', {status: 200})); })
+            : read(url, options)));
+        render(<ObjectCapacity path="ns1/svc/web"/>);
+        const caps = section('Process group caps');
+        await waitFor(() => expect(within(caps).getAllByRole('row')).toHaveLength(3));
+        const form = within(caps).getByRole('table').closest('form');
+        fireEvent.submit(form);
+        await waitFor(() => expect(accept).toBeDefined());
+        fireEvent.submit(form);
+        await act(async () => accept());
+        expect(global.fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+    });
+
+    test('the pg keywords served as a bare list, some without help, example or name: shown without them', async () => {
+        const read = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url, options = {}) => (url.endsWith('/config/keywords')
+            ? new Response(JSON.stringify([{option: 'pg_cpus', section: ''}, {section: 'x', text: 'no option'}]), {status: 200})
+            : read(url, options)));
+        render(<ObjectCapacity path="ns1/svc/web"/>);
+        const caps = section('Process group caps');
+        const input = await within(caps).findByLabelText('New value of pg_cpus');
+        expect(input).toHaveAttribute('placeholder', '');
+        const rows = within(within(caps).getByRole('table')).getAllByRole('row').slice(1);
+        expect(rows).toHaveLength(1);
+        await waitFor(() => expect(within(rows[0]).getAllByRole('cell')[1]).toHaveTextContent('0-1'));
+        expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent(/^pg_cpus$/);
+    });
+
+    test('a keyword the configuration does not answer: none configured; another section not read: none shown, not those of before', async () => {
+        configAnswered((url) => {
+            const asked = new URLSearchParams(url.split('?')[1]).getAll('kw');
+            if (asked.some((kw) => kw.startsWith('subset#'))) return new Response('{}', {status: 500});
+            return new Response(JSON.stringify({items: asked.filter((kw) => kw !== 'pg_mem_limit').map((kw) => ({keyword: kw, value: config[kw] ?? ''}))}), {status: 200});
+        });
+        render(<ObjectCapacity path="ns1/svc/web"/>);
+        const caps = section('Process group caps');
+        const configured = () => within(within(caps).getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[1].textContent);
+        await waitFor(() => expect(configured()).toEqual(['0-1', '–']));
+        fireEvent.change(within(caps).getByLabelText('Section'), {target: {value: 'subset#web'}});
+        await waitFor(() => expect(configured()).toEqual(['–', '–']));
+    });
 });

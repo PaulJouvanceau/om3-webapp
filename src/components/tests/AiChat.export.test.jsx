@@ -123,6 +123,11 @@ describe('the export of a conversation of the assistant', () => {
         fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {target: {value: 'And per version?'}});
         fireEvent.click(screen.getByRole('button', {name: 'Send'}));
         await waitFor(() => expect(exportButton()).toBeDisabled());
+        // Pressed while it runs: no history read for an export.
+        const reads = mocks.client.getMessages.mock.calls.length;
+        fireEvent.pointerDown(exportButton());
+        fireEvent.keyDown(exportButton(), {key: 'Enter'});
+        expect(mocks.client.getMessages).toHaveBeenCalledTimes(reads);
         finish();
         await waitFor(() => expect(exportButton()).toBeEnabled());
     });
@@ -321,6 +326,86 @@ describe('the export of a conversation of the assistant', () => {
         // Pressed again, the transcript as it was: nothing read again.
         fireEvent.pointerDown(exportButton());
         expect(mocks.client.getMessages).toHaveBeenCalledTimes(3);
+    });
+
+    test('the history read as the menu opened, the transcript changed meanwhile: that read dropped for one of the transcript now', async () => {
+        await resume();
+        let release;
+        mocks.client.getMessages.mockImplementationOnce(() => new Promise((resolve) => {
+            release = () => resolve(PAGES['1:1']);
+        }));
+        fireEvent.pointerDown(exportButton());
+        await waitFor(() => expect(release).toBeDefined());
+        const first = mocks.client.getMessages.mock.calls.at(-1)[1].signal;
+        mocks.client.run.mockImplementation(async (_id, _input, {onEvent}) => {
+            onEvent({type: 'TEXT_MESSAGE_START', messageId: 'turn-3:2'});
+            onEvent({type: 'TEXT_MESSAGE_CONTENT', messageId: 'turn-3:2', delta: 'Mostly 9.'});
+            return {type: 'RUN_FINISHED', outcome: 'success', turnId: 'turn-3', tokens: null};
+        });
+        fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {target: {value: 'And per version?'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Send'}));
+        await screen.findByText('Mostly 9.');
+        await waitFor(() => expect(exportButton()).toBeEnabled());
+        fireEvent.pointerDown(exportButton());
+        expect(first.aborted).toBe(true);
+        // The read dropped answers after all: nothing of it kept.
+        await act(async () => release());
+        await exportAs('md');
+        await waitFor(() => expect(saved).toHaveLength(1));
+        const text = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.readAsText(saved[0].blob);
+        });
+        expect(text).toContain('There are 484 nodes.');
+        expect(text).toContain('Linux mostly.');
+    });
+
+    test('opened by the keyboard, the print made ready as by a press; another key reads nothing', async () => {
+        await resume();
+        expect(mocks.client.getMessages).toHaveBeenCalledTimes(1);
+        fireEvent.keyDown(exportButton(), {key: 'Tab'});
+        expect(mocks.client.getMessages).toHaveBeenCalledTimes(1);
+        fireEvent.keyDown(exportButton(), {key: 'ArrowDown'});
+        const ready = await frameReady();
+        expect(mocks.client.getMessages).toHaveBeenCalledTimes(3);
+        expect(ready.contentDocument.body.textContent).toContain('There are 484 nodes.');
+    });
+
+    test('a print made ready over a minute ago dated again, the history not read again', async () => {
+        vi.useFakeTimers({toFake: ['Date'], shouldAdvanceTime: true});
+        try {
+            vi.setSystemTime(new Date('2026-11-26T10:00:00Z'));
+            await resume();
+            openMenu();
+            const ready = await frameReady();
+            // The sheet the same but for the date of its export.
+            const exportedAt = () => ready.contentDocument.body.textContent;
+            const before = exportedAt();
+            fireEvent.keyDown(document.activeElement, {key: 'Escape'});
+            expect(mocks.client.getMessages).toHaveBeenCalledTimes(3);
+            vi.setSystemTime(new Date('2026-11-26T11:30:00Z'));
+            fireEvent.pointerDown(exportButton());
+            await waitFor(() => expect(exportedAt()).not.toBe(before));
+            expect(exportedAt()).toContain('There are 484 nodes.');
+            expect(mocks.client.getMessages).toHaveBeenCalledTimes(3);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    test('a history that cannot be read as the menu opens is told only once an export is asked', async () => {
+        await resume();
+        mocks.client.getMessages.mockRejectedValueOnce(new AiAgentError('agent_unavailable', 'The agent is unavailable.'));
+        fireEvent.pointerDown(exportButton());
+        await waitFor(() => expect(mocks.client.getMessages).toHaveBeenCalledTimes(2));
+        await act(async () => {});
+        expect(screen.queryByRole('alert')).toBeNull();
+        fireEvent.keyDown(document.activeElement, {key: 'Escape'});
+        mocks.client.getMessages.mockRejectedValueOnce(new AiAgentError('agent_unavailable', 'The agent is unavailable.'));
+        await exportAs('md');
+        expect(await screen.findByRole('alert')).toHaveTextContent('The agent is unavailable.');
+        expect(saved).toHaveLength(0);
     });
 
     test('is not offered while an action waits for the decision of the user', async () => {

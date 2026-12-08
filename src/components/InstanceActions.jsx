@@ -28,6 +28,7 @@ const SUPPORTED_ACTIONS = [...new Set([...OBJECT_ACTIONS, ...INSTANCE_ACTIONS, .
  * resource at once. `onDone` follows a run, to clear a selection. Render `dialogs`
  * once. A target of another object names it (`path`): the resources of many
  * objects acted on together; `names`, what they are, listed in the confirmation.
+ * A target of a datastore key names it (`key`): the key installed again.
  */
 export function useActionRunner(path) {
     const [pending, setPending] = useState(null);
@@ -45,7 +46,7 @@ export function useActionRunner(path) {
         const {action, targets, onDone} = pending;
         setPending(null);
         setRunning(true);
-        await Promise.all(targets.map(({path: of = path, node, rid}) => postAction({path: of, action, node, rid, options})));
+        await Promise.all(targets.map(({path: of = path, node, rid, key}) => postAction({path: of, action, node, rid, key, options})));
         onDone?.();
         setRunning(false);
     }, [pending, path]);

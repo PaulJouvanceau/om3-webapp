@@ -163,6 +163,21 @@ describe('HeartbeatSummary', () => {
         expect(onNew).toHaveBeenCalled();
     });
 
+    test('a long name whole, wrapped in its card, on a heartbeat card as on a routine card: none cut short', () => {
+        const long = 'hb#relay-to-the-other-site';
+        const {container} = render(<HeartbeatSummary heartbeatStatus={{
+            'a-node-of-a-long-name.example.com': {streams: [stream(`${long}.tx`, 'relay', {n2: true}), stream(`${long}.rx`, 'relay', {n2: true})]},
+        }}/>);
+        const title = container.querySelector(`[data-card="${long}"] [data-title]`);
+        expect(title).toHaveTextContent(long);
+        const names = [...container.querySelectorAll('[data-name]')];
+        expect(names.map((n) => n.textContent)).toEqual([long, long]);
+        for (const element of [title, ...names]) expect(element).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+        expect(container.querySelector('[data-zone] span')).toHaveClass('[overflow-wrap:anywhere]');
+        // Nothing cut short but the hint over the routines, a sentence of no name.
+        expect([...container.querySelectorAll('.truncate')]).toEqual([]);
+    });
+
     test('no heartbeat, nothing', () => {
         const {container} = render(<HeartbeatSummary heartbeatStatus={{}}/>);
         expect(container).toBeEmptyDOMElement();

@@ -21,6 +21,9 @@ import {hasPemCertificate} from "../utils/x509";
 import {PLAIN_FORMAT, encodeText, parseBlobContent} from "../utils/blob-content";
 import CertificateDetails from "./CertificateDetails";
 import {SecCertificate} from "./SecCertificate";
+import {KeysInstall} from "./KeysInstall";
+import {KeyUsersCell, KeyUsersNotes, READ_KINDS} from "./KeyUsers";
+import {useKeyUsers} from "../hooks/useKeyUsers";
 import {Trans, useTranslation} from "react-i18next";
 import {LAST_MODIFIED_HEADER, STATUS_MODIFIED, readProblem, withWriteParams} from "../app/config-write";
 import {authFetch} from "../services/auth-fetch.js";
@@ -343,6 +346,9 @@ const KeyFormDialog = ({
     );
 };
 
+/** The kinds whose keys are encrypted, as a sec's: masked, revealed on demand. */
+const SECRET_KINDS = ["sec", "usr", "registry", "store"];
+
 /** The checkbox selecting all the keys: mixed when some of them only are checked. */
 const SelectAll = ({all, some, onChange, label}) => {
     const box = useRef(null);
@@ -365,9 +371,13 @@ const SelectAll = ({all, some, onChange, label}) => {
 const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKeyClosed}) => {
     const {t} = useTranslation();
     const {kind} = parseObjectPath(decodedObjectName);
-    // A usr key, a password or a private key, is masked as a sec one.
-    const isSecret = kind === "sec" || kind === "usr";
+    // A usr key, a password or a private key, is masked as a sec one; those of a
+    // registry or a store, encrypted as a sec's, too.
+    const isSecret = SECRET_KINDS.includes(kind);
     const showKeys = KEY_KINDS.includes(kind);
+    // The services reading each key, for the datastores a service reads keys of.
+    const showUsers = READ_KINDS.includes(kind) && !keyOnly;
+    const keyUsers = useKeyUsers(decodedObjectName, showUsers);
 
     const [keys, setKeys] = useState([]);
     const [keysLoading, setKeysLoading] = useState(false);
@@ -1021,6 +1031,9 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                         onWritten={fetchKeys}
                     />
                 )}
+                {safeKeys.length > 0 && (
+                    <KeysInstall path={decodedObjectName} picked={pickedKeys} disabled={actionLoading || keysLoading}/>
+                )}
                 <IconButton
                     label={t("keys.add")}
                     text={t("common.add")}
@@ -1068,6 +1081,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                             direction={sort.direction}
                             onSort={() => sortBy("size")}
                         />
+                        {showUsers && <HeaderCell>{t("keys.users.title")}</HeaderCell>}
                     </HeaderRow>
                     </thead>
                     <tbody>
@@ -1090,10 +1104,18 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                                 {key.name}
                             </th>
                             <Cell numeric className="whitespace-nowrap">{t("keys.bytes", {count: key.size})}</Cell>
+                            {showUsers && (
+                                <Cell>
+                                    <KeyUsersCell uses={keyUsers.uses} keyName={key.name} loading={keyUsers.loading}/>
+                                </Cell>
+                            )}
                         </Row>
                     ))}
                     </tbody>
                 </Table>
+            )}
+            {showUsers && !keysLoading && !hasKeysError && (
+                <KeyUsersNotes uses={keyUsers.uses} unknown={keyUsers.unknown} keyNames={safeKeys.map((key) => key.name)}/>
             )}
 
             {dialogs}

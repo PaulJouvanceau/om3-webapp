@@ -1612,6 +1612,19 @@ describe('eventSourceManager', () => {
             expect(mockStore.removeObjects).toHaveBeenCalledWith(['root/svc/gone', 'root/svc/stale']);
         });
 
+        test('drops the monitors of the objects gone that wait to be applied', async () => {
+            const es = createES();
+            fire(getHandler(es, 'InstanceMonitorUpdated'), {node: 'n1', path: 'root/svc/gone', instance_monitor: {monitor: 'gone'}});
+            fire(getHandler(es, 'InstanceMonitorUpdated'), {node: 'n1', path: 'root/svc/kept', instance_monitor: {monitor: 'kept'}});
+            global.fetch = answer(['root/svc/kept']);
+            await eventSourceManager.reconcileObjects();
+            eventSourceManager.forceFlush();
+            expect(mockStore.setInstanceMonitors).toHaveBeenCalledTimes(1);
+            const applied = mockStore.setInstanceMonitors.mock.calls[0][0];
+            expect(applied).toHaveProperty(['n1:root/svc/kept'], {monitor: 'kept'});
+            expect(applied).not.toHaveProperty(['n1:root/svc/gone']);
+        });
+
         test('drops nothing when every object is listed', async () => {
             global.fetch = answer(['root/svc/kept', 'root/svc/gone', 'root/svc/stale']);
             await eventSourceManager.reconcileObjects();
@@ -1791,6 +1804,22 @@ describe('eventSourceManager', () => {
             expect(mockEventSource.close).toHaveBeenCalled();
         });
 
+        test('a claim made as the session ends opens no stream without a token', async () => {
+            const releaseList = eventSourceManager.retainEventReception('tok', ['ObjectStatusUpdated']);
+            await settle();
+            expect(openedUrls()).toHaveLength(1);
+            // Signed out before the claims of the render are applied: no token left.
+            const releasePanel = eventSourceManager.retainEventReception('tok', ['InstanceConfigUpdated'], 'ns1/svc/web');
+            eventSourceManager.closeEventSource();
+            localStorageMock.getItem.mockReturnValue(null);
+            await settle();
+            expect(openedUrls()).toHaveLength(1);
+            expect(console.error).toHaveBeenCalledWith('❌ No token provided for SSE!');
+            releasePanel();
+            releaseList();
+            await settle();
+        });
+
         test('no token, no claim', async () => {
             const release = eventSourceManager.retainEventReception('', ['NodeStatusUpdated']);
             await settle();
@@ -1804,5 +1833,31 @@ describe('eventSourceManager', () => {
         expect(DEFAULT_FILTERS).not.toContain(EVENT_TYPES.NODE_NETWORK_STATUS_UPDATED);
         expect(DEFAULT_FILTERS).not.toContain(EVENT_TYPES.NODE_NETWORK_STATUS_DELETED);
         expect(withDeletions([EVENT_TYPES.NODE_NETWORK_STATUS_UPDATED])).toEqual(['NodeNetworkStatusUpdated', 'NodeNetworkStatusDeleted']);
+    });
+
+    describe('less common paths', () => {
+        test('a replay asked of the instances of a node: those of that node replayed, the others not', () => {
+            const scopes = eventSourceManager.replayScopes(`${URL_NODE_EVENT}?cache=true&filter=InstanceStatusUpdated,node=n1`);
+            expect(scopes.InstanceStatusUpdated('a/svc/x', 'n1')).toBe(true);
+            expect(scopes.InstanceStatusUpdated('a/svc/x', 'n2')).toBe(false);
+        });
+
+        test('a network named by its labels only: kept by that name', () => {
+            const es = eventSourceManager.createEventSource(URL_NODE_EVENT, 'fake-token', ['NodeNetworkStatusUpdated']);
+            const status = {type: 'bridge'};
+            fire(getHandler(es, 'NodeNetworkStatusUpdated'), {labels: {name: 'podnet2', node: 'n1'}, network_status: status});
+            expect(mockStore.setNetworkStatus).toHaveBeenCalledWith('podnet2', 'n1', status);
+        });
+
+        test('the logger stream failing while it reconnects on its own: no second connection of ours', () => {
+            vi.mocked(EventSourcePolyfill).mockImplementation(() => mockLoggerEventSource);
+            eventSourceManager.createLoggerEventSource(URL_NODE_EVENT, 'fake-token', []);
+            vi.mocked(EventSourcePolyfill).mockClear();
+            mockLoggerEventSource.readyState = 0;
+            mockLoggerEventSource.onerror({status: 502});
+            vi.advanceTimersByTime(60000);
+            expect(console.info).not.toHaveBeenCalledWith(expect.stringContaining('Logger reconnecting in'));
+            expect(EventSourcePolyfill).not.toHaveBeenCalled();
+        });
     });
 });

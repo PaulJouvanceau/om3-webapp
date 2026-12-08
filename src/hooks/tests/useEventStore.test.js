@@ -458,6 +458,18 @@ describe('useEventStore', () => {
             });
         });
 
+        test('an SSE InstanceConfigUpdated of the cluster: its configuration, a ccfg', () => {
+            act(() => {
+                useEventStore.getState().setConfigUpdated([{
+                    kind: 'InstanceConfigUpdated',
+                    data: {path: 'cluster', node: 'n1'},
+                }]);
+            });
+            expect(useEventStore.getState().configUpdates[0]).toMatchObject({
+                name: 'cluster', fullName: 'root/ccfg/cluster', node: 'n1',
+            });
+        });
+
         test('handles SSE format with missing data fields', () => {
             act(() => {
                 useEventStore.getState().setConfigUpdated([{kind: 'InstanceConfigUpdated'}]);

@@ -21,7 +21,7 @@ import {useMediaQuery} from "../ui/lib/media";
 import {REVERSED_PARAM, STATE_FIELDS, VALIDATION_KEY, configsCounted, countKept, fieldValues, fieldsOf, objectFacets, parseCount, reversedOf, stateKept, statesOf} from "../app/object-facets";
 import {useConfigValidations} from "../hooks/useConfigValidations";
 import {FilterRail, FilterToolbar} from "./FilterRail";
-import {BADGE, KeyCells, NotProvisionedMark, OrchestrateBadge, PropertyCells, SideText, StatusMarks, volumeUsage} from "./ObjectCells";
+import {BADGE, DatastoreCells, NotProvisionedMark, datastoreColumnsOf, OrchestrateBadge, PropertyCells, SideText, StatusMarks, volumeUsage} from "./ObjectCells";
 import {MoreRows, useRowsOnDemand} from "../ui/components/RowsOnDemand";
 import {VolumeSizesContext, useVolumeSizes} from "../hooks/useVolumeSizes";
 import {ALL_LIST, OBJECT_LISTS, OBJECTS_TABS, listOfKind} from "../utils/objectLists";
@@ -68,13 +68,14 @@ const parseObjectName = (objectName) => {
 /** The tab an object is listed in (objectLists). */
 const listOf = (objectName) => listOfKind(parseObjectName(objectName).kind);
 /** The kind a new object takes by default, from the tab it is created from. */
-const LIST_KIND = {services: "svc", volumes: "vol", configs: "cfg", secrets: "sec", users: "usr", [ALL_LIST]: "svc"};
+const LIST_KIND = {services: "svc", volumes: "vol", configs: "cfg", secrets: "sec", users: "usr", registries: "registry", [ALL_LIST]: "svc"};
 /**
  * The lists of objects held on all the nodes, with no status nor placement: their
- * names and their keys only (how many, how big), the status, orchestrate, topology
- * and node columns telling nothing, and no global state filter.
+ * names and what holding keys they are (datastoreColumnsOf: their keys, how many,
+ * how big, their share; the server of a registry, the url of a store), the status,
+ * orchestrate, topology and node columns telling nothing, and no global state filter.
  */
-const NAMES_ONLY_LISTS = ["configs", "secrets", "users"];
+const NAMES_ONLY_LISTS = ["configs", "secrets", "users", "registries"];
 
 const selectObjectStatus = (state) => state.objectStatus;
 const selectObjectInstanceStatus = (state) => state.objectInstanceStatus;
@@ -454,6 +455,7 @@ const TableRowComponent = React.memo(({
                                           isNarrow = false,
                                           namesOnly = false,
                                           columns,
+                                          datastoreColumns,
                                       }) => {
     const {t} = useTranslation();
     const objectData = useObjectData(objectName);
@@ -497,7 +499,7 @@ const TableRowComponent = React.memo(({
                         </span>
                     )}
             </Cell>
-            {namesOnly && <KeyCells objectName={objectName}/>}
+            {namesOnly && <DatastoreCells objectName={objectName} columns={datastoreColumns}/>}
             {!namesOnly && <PropertyCells objectName={objectName} narrow={isNarrow} columns={columns}/>}
             {!namesOnly && (
                 <Cell className="whitespace-nowrap">
@@ -529,6 +531,7 @@ const TableRowComponent = React.memo(({
         prevProps.isNarrow === nextProps.isNarrow &&
         prevProps.columns === nextProps.columns &&
         prevProps.namesOnly === nextProps.namesOnly &&
+        prevProps.datastoreColumns === nextProps.datastoreColumns &&
         prevProps.allNodes.length === nextProps.allNodes.length &&
         prevProps.allNodes.every((node, i) => node === nextProps.allNodes[i])
     );
@@ -1135,7 +1138,8 @@ const Objects = () => {
     const propertyColumns = propertyColumnsOf(list, isMobile);
     // The nodes past a gap of their own: a column more.
     const nodeColumns = !namesOnly && isWideScreen ? allNodes.length : 0;
-    const columnCount = namesOnly ? 4 : 3 + propertyColumns.length + (nodeColumns > 0 ? nodeColumns + 1 : 0);
+    const datastoreColumns = datastoreColumnsOf(list);
+    const columnCount = namesOnly ? 2 + datastoreColumns.length : 3 + propertyColumns.length + (nodeColumns > 0 ? nodeColumns + 1 : 0);
 
     // The namespace lines stick under the header of the table, or the tools held in view.
     const page = useRef(null);
@@ -1189,12 +1193,9 @@ const Objects = () => {
                                     direction={sortDirection}
                                     onSort={() => sortBy("object")}
                                 />
-                                {namesOnly && (
-                                    <>
-                                        <HeaderCell>{t("objects.columns.keys")}</HeaderCell>
-                                        <HeaderCell>{t("objects.columns.keysSize")}</HeaderCell>
-                                    </>
-                                )}
+                                {namesOnly && datastoreColumns.map((column) => (
+                                    <HeaderCell key={column}>{t(`objects.columns.${column}`)}</HeaderCell>
+                                ))}
                                 {!namesOnly && propertyColumns.map(({key, labelKey, term}) => (
                                     <SortHeaderCell
                                         key={key}
@@ -1258,6 +1259,7 @@ const Objects = () => {
                                             isNarrow={isMobile}
                                             namesOnly={namesOnly}
                                             columns={propertyColumnKeys}
+                                            datastoreColumns={datastoreColumns}
                                         />}
                                     </React.Fragment>
                                 );

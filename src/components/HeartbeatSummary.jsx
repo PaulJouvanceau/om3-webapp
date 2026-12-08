@@ -94,12 +94,13 @@ function SummaryCard({cardKey, title, detail, counts, onOpen, openLabel}) {
                 />
             )}
             <span className="pointer-events-none relative flex items-baseline justify-between gap-2">
-                <span className="truncate font-medium">{title}</span>
+                {/* Whole, on two lines if the card is too narrow: nothing hovered would show the rest. */}
+                <span className="min-w-0 font-medium [overflow-wrap:anywhere]" data-title="">{title}</span>
                 <span className={cn("shrink-0 tabular-nums", TONE[counts.state])} data-counts="">
                     {counts.beating}/{counts.total}
                 </span>
             </span>
-            <span className="pointer-events-none relative truncate text-ink-muted">{detail}</span>
+            <span className="pointer-events-none relative text-ink-muted [overflow-wrap:anywhere]">{detail}</span>
             <span className="pointer-events-none relative"><Gauge beating={counts.beating} stopped={counts.stopped} total={counts.total}/></span>
         </li>
     );
@@ -108,8 +109,8 @@ function SummaryCard({cardKey, title, detail, counts, onOpen, openLabel}) {
 /**
  * The routines of the nodes, a zone a node: a rectangle, a border around, the name
  * of the node on it, its routines inside, receiving on the left, sending on the right,
- * a grey card each, in as many columns as fit: the heartbeat and a pie of its links, their
- * counts in its popup with its whole name, type and state. For root, a card clicked stops its routine started,
+ * a grey card each, in as many columns as fit: the heartbeat, whole, on two lines if it
+ * must, and a pie of its links. For root, a card clicked stops its routine started,
  * starts it otherwise, once confirmed: `onToggle`; `busy`, the card of the routine
  * whose request runs ("n1 hb#1.tx").
  */
@@ -121,7 +122,7 @@ function RoutineZones({routines, nodes, onToggle, busy}) {
                 // A fieldset, its legend on its border, broken under the name.
                 <fieldset key={node.node} data-zone-box={node.node} className="min-w-0 rounded-(--radius-panel) border border-line px-2 pb-2">
                     <legend data-zone={node.node} className="flex items-center gap-1.5 px-2 text-xs leading-5 font-semibold text-ink">
-                        <span className="truncate">{node.node}</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{node.node}</span>
                         <span className={cn("shrink-0 font-normal tabular-nums", TONE[node.state])}>{node.beating}/{node.total}</span>
                     </legend>
                     {/* Its routines receiving on the left, sending on the right, a half each, a
@@ -158,7 +159,8 @@ function RoutineZones({routines, nodes, onToggle, busy}) {
                                                     />
                                                 )}
                                                 <span className="pointer-events-none relative flex items-center justify-between gap-1.5">
-                                                    <span className="min-w-0 truncate font-medium" data-name="">{r.hb}</span>
+                                                    {/* Whole, on two lines in a narrow card: hb#relay-self in 4.5rem. */}
+                                                    <span className="min-w-0 font-medium [overflow-wrap:anywhere]" data-name="">{r.hb}</span>
                                                     {/* Stopped, a red stop in place of its pie: none of its links beats. */}
                                                     {stopped
                                                         ? <StopIcon aria-hidden="true" data-stopped-icon="" className="size-[1em] shrink-0 text-state-down"/>

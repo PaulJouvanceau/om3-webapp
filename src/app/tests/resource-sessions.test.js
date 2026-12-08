@@ -1,5 +1,4 @@
-import {describe, expect, test} from "vitest";
-import {afterEach, vi} from "vitest";
+import {afterEach, describe, expect, test, vi} from "vitest";
 import {isContainerResource, isRunning, markOpening, mayOpenSession, sessionKinds, sessionPage, takeOpening} from "../resource-sessions";
 
 describe("the sessions of a resource", () => {
@@ -54,5 +53,26 @@ describe("the sessions of a resource", () => {
             vi.advanceTimersByTime(16000);
             expect(takeOpening("?a")).toBe(false);
         });
+    });
+});
+
+describe("a tab of its own, without a storage", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+    });
+
+    test("a storage that refuses the word: the tab asks for Connect", () => {
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+            throw new Error("storage refused");
+        });
+        expect(() => markOpening("?a")).not.toThrow();
+        vi.restoreAllMocks();
+        expect(takeOpening("?a")).toBe(false);
+    });
+
+    test("a word unreadable connects nothing", () => {
+        localStorage.setItem("sessionOpening", "{broken");
+        expect(takeOpening("?a")).toBe(false);
     });
 });

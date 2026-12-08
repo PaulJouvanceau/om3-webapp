@@ -22,15 +22,16 @@ const KEYWORDS = {items: [
     {section: 'hb', option: 'port', text: 'The port each node listens to.', default: '10000', types: ['unicast', 'multicast']},
     {section: 'hb', option: 'dev', text: 'The device of the heartbeat.', types: ['disk'], required: true},
     {section: 'hb', option: 'timeout', text: 'The delay before a peer is gone.', default: '15s'},
+    {section: 'hb', option: 'insecure', text: 'Trust the relay whatever its certificate.', default: 'false', types: ['relay']},
 ]};
 
 /** The API: the cluster configuration file, its keywords, the writes recorded. */
-const mockApi = ({file = FILE, patch = {ok: true}} = {}) => {
+const mockApi = ({file = FILE, patch = {ok: true}, fileAnswer, keywordsAnswer} = {}) => {
     const calls = [];
     global.fetch = vi.fn(async (url, options = {}) => {
         calls.push({url, method: options.method ?? 'GET'});
-        if (url.startsWith('/api/cluster/config/file')) return {ok: true, text: async () => file};
-        if (url === '/api/cluster/config/keywords') return {ok: true, json: async () => KEYWORDS};
+        if (url.startsWith('/api/cluster/config/file')) return fileAnswer ?? {ok: true, text: async () => file};
+        if (url === '/api/cluster/config/keywords') return keywordsAnswer ?? {ok: true, json: async () => KEYWORDS};
         if (url.startsWith('/api/cluster/config?')) return {status: 200, json: async () => ({}), text: async () => '', ...patch};
         return {ok: false, status: 404, json: async () => ({}), text: async () => ''};
     });
@@ -104,6 +105,13 @@ describe('HeartbeatConfigDialog', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Delete'}));
         expect(await screen.findByText(/^The heartbeat could not be deleted/)).toBeInTheDocument();
         expect(onDeleted).not.toHaveBeenCalled();
+    });
+
+    test('the configuration not read, the daemon saying nothing of why: its status said', async () => {
+        mockApi({fileAnswer: {ok: false, status: 500, json: async () => ({}), text: async () => ''}});
+        render(<HeartbeatConfigDialog name="hb#1" onClose={() => {}}/>);
+        expect(await screen.findByText(/HTTP 500/)).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).not.toHaveTextContent('[hb#1]');
     });
 
     test('a heartbeat not in the file: said so', async () => {
@@ -185,6 +193,32 @@ describe('HeartbeatWizard', () => {
         ]);
     });
 
+    test('a relay: its yes-or-no key a checkbox, its help under it; checked, written true, unchecked back to its default', async () => {
+        const calls = mockApi();
+        const onSaved = vi.fn();
+        render(<HeartbeatWizard name={null} nodes={['n1']} onClose={() => {}} onSaved={onSaved}/>);
+        fireEvent.click(await screen.findByRole('radio', {name: /^relay/}));
+        next();
+        fireEvent.change(screen.getByLabelText('relay (required)'), {target: {value: 'r1:1215'}});
+        const insecure = screen.getByRole('checkbox', {name: 'insecure'});
+        await waitFor(() => expect(screen.getByText('Trust the relay whatever its certificate.')).toBeInTheDocument());
+        expect(insecure).not.toBeChecked();
+        fireEvent.click(insecure);
+        expect(insecure).toBeChecked();
+        next();
+        expect(screen.getByTestId('hb-preview')).toHaveTextContent('insecure = true');
+        fireEvent.click(screen.getByRole('button', {name: 'Back'}));
+        // Unchecked: the default again, nothing written for it.
+        fireEvent.click(screen.getByRole('checkbox', {name: 'insecure'}));
+        next();
+        expect(screen.getByTestId('hb-preview')).not.toHaveTextContent('insecure');
+        fireEvent.click(screen.getByRole('button', {name: 'Write'}));
+        await waitFor(() => expect(onSaved).toHaveBeenCalledWith('hb#3'));
+        expect(calls.filter((c) => c.method === 'PATCH').map(opsOf)).toEqual([
+            [['set', 'hb#3.type=relay'], ['set', 'hb#3.relay=r1:1215']],
+        ]);
+    });
+
     test('refused by the daemon: said, the wizard open', async () => {
         mockApi({patch: {ok: false, status: 403, json: async () => ({detail: 'not root'})}});
         const onSaved = vi.fn();
@@ -196,5 +230,37 @@ describe('HeartbeatWizard', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Write'}));
         expect(await screen.findByText(/^The heartbeat could not be written/)).toBeInTheDocument();
         expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    test('the configuration not read: said, no step offered', async () => {
+        mockApi({fileAnswer: {ok: false, status: 500, json: async () => ({}), text: async () => ''}});
+        render(<HeartbeatWizard name="hb#1" nodes={['n1']} onClose={() => {}} onSaved={() => {}}/>);
+        expect(await screen.findByText(/HTTP 500/)).toBeInTheDocument();
+        expect(screen.queryByRole('radio')).toBeNull();
+    });
+
+    test.each([
+        ['not served', {ok: false, status: 404, json: async () => ({})}],
+        ['served empty', {ok: true, json: async () => ({})}],
+    ])('the help of the keywords %s: the fields without it', async (_, keywordsAnswer) => {
+        const calls = mockApi({keywordsAnswer});
+        render(<HeartbeatWizard name="hb#1" nodes={['n1', 'n2']} onClose={() => {}} onSaved={() => {}}/>);
+        await screen.findByRole('radio', {name: /^unicast/});
+        await waitFor(() => expect(calls.some((c) => c.url === '/api/cluster/config/keywords')).toBe(true));
+        next();
+        expect(screen.getByLabelText('port')).toHaveValue('10011');
+        expect(screen.getByLabelText('port')).toHaveAttribute('placeholder', '');
+        expect(screen.queryByText('The port each node listens to.')).toBeNull();
+    });
+
+    test('nothing changed: said so at the review, nothing to write', async () => {
+        const calls = mockApi();
+        render(<HeartbeatWizard name="hb#1" nodes={['n1', 'n2']} onClose={() => {}} onSaved={() => {}}/>);
+        await screen.findByRole('radio', {name: /^unicast/});
+        next();
+        next();
+        expect(screen.getByText('Nothing changed: nothing to write.')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Write'})).toBeDisabled();
+        expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
     });
 });

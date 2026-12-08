@@ -123,3 +123,82 @@ describe("sortUsageTree", () => {
     expect(order(sortUsageTree(tree, "name"))).toEqual(["dev", "kvm", "web", "other"]);
   });
 });
+
+describe("usageTree, nodes telling part of it", () => {
+  test("a node of no object, no namespace slice nor top-level slice told; a namespace slice of no object", () => {
+    const tree = usageTree(
+      ["n1", "n3"],
+      {
+        usage: { n1: { "dev/svc/a": { cpu: 0.1, memory: 100 } } },
+        totals: { n1: { cpu: 1, memory: 1000 }, n3: { cpu: 1, memory: 1000 } },
+        namespaces: { n1: { dev: { cpu: 0.1, memory: 100 }, idle: { cpu: 0, memory: 20 } } },
+        hosts: { n1: { cpu: 2, memory: 4000 }, n3: { cpu: 2, memory: 4000 } },
+        slices: { n1: { "user.slice": { cpu: 0.5, memory: 500 } } },
+      },
+      namespaceOf,
+    );
+    expect(lines(tree)).toEqual([
+      "0 host  4.00 8000",
+      "1 opensvc  2.00 2000",
+      "2 namespace dev 0.10 100",
+      "3 object dev/svc/a 0.10 100",
+      "2 namespace idle 0.00 20",
+      "2 other  1.90 1880",
+      "1 slice user.slice 0.50 500",
+      "1 rest  1.50 5500",
+    ]);
+  });
+
+  test("what is left of a figure its parts do not all tell: the whole as it is; of one not told, none", () => {
+    const tree = usageTree(
+      ["n1"],
+      {
+        usage: { n1: { web: { cpu: null, memory: 10, tasks: 3 } } },
+        totals: { n1: { cpu: null, memory: 1000, tasks: 40, read: null, write: 7 } },
+        namespaces: {},
+      },
+      namespaceOf,
+    )!;
+    expect(tree.children.at(-1)?.usage).toEqual({ cpu: null, memory: 990, tasks: 37, read: null, write: 7 });
+  });
+});
+
+describe("objectUsageTree, of its subsets and resources", () => {
+  const detail = {
+    subsets: { "g2": { cpu: 0.2 }, "g10": { cpu: 0.1 } },
+    resources: {
+      "app#2": { subset: "g2", sample: { cpu: 0.1 } },
+      "app#1": { subset: "g2", sample: { cpu: 0.1 } },
+      "fs#10": { subset: "", sample: { cpu: 0 } },
+      "fs#9": { subset: "", sample: { cpu: 0 } },
+    },
+  };
+
+  test("an instance read: its subsets then the resources of none, each in the order of their names, numbers as numbers", () => {
+    const tree = objectUsageTree(["n1"], { ...readings, totals: {}, namespaces: {}, details: { n1: { web: detail } } }, "web", namespaceOf)!;
+    expect(lines(tree)).toEqual([
+      "0 object web 0.05 10",
+      "1 subset g2 0.20 -",
+      "2 resource app#1 0.10 -",
+      "2 resource app#2 0.10 -",
+      "1 subset g10 0.10 -",
+      "1 resource fs#9 0.00 -",
+      "1 resource fs#10 0.00 -",
+    ]);
+  });
+
+  test("its instances: a node not running it with no figure, an instance not read with nothing under it", () => {
+    const tree = objectUsageTree(["n1", "n2"], { ...readings, totals: {}, namespaces: {}, details: { n1: { web: detail } } }, "web", namespaceOf, {
+      instances: true,
+    })!;
+    expect(tree.children.map((c) => [c.name, c.usage.cpu, c.children.length])).toEqual([
+      ["n1", 0.05, 4],
+      ["n2", null, 0],
+    ]);
+  });
+
+  test("an object over several nodes, its instances not asked: nothing under it", () => {
+    const tree = objectUsageTree(["n1", "n2"], { ...readings, totals: {}, namespaces: {} }, "dev/svc/a", namespaceOf)!;
+    expect(lines(tree)).toEqual(["0 object dev/svc/a 0.30 300"]);
+  });
+});

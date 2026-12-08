@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { buildBoard, marker, mixedStates, plainMarker, resourceNotes, splitLabels, words, type Board, type ObjectData, type Text } from "../statusboard";
+import { buildBoard, marker, mixedStates, plainMarker, resourceNotes, splitLabels, statusSpanOf, words, type Board, type ObjectData, type Text } from "../statusboard";
 import { selectionEdges } from "../StatusBoard";
 import dns from "./fixtures/system-svc-dns.json";
 import foo001 from "./fixtures/root-svc-foo001.json";
@@ -416,5 +416,66 @@ describe("plainMarker", () => {
     expect(plainMarker(marker(28))).toBe("W");
     expect(plainMarker(marker(29))).toBe("29");
     expect(plainMarker("·")).toBe("·");
+  });
+});
+
+describe("status board, the monitors and the restarts of each node", () => {
+  const at = "2026-10-12T10:00:00Z";
+  /** An instance of app#1, restarted 3 times at most, `remaining` restarts left. */
+  const instance = (remaining: number, resource: Record<string, unknown> = {}, monitor: Record<string, unknown> = {}) => ({
+    config: { resources: { "app#1": { restart: 3 } } },
+    monitor: { state: "idle", updated_at: at, resources: { "app#1": { restart: { remaining } } }, ...monitor },
+    status: { avail: "up", overall: "up", provisioned: "true", resources: { "app#1": { status: "up", label: "app", ...resource } } },
+  });
+  const object = {
+    avail: "up",
+    overall: "up",
+    topology: "flex",
+    flex: { target: 4 },
+    up_instances_count: 4,
+    scope: ["n1", "n2", "n3", "n4"],
+    instances: {
+      n1: instance(3, { stopped: true }, { state: "starting" }),
+      n2: instance(0, {}, { orchestration_id: "abcdef12-0000-0000-0000-000000000001" }),
+      n3: instance(12),
+      n4: instance(2),
+    },
+  } as unknown as ObjectData;
+  const board = buildBoard({ path: "ns1/svc/web", object });
+  const cells = (kind: string) => board.rows.find((r) => r.kind === kind)?.cells.map(plain);
+
+  test("a monitor at work said as it is", () => {
+    expect(cells("monitor")).toEqual(["starting", "idle", "idle", "idle"]);
+  });
+
+  test("an orchestration under way: its id, short, on the nodes running it", () => {
+    expect(cells("orchestration")).toEqual(["·", "abcdef12", "·", "·"]);
+  });
+
+  test("the restarts of a resource: X stopped, 0 none left, the count left under 10, + past", () => {
+    expect(board.rows.find((r) => r.kind === "resource" && r.name === "app#1")?.cells.map(plain)).toEqual(["O X", "O 0", "O +", "O 2"]);
+  });
+
+  test("no orchestration under way: no line for it", () => {
+    const quiet = { ...object, instances: { n3: instance(12) } } as unknown as ObjectData;
+    expect(buildBoard({ path: "ns1/svc/web", object: quiet }).rows.some((r) => r.kind === "orchestration")).toBe(false);
+  });
+});
+
+describe("status board of an object with no status of its own", () => {
+  test("a configuration: no policies, no count of the instances expected", () => {
+    const board = buildBoard({ path: "ns1/cfg/c", object: { instances: { n1: { status: {} } } } as unknown as ObjectData });
+    expect(board.facts).toEqual([]);
+    expect(board.rows.find((r) => r.kind === "instance")?.desc).toEqual([]);
+  });
+});
+
+describe("the states of an instance", () => {
+  test("a mix with a resource in warn: said warn", () => {
+    expect(mixedStates({ resources: { "fs#1": { status: "up" }, "ip#0": { status: "warn" } } })).toBe("mixed resource states: fs#1 up, ip#0 warn");
+  });
+
+  test("a status om does not draw an icon for: said as it is", () => {
+    expect(statusSpanOf("thawing", { quiet: false, placementNonOptimal: false })).toEqual({ text: "thawing", status: "thawing" });
   });
 });

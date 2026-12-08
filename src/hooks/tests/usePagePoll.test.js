@@ -56,6 +56,29 @@ describe('usePagePoll', () => {
         }
     });
 
+    test('seen again before its next read, it reads at once, that next read put off by a whole pace', async () => {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        try {
+            const read = vi.fn(async () => undefined);
+            renderHook(() => usePagePoll(read, 1000, []));
+            await advance(500);
+            expect(read).toHaveBeenCalledTimes(1);
+            visibility.mockReturnValue('hidden');
+            act(() => document.dispatchEvent(new Event('visibilitychange')));
+            visibility.mockReturnValue('visible');
+            act(() => document.dispatchEvent(new Event('visibilitychange')));
+            await advance(0);
+            expect(read).toHaveBeenCalledTimes(2);
+            // The read the pace had due at 1000 dropped: the next one a pace after the last.
+            await advance(999);
+            expect(read).toHaveBeenCalledTimes(2);
+            await advance(1);
+            expect(read).toHaveBeenCalledTimes(3);
+        } finally {
+            visibility.mockRestore();
+        }
+    });
+
     test('its deps changed, it starts over at once', async () => {
         const read = vi.fn(async () => undefined);
         const {rerender} = renderHook(({n}) => usePagePoll(read, 1000, [n]), {initialProps: {n: 0}});

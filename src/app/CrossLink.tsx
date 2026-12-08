@@ -13,6 +13,10 @@ import type { PeekKind } from "./peek";
  * A click shows its record over the view, without leaving it (`peek` in the URL, see
  * `PeekPanel`). The click stops at the badge: the row under it, whose own panel a
  * click elsewhere on the row opens, does not receive it.
+ *
+ * For a finger (`pointer-coarse`), 24px high at least, the least target WCAG 2.2
+ * asks: a name of a line of text is 19px, under the names of the lines next to it
+ * in the cards of a phone, where a hit area larger than the name would overlap them.
  */
 export function CrossLink({
   kind,
@@ -52,7 +56,7 @@ export function CrossLink({
         open();
       }}
       data-cross-link=""
-      className="inline-flex max-w-full cursor-pointer items-center rounded-sm text-left text-ink decoration-accent underline-offset-2 hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-(--focus-ring)"
+      className="inline-flex max-w-full cursor-pointer items-center rounded-sm pointer-coarse:min-h-6 text-left text-ink decoration-accent underline-offset-2 hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-(--focus-ring)"
     >
       <span className="truncate">{children}</span>
     </button>

@@ -31,9 +31,11 @@ import {
   parseDriver,
   requiredKeywords,
   withRequired,
+  type DesignEntry,
   type DesignKeyword,
   type DesignSection,
-  clusterSectionChoices, keywordItems, keywordGroupsOf, groupKeywords, designLookup, impliedStrategy, strategyBySelector, strategyOptions, withheldOptions, referencePicks, referenceWords, referenceRid, strategyRequirements, strategyReason, followedStrategies, strategiesClash, unmetDepends, strategySelectorWrites, prominentStrategyGroup, keywordSummary} from "../object-design";
+  type KeywordStrategy,
+  clusterSectionChoices, keywordItems, keywordGroupsOf, groupKeywords, designLookup, impliedStrategy, strategyBySelector, strategyOptions, withheldOptions, referencePicks, referenceWords, referenceRid, strategyRequirements, strategyReason, followedStrategies, strategiesClash, unmetDepends, strategySelectorWrites, prominentStrategyGroup, keywordSummary, parseCondition} from "../object-design";
 
 const KEYWORDS: DesignKeyword[] = [
   { section: "DEFAULT", option: "nodes", text: "The nodes." },
@@ -429,7 +431,7 @@ describe("the groups of the keywords, and their strategies", () => {
             {id: "ipam", name: "Address drawn from a network", uses: ["network", "addr"], excludes: ["name"], when: []},
         ]},
     ];
-    const kw = (option, group) => ({section: "ip", option, ...(group ? {group} : {})});
+    const kw = (option: string, group?: string): DesignKeyword => ({section: "ip", option, ...(group ? {group} : {})});
     const IP = {name: "ip#1", group: "ip", type: "netns", entries: []};
 
     test("an answer's groups kept beside its keywords; none from an older daemon", () => {
@@ -441,7 +443,7 @@ describe("the groups of the keywords, and their strategies", () => {
 
     test("keywords under their groups, in order, a keyword of no group known under other", () => {
         const grouped = groupKeywords([kw("restart", "availability"), kw("comment"), kw("name", "addressing"), kw("netmask", "addressing")], GROUPS);
-        expect(grouped.map((g) => [g.group.id, g.keywords.map((k) => k.option)])).toEqual([
+        expect(grouped.map((g) => [g.group?.id, g.keywords.map((k) => k.option)])).toEqual([
             ["addressing", ["name", "netmask"]],
             ["availability", ["restart"]],
             ["other", ["comment"]],
@@ -476,7 +478,7 @@ describe("the groups of the keywords, and their strategies", () => {
             {id: "pause", when: ["quiesce=pause"], excludes: ["quiesce_input", "quiesce_ready", "resume_input", "quiesce_timeout"]},
             {id: "command", uses: ["quiesce_input"], when: ["quiesce!=pause"]},
         ]};
-        const container = (entries) => ({name: "container#1", group: "container", type: "docker", entries});
+        const container = (entries: DesignEntry[]): DesignSection => ({name: "container#1", group: "container", type: "docker", entries});
         const paused = container([{key: "quiesce", value: "pause"}]);
         expect(impliedStrategy(QUIESCE, paused, designLookup(paused, [paused]))?.id).toBe("pause");
         expect([...withheldOptions([QUIESCE], paused, designLookup(paused, [paused]))].sort()).toEqual(["quiesce_input", "quiesce_ready", "quiesce_timeout", "resume_input"]);
@@ -512,11 +514,11 @@ describe("the groups of the keywords, and their strategies", () => {
 });
 
 describe("the keywords naming resources of the object", () => {
-    const S = (name, group, type) => ({name, group, type, entries: []});
+    const S = (name: string, group?: string, type?: string): DesignSection => ({name, group, type, entries: []});
     const sections = [S("DEFAULT"), S("container#0", "container", "oci"), S("container#db", "container", "docker"), S("fs#1", "fs", "flag"), S("subset#container:oc3", "subset")];
 
     test("the resources of the design of its groups, the section itself left out, its special values after", () => {
-        const netns = {section: "container", option: "netns", candidates: ["", "none", "host"], references: {groups: ["container"], shape: "rid"}};
+        const netns: DesignKeyword = {section: "container", option: "netns", candidates: ["", "none", "host"], references: {groups: ["container"], shape: "rid"}};
         expect(referencePicks(netns, sections, sections[2], "svc", "special")).toEqual([
             {value: "container#0", info: ["container.oci"]},
             {value: "none", info: ["special"]},
@@ -525,7 +527,7 @@ describe("the keywords naming resources of the object", () => {
     });
 
     test("any group when it names none; no picks for a keyword naming no resource", () => {
-        const requires = {section: "fs", option: "start_requires", references: {groups: [], shape: "requires"}};
+        const requires: DesignKeyword = {section: "fs", option: "start_requires", references: {groups: [], shape: "requires"}};
         expect(referencePicks(requires, sections, sections[3], "svc").map((p) => p.value)).toEqual(["container#0", "container#db"]);
         expect(referencePicks({section: "fs", option: "mnt"}, sections, sections[3], "svc")).toEqual([]);
     });
@@ -544,8 +546,8 @@ describe("the strategies a section must follow", () => {
         {id: "static", name: "Static address", uses: ["name"], excludes: ["network", "addr"], requires: ["dev"], when: []},
         {id: "ipam", name: "Address drawn from a network", uses: ["network", "addr"], excludes: ["name"], requires: [], when: []},
     ]};
-    const ip = (entries) => ({name: "ip#1", group: "ip", type: "netns", entries});
-    const needs = (section, chosen = {}, sections = [section]) =>
+    const ip = (entries: DesignEntry[]): DesignSection => ({name: "ip#1", group: "ip", type: "netns", entries});
+    const needs = (section: DesignSection, chosen: Record<string, string> = {}, sections: DesignSection[] = [section]) =>
         strategyRequirements([ADDRESSING], section, designLookup(section, sections), chosen).map((n) => [n.strategy?.id ?? null, n.option ?? null]);
 
     test("a strategy to choose, while none is followed nor picked", () => {
@@ -583,8 +585,8 @@ describe("strategies some of which a selector chooses, the credentials of a 3par
         {id: "ssh", name: "SSH key", uses: ["key", "username"], excludes: ["pwf"], requires: [], when: []},
         {id: "cli", name: "Command line", uses: ["pwf"], excludes: ["key", "username"], requires: [], when: ["method=cli"]},
     ]};
-    const array = (entries) => ({name: "array#3par1", group: "array", type: "hp3par", entries});
-    const followed = (section) => {
+    const array = (entries: DesignEntry[]): DesignSection => ({name: "array#3par1", group: "array", type: "hp3par", entries});
+    const followed = (section: DesignSection) => {
         const strategy = impliedStrategy(CREDENTIALS, section, designLookup(section, [section]));
         return strategy && [strategy.id, strategyReason(strategy, section)];
     };
@@ -609,10 +611,10 @@ describe("strategies followed together, the certificates of an acme task", () =>
         {id: "secs", name: "From secs", uses: ["secs"], excludes: [], requires: [], when: []},
         {id: "domains", name: "Of domains", uses: ["domains_from", "domains_to"], excludes: [], requires: ["domains_from", "domains_to"], when: []},
     ]};
-    const task = (entries) => ({name: "task#acme", group: "task", type: "acme", entries});
-    const needs = (section, chosen = {}) =>
+    const task = (entries: DesignEntry[]): DesignSection => ({name: "task#acme", group: "task", type: "acme", entries});
+    const needs = (section: DesignSection, chosen: Record<string, string> = {}) =>
         strategyRequirements([CERTIFICATES], section, designLookup(section, [section]), chosen).map((n) => [n.strategy?.id ?? null, n.option ?? null]);
-    const followed = (section, chosen) => followedStrategies(CERTIFICATES, section, designLookup(section, [section]), chosen).map((s) => s.id);
+    const followed = (section: DesignSection, chosen?: string) => followedStrategies(CERTIFICATES, section, designLookup(section, [section]), chosen).map((s) => s.id);
 
     test("neither set: a strategy to choose", () => {
         expect(needs(task([]))).toEqual([[null, null]]);
@@ -642,7 +644,7 @@ describe("strategies followed together, the certificates of an acme task", () =>
 });
 
 describe("the conditions a keyword applies under", () => {
-    const values = (map) => (option, own) => map[own ? `.${option}` : option];
+    const values = (map: Record<string, string>) => (option: string, own: boolean) => map[own ? `.${option}` : option];
 
     test("judged on the value set, inherited or by default; the condition failing said", () => {
         const flexMin = {section: "DEFAULT", option: "flex_min", depends: ["topology=flex"]};
@@ -659,9 +661,9 @@ describe("the conditions a keyword applies under", () => {
     });
 
     test("a condition of inequality; a keyword of none applies anywhere", () => {
-        expect(unmetDepends({option: "x", depends: ["quiesce!=pause"]}, values({quiesce: "pause"}))).toBe("quiesce!=pause");
-        expect(unmetDepends({option: "x", depends: ["quiesce!=pause"]}, values({quiesce: "command"}))).toBeUndefined();
-        expect(unmetDepends({option: "y"}, values({}))).toBeUndefined();
+        expect(unmetDepends({section: "container", option: "x", depends: ["quiesce!=pause"]}, values({quiesce: "pause"}))).toBe("quiesce!=pause");
+        expect(unmetDepends({section: "container", option: "x", depends: ["quiesce!=pause"]}, values({quiesce: "command"}))).toBeUndefined();
+        expect(unmetDepends({section: "container", option: "y"}, values({}))).toBeUndefined();
         expect(unmetDepends(undefined, values({}))).toBeUndefined();
     });
 });
@@ -669,7 +671,7 @@ describe("the conditions a keyword applies under", () => {
 describe("a strategy chosen by writing its selector", () => {
     const PAUSE = {id: "pause", when: ["quiesce=pause"]};
     const COMMAND = {id: "command", when: ["quiesce!=pause"]};
-    const writes = (strategy, values, set = {}, keyword = {}) => strategySelectorWrites(
+    const writes = (strategy: KeywordStrategy, values: Record<string, string>, set: Record<string, boolean> = {}, keyword: Record<string, DesignKeyword> = {}) => strategySelectorWrites(
         strategy,
         (option) => values[option],
         (option) => Boolean(set[option]),
@@ -682,9 +684,9 @@ describe("a strategy chosen by writing its selector", () => {
     });
 
     test("an inequality: the value set removed when the default holds, else another candidate, else none", () => {
-        expect(writes(COMMAND, {quiesce: "pause"}, {quiesce: true}, {quiesce: {option: "quiesce"}})).toEqual([{option: "quiesce", value: null}]);
-        expect(writes(COMMAND, {quiesce: "pause"}, {quiesce: true}, {quiesce: {option: "quiesce", default: "pause", candidates: ["pause", "command"]}})).toEqual([{option: "quiesce", value: "command"}]);
-        expect(writes(COMMAND, {quiesce: "pause"}, {}, {quiesce: {option: "quiesce", default: "pause"}})).toBeUndefined();
+        expect(writes(COMMAND, {quiesce: "pause"}, {quiesce: true}, {quiesce: {section: "container", option: "quiesce"}})).toEqual([{option: "quiesce", value: null}]);
+        expect(writes(COMMAND, {quiesce: "pause"}, {quiesce: true}, {quiesce: {section: "container", option: "quiesce", default: "pause", candidates: ["pause", "command"]}})).toEqual([{option: "quiesce", value: "command"}]);
+        expect(writes(COMMAND, {quiesce: "pause"}, {}, {quiesce: {section: "container", option: "quiesce", default: "pause"}})).toBeUndefined();
         expect(writes(COMMAND, {})).toEqual([]);
     });
 });
@@ -692,7 +694,7 @@ describe("a strategy chosen by writing its selector", () => {
 describe("a strategy group on its section, or in the keywords to add", () => {
     const QUIESCE = {id: "quiesce", strategies: [{id: "pause", uses: [], excludes: ["quiesce_input"], when: ["quiesce=pause"]}, {id: "command", uses: ["quiesce_input"], when: ["quiesce!=pause"]}]};
     const known = [{section: "container", option: "quiesce", group: "quiesce"}, {section: "container", option: "quiesce_input", group: "quiesce"}, {section: "container", option: "image", group: "image"}];
-    const container = (entries) => ({name: "container#1", group: "container", type: "docker", entries});
+    const container = (entries: DesignEntry[]): DesignSection => ({name: "container#1", group: "container", type: "docker", entries});
 
     test("in the keywords to add while nothing of it is set nor needed", () => {
         expect(prominentStrategyGroup(QUIESCE, container([{key: "image", value: "nginx"}]), known, new Set(["image", "command"]))).toBe(false);
@@ -764,4 +766,51 @@ describe("strategyLeftovers", () => {
         // Its own keywords never dropped; a keyword of no strategy neither.
         expect(strategyLeftovers(addressing, "static", section)).toEqual([]);
     });
+});
+
+describe("values and conditions in their less common forms", () => {
+  test("a quoted value never closed: every line below taken, as om would refuse it", () => {
+    expect(readValue(" `open", ["middle", "end"])).toEqual({ value: "open\nmiddle\nend", taken: 2 });
+  });
+
+  test("a value continued by a backslash on several lines: joined until a line ends without one", () => {
+    expect(readValue(" a \\", ["b \\", "c", "d = 1"])).toEqual({ value: "a b c", taken: 2 });
+  });
+
+  test("keywords of no group known, the groups of the daemon having no other: under an other group of their own, last", () => {
+    const kw = (option: string, group?: string): DesignKeyword => ({ section: "ip", option, ...(group ? { group } : {}) });
+    const grouped = groupKeywords([kw("comment"), kw("name", "addressing"), kw("tags", "unknown")], [{ id: "addressing", name: "Addressing", order: 10 }]);
+    expect(grouped.map((g) => [g.group?.id, g.keywords.map((k) => k.option)])).toEqual([
+      ["addressing", ["name"]],
+      ["other", ["comment", "tags"]],
+    ]);
+  });
+
+  test("a selector condition of an operator om does not compare by: never holds", () => {
+    const group = {
+      id: "credentials",
+      strategies: [
+        { id: "ssh", uses: ["key"], excludes: ["pwf"], when: [] },
+        { id: "cli", uses: ["pwf"], excludes: ["key"], when: [{ Key: "method", Op: ">", Value: "a" }] },
+      ],
+    };
+    const section: DesignSection = { name: "array#1", group: "array", type: "hp3par", entries: [{ key: "method", value: "cli" }] };
+    expect(impliedStrategy(group, section, designLookup(section, [section]))?.id).toBe("ssh");
+  });
+
+  test("a condition as om gives it as an object: its option, of a section or by name, and its test", () => {
+    expect(parseCondition({ Key: "DEFAULT.topology", Op: "!=", Value: "flex" })).toEqual({ own: false, option: "topology", op: "!=", want: "flex" });
+    expect(parseCondition({ Key: { Option: "mode" }, Op: "=", Value: "ovs" })).toEqual({ own: false, option: "mode", op: "=", want: "ovs" });
+    expect(parseCondition({ Key: { option: "mode" } })).toEqual({ own: false, option: "mode", op: "=", want: "" });
+    expect(parseCondition({ Key: "mode", Op: ">" })).toBeUndefined();
+    expect(parseCondition({ Op: "=" })).toBeUndefined();
+    expect(parseCondition(42)).toBeUndefined();
+    expect(parseCondition(null)).toBeUndefined();
+  });
+
+  test("a strategy whose selector om gives as an object: chosen by writing its value; one of an unknown operator, not by writing", () => {
+    const writes = (when: unknown[]) => strategySelectorWrites({ id: "cli", when } as KeywordStrategy, () => undefined, () => false, () => undefined);
+    expect(writes([{ Key: "array.method", Op: "=", Value: "cli" }])).toEqual([{ option: "method", value: "cli" }]);
+    expect(writes([{ Key: "array.method", Op: "~", Value: "cli" }])).toBeUndefined();
+  });
 });

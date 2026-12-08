@@ -3,6 +3,7 @@ import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {axe} from 'vitest-axe';
 import AiChat from '../AiChat.jsx';
+import AiComposer from '../AiComposer.jsx';
 import {MemoryRouter} from 'react-router-dom';
 import {AiChatProvider} from '../../context/AiChatProvider.jsx';
 
@@ -143,6 +144,29 @@ describe('the skills of the assistant, asked with /', () => {
         expect(sent()).toMatchObject({prompt: '/node-maintenance', skill: 'node-maintenance'});
         await screen.findByText('Done.');
         expect(tag('node-maintenance')).toBeNull();
+    });
+
+    test('the option the arrows reach scrolled into sight; a press on an option leaves the focus in the box', async () => {
+        const scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView;
+        try {
+            await renderReady();
+            fireEvent.change(box(), {target: {value: '/'}});
+            await waitFor(() => expect(list()).not.toBeNull());
+            fireEvent.keyDown(box(), {key: 'ArrowDown'});
+            const option = within(list()).getAllByRole('option')[1];
+            expect(scrollIntoView.mock.instances.at(-1)).toBe(option);
+            expect(scrollIntoView).toHaveBeenLastCalledWith({block: 'nearest'});
+            expect(fireEvent.mouseDown(option)).toBe(false);
+        } finally {
+            delete Element.prototype.scrollIntoView;
+        }
+    });
+
+    test('without a provider, the composer says what it needs', () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(() => render(<AiComposer inputRef={{current: null}}/>)).toThrow('AiComposer needs an AiChatProvider');
+        console.error.mockRestore();
     });
 
     test('the words typed after the skill are the message, a click or Tab choosing it, not Shift+Tab', async () => {
@@ -293,6 +317,28 @@ describe('the skills of the assistant, asked with /', () => {
         await waitFor(() => expect(mocks.client.listSkills).toHaveBeenCalledTimes(2));
         fireEvent.change(box(), {target: {value: '/node-m'}});
         expect(list()).toBeNull();
+    });
+
+    test('the procedure chosen for the next message, gone from the list read again, is taken off and said so', async () => {
+        let refuse;
+        mocks.client.run.mockImplementationOnce(() => new Promise((_ok, ko) => {
+            refuse = () => ko(new AiAgentError('invalid_skill', 'The agent refused the name of this procedure. Choose it again in the list.'));
+        }));
+        await renderReady();
+        fireEvent.change(box(), {target: {value: '/node-m'}});
+        fireEvent.keyDown(box(), {key: 'Enter'});
+        fireEvent.change(box(), {target: {value: 'go'}});
+        fireEvent.keyDown(box(), {key: 'Enter'});
+        await waitFor(() => expect(mocks.client.run).toHaveBeenCalledTimes(1));
+        // While it runs, another procedure chosen for the next message.
+        fireEvent.change(box(), {target: {value: '/morning'}});
+        fireEvent.keyDown(box(), {key: 'Enter'});
+        expect(tag('morning-check')).toBeInTheDocument();
+        mocks.client.listSkills.mockResolvedValue(skills.filter((skill) => skill.name !== 'morning-check'));
+        await act(async () => refuse());
+        await waitFor(() => expect(mocks.client.listSkills).toHaveBeenCalledTimes(2));
+        expect(await screen.findByText('The procedure “morning-check” is no longer available to you: it was removed from your message.')).toBeInTheDocument();
+        expect(tag('morning-check')).toBeNull();
     });
 
     test('an agent that serves no skill, or a list that cannot be read or is empty, lists none', async () => {

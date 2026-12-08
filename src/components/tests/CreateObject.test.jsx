@@ -1120,6 +1120,11 @@ describe('CreateObject', () => {
             expect(warning).toHaveTextContent('You are responsible for creating the system resources');
             fireEvent.click(within(warning).getByRole('button', {name: 'Cancel'}));
             expect(screen.getByRole('checkbox', {name: 'Unmanaged provisioning'})).not.toBeChecked();
+            // Dismissed, the same.
+            fireEvent.click(screen.getByRole('checkbox', {name: 'Unmanaged provisioning'}));
+            fireEvent.keyDown(screen.getByRole('dialog', {name: 'Unmanaged provisioning of disk#1'}), {key: 'Escape'});
+            await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Unmanaged provisioning of disk#1'})).toBeNull());
+            expect(screen.getByRole('checkbox', {name: 'Unmanaged provisioning'})).not.toBeChecked();
             fireEvent.click(screen.getByRole('checkbox', {name: 'Unmanaged provisioning'}));
             fireEvent.click(within(screen.getByRole('dialog', {name: 'Unmanaged provisioning of disk#1'})).getByRole('button', {name: 'I manage them'}));
             expect(screen.getByRole('checkbox', {name: 'Unmanaged provisioning'})).toBeChecked();

@@ -463,6 +463,29 @@ describe('useAiChat, several conversations', () => {
         expect(result.current.ended.failed).toBe(false);
     });
 
+    it('a turn refused at the limit of the user\'s turns leaves the message queued meanwhile in the queue', async () => {
+        const {result} = await setup();
+        await open(result, 'first');
+        let refuse;
+        client.run.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+            refuse = () => reject(new AiAgentError('too_many_user_requests', 'Too many turns.', 429));
+        }));
+        let sent;
+        act(() => {
+            sent = result.current.send('A third question');
+        });
+        await waitFor(() => expect(result.current.pending).toBe('turn'));
+        act(() => {
+            expect(result.current.queue('Queued meanwhile')).toBe(true);
+        });
+        await act(async () => {
+            refuse();
+            await sent?.catch(() => {});
+        });
+        expect(result.current.queued).toMatchObject({conversationId: 'first', text: 'Queued meanwhile'});
+        expect(result.current.error).toBe('Too many turns.');
+    });
+
     it('is fresh only while the first turn shows the conversation it created', async () => {
         const {result} = await setup();
         let sent;

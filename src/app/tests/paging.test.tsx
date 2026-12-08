@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -70,6 +70,33 @@ describe("usePaging", () => {
     expect(location.search).toBe("?name=web&offset=50");
     act(() => result.current.setOffset(0));
     expect(location.search).toBe("?name=web");
+  });
+});
+
+describe("usePaging, without a storage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("a storage that cannot be read: the default size", () => {
+    localStorage.setItem("om3.pageSize.test", "100");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("storage refused");
+    });
+    const { result } = renderHook(() => usePaging("test", 120), { wrapper: wrapperAt("/list") });
+    expect(result.current.limit).toBe(DEFAULT_LIMIT);
+  });
+
+  test("a storage that refuses the size: kept in the URL only", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage refused");
+    });
+    const { result } = renderHook(() => usePaging("test", 120), { wrapper: wrapperAt("/list") });
+    act(() => result.current.setLimit(25));
+    expect(location.search).toBe("?limit=25");
+    expect(result.current.limit).toBe(25);
+    vi.restoreAllMocks();
+    expect(localStorage.getItem("om3.pageSize.test")).toBeNull();
   });
 });
 

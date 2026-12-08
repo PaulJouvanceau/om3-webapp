@@ -53,10 +53,13 @@ describe('useGrants', () => {
     });
 
     test('tries again later and later while the read fails, and stops once unmounted', async () => {
-        vi.useFakeTimers({shouldAdvanceTime: true});
+        // A clock that moves only when told: wall time elapsed on a loaded machine must
+        // not fire a retry before its delay.
+        vi.useFakeTimers();
         global.fetch.mockImplementation(() => failed(502));
         const {unmount} = renderHook(() => useGrants());
-        await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        expect(global.fetch).toHaveBeenCalledTimes(1);
         await act(() => vi.advanceTimersByTimeAsync(RETRY_DELAYS[0]));
         expect(global.fetch).toHaveBeenCalledTimes(2);
         await act(() => vi.advanceTimersByTimeAsync(RETRY_DELAYS[1] - 1));

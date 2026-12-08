@@ -87,6 +87,13 @@ describe('ConfigValidation', () => {
         expect(screen.queryByText(/changed since it was validated/)).toBeNull();
     });
 
+    test('the node not reached: the reason of the failure said', async () => {
+        global.fetch = vi.fn(() => Promise.reject(new Error('connection refused')));
+        render(<Validation/>);
+        await run();
+        expect(screen.getByText('The configuration could not be validated: connection refused')).toBeInTheDocument();
+    });
+
     test('another address, the result of the last one gone', async () => {
         answer(200, {kind: 'ConfigAlertList', items: []});
         const {rerender} = render(<Validation/>);
@@ -94,5 +101,36 @@ describe('ConfigValidation', () => {
         expect(screen.getByText(/The configuration is valid/)).toBeInTheDocument();
         rerender(<Validation url="/api/node/name/n2/config/validate"/>);
         expect(screen.queryByText(/The configuration is valid/)).toBeNull();
+    });
+
+    test('no address to validate at: nothing asked, nothing said', async () => {
+        global.fetch = vi.fn();
+        render(<Validation url={null}/>);
+        await run();
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(screen.queryByText(/configuration/)).toBeNull();
+    });
+
+    test('a refusal saying nothing: its status said', async () => {
+        global.fetch = vi.fn(() => Promise.resolve(new Response('', {status: 500})));
+        render(<Validation/>);
+        await run();
+        expect(screen.getByText('The configuration could not be validated: HTTP 500')).toBeInTheDocument();
+    });
+
+    test('the errors first, each alert its driver; a level not known tinted as a warning', async () => {
+        answer(200, {kind: 'ConfigAlertList', items: [
+            {level: 'warning', key: 'ip#1', kind: 'deprecated', driver: 'ip.host'},
+            {level: 'error', key: 'fs#1', kind: 'missing'},
+            {level: 'notice', key: 'app#1', kind: 'unused'},
+            {level: 'error', key: 'disk#1', kind: 'unknown keyword'},
+        ]});
+        render(<Validation/>);
+        await run();
+        const alerts = [...document.querySelectorAll('[data-alert]')];
+        expect(alerts.slice(0, 2).map((li) => li.dataset.alert)).toEqual(['error', 'error']);
+        expect(alerts.find((li) => li.textContent.includes('deprecated'))).toHaveTextContent('ip#1 deprecated (ip.host)');
+        const notice = alerts.find((li) => li.dataset.alert === 'notice');
+        expect(notice.querySelector('[role=img]')).toHaveClass('text-state-warn');
     });
 });

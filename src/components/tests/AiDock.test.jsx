@@ -267,6 +267,77 @@ describe('the dock of the assistant', () => {
         expect(within(dock()).queryByRole('button', {name: /Approve/})).toBeNull();
     });
 
+    test('an action waiting rejected from the dock: the agent told', async () => {
+        mocks.client.run.mockImplementationOnce(replayRun('confirmation'));
+        renderApp();
+        await openFromRecord();
+        const waiting = await within(dock()).findByRole('group', {name: 'Action waiting for a decision'});
+        const reject = within(waiting).getByRole('button', {name: 'Reject'});
+        await waitFor(() => expect(reject).toBeEnabled());
+        fireEvent.click(reject);
+        await waitFor(() => expect(mocks.client.run).toHaveBeenCalledTimes(2));
+        expect(mocks.client.run.mock.calls[1][1]).toMatchObject({resume: {interruptId: 'confirmation-1', approved: false}});
+    });
+
+    test('a turn stopped from the dock: said stopping there', async () => {
+        const run = hangingRun();
+        renderApp();
+        await openFromRecord();
+        fireEvent.click(await within(dock()).findByRole('button', {name: 'Stop'}));
+        expect(await within(dock()).findByText('Stopping…')).toBeInTheDocument();
+        await act(async () => run.finish());
+    });
+
+    test('a run failing: why said in the dock', async () => {
+        mocks.client.run.mockImplementationOnce(async () => {
+            throw new AiAgentError('agent_unavailable', 'The agent is unavailable.');
+        });
+        renderApp();
+        await openFromRecord();
+        expect(await within(dock()).findByRole('alert')).toBeInTheDocument();
+    });
+
+    test('folds once the page of the assistant is shown, folded still when it is left', async () => {
+        renderApp({withLink: false});
+        fireEvent.click(await screen.findByRole('button', {name: 'Open the assistant'}));
+        await waitFor(() => expect(dockBox()).toBeEnabled());
+        await act(async () => navigate('/ai'));
+        expect(screen.queryByRole('complementary')).toBeNull();
+        await act(async () => navigate('/'));
+        expect(screen.getByRole('button', {name: 'Open the assistant'})).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('complementary')).toBeNull();
+    });
+
+    test('leaves Escape to a disclosure open in the page', async () => {
+        renderApp({withLink: false});
+        fireEvent.click(await screen.findByRole('button', {name: 'Open the assistant'}));
+        await waitFor(() => expect(dockBox()).toBeEnabled());
+        const details = document.createElement('details');
+        details.open = true;
+        details.innerHTML = '<summary>Status</summary><button type="button">up</button>';
+        document.body.append(details);
+        try {
+            fireEvent.keyDown(details.querySelector('button'), {key: 'Escape'});
+            expect(dock()).toBeInTheDocument();
+        } finally {
+            details.remove();
+        }
+    });
+
+    test('folds on Escape with the focus nowhere in the page', async () => {
+        renderApp({withLink: false});
+        fireEvent.click(await screen.findByRole('button', {name: 'Open the assistant'}));
+        await waitFor(() => expect(dockBox()).toBeEnabled());
+        // Another key, or an Escape taken already, leaves it open.
+        fireEvent.keyDown(document, {key: 'Tab'});
+        const taken = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true});
+        taken.preventDefault();
+        document.dispatchEvent(taken);
+        expect(dock()).toBeInTheDocument();
+        fireEvent.keyDown(document, {key: 'Escape'});
+        await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+    });
+
     test('folds on Escape, the focus back on the link that opened it', async () => {
         renderApp();
         await openFromRecord();
@@ -439,6 +510,58 @@ describe('the dock of the assistant', () => {
         expect(geometry()).toMatchObject({right: 116});
     });
 
+    onWideWindow('holds the pointer while dragged, as a browser captures it, and lets it go once released', async () => {
+        const capture = vi.fn();
+        const release = vi.fn();
+        HTMLElement.prototype.setPointerCapture = capture;
+        HTMLElement.prototype.releasePointerCapture = release;
+        try {
+            await openWide();
+            dragBy(bar(), [300, 400], [-100, 0], {pointerId: 3});
+            expect(capture).toHaveBeenCalledWith(3);
+            expect(release).toHaveBeenCalledWith(3);
+            expect(geometry()).toMatchObject({right: 116});
+        } finally {
+            delete HTMLElement.prototype.setPointerCapture;
+            delete HTMLElement.prototype.releasePointerCapture;
+        }
+    });
+
+    onWideWindow('its pointer capture lost while dragged: put where it was last dragged', async () => {
+        await openWide();
+        fireEvent.pointerDown(bar(), {button: 0, clientX: 300, clientY: 400, pointerId: 1});
+        fireEvent.pointerMove(bar(), {clientX: 200, clientY: 400, pointerId: 1});
+        fireEvent.lostPointerCapture(bar(), {pointerId: 1});
+        expect(geometry()).toMatchObject({right: 116});
+        expect(dock().style.right).toBe('116px');
+    });
+
+    onWideWindow('a double click on a button of its bar leaves it where it was moved; a key not its own, too', async () => {
+        await openWide();
+        fireEvent.keyDown(handle(), {key: 'ArrowLeft'});
+        expect(dock().style.right).toBe('48px');
+        fireEvent.doubleClick(within(dock()).getByRole('button', {name: 'Fold'}));
+        expect(dock().style.right).toBe('48px');
+        fireEvent.keyDown(handle(), {key: 'Enter'});
+        expect(geometry()).toEqual({right: 48, bottom: null, width: null, height: null});
+    });
+
+    onWideWindow('sized from its own size in the rems of the page', async () => {
+        const computed = window.getComputedStyle;
+        vi.spyOn(window, 'getComputedStyle').mockImplementation((element, ...rest) => {
+            const style = computed(element, ...rest);
+            return element === document.documentElement ? {...style, fontSize: '20px', getPropertyValue: (name) => style.getPropertyValue(name)} : style;
+        });
+        try {
+            await openWide();
+            fireEvent.keyDown(handle(), {key: 'ArrowLeft', shiftKey: true});
+            // 26 rem of 20px, and a step.
+            expect(dock().style.width).toBe(`${26 * 20 + 32}px`);
+        } finally {
+            vi.mocked(window.getComputedStyle).mockRestore();
+        }
+    });
+
     onWideWindow('is not snapped nor written by a plain click, close to an edge', async () => {
         localStorage.setItem('om3.ai.dock.geometry', JSON.stringify({right: 30, bottom: 30, width: null, height: null}));
         await openWide();
@@ -524,6 +647,32 @@ describe('the dock of the assistant', () => {
         await waitFor(() => expect(dock().style.right).toBe('120px'));
         expect(localStorage.getItem('om3.ai.dock.right')).toBeNull();
         expect(geometry()).toMatchObject({right: 120});
+    });
+
+    onWideWindow('storage refused: opened at its own place, moved for this page only', async () => {
+        const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            await openWide();
+            expect(dock().style.right).toBe('');
+            fireEvent.keyDown(handle(), {key: 'ArrowLeft'});
+            fireEvent.keyDown(handle(), {key: 'ArrowLeft'});
+            expect(dock().style.right).toBe('80px');
+            // Tried, refused: kept for this page only.
+            expect(remove).toHaveBeenCalled();
+        } finally {
+            read.mockRestore();
+            write.mockRestore();
+            remove.mockRestore();
+        }
+        expect(localStorage.getItem('om3.ai.dock.geometry')).toBeNull();
     });
 
     onWideWindow('takes a place the browser kept broken as none', async () => {
@@ -754,6 +903,14 @@ describe('the dock of the assistant', () => {
                 restore();
                 localStorage.removeItem('om3.ai.dock.geometry');
             }
+        });
+
+        test('stays for a key not its own', async () => {
+            const run = hangingRun();
+            await sendThenLeave();
+            await act(async () => run.finish());
+            fireEvent.keyDown(await screen.findByRole('button', {name: 'See the answer'}), {key: 'Tab'});
+            expect(toast()).not.toBeNull();
         });
 
         test('is closed by Escape', async () => {

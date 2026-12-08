@@ -38,7 +38,7 @@ const SHOWN = 5;
 const ZERO_TIME = "0001-01-01T00:00:00Z";
 const ACTORS = ["svc", "vol"];
 /** The kinds of objects in the order of the menu: those that run, then the data, then the configurations of the namespaces and the cluster. */
-const KIND_ORDER = ["svc", "vol", "cfg", "sec", "usr", "nscfg", "ccfg"];
+const KIND_ORDER = ["svc", "vol", "cfg", "sec", "usr", "registry", "store", "nscfg", "ccfg"];
 const kindRank = (kind) => (KIND_ORDER.includes(kind) ? KIND_ORDER.indexOf(kind) : KIND_ORDER.length);
 
 /** The nodes by their state, the worst first: dropped, its status gone; overloaded; optimal. [state, arc, dot, ink] */
@@ -84,7 +84,7 @@ const ARBITRATOR_STATES = [
 const HB_INK = {down: "text-state-down", warn: "text-state-warn", up: ""};
 
 /** A count or a name of the overview as a badge, opening its page filtered on it. */
-const FILTER_BADGE = "inline-flex items-center gap-1 rounded-full border border-line bg-surface px-1.5 text-data hover:border-line-strong hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-accent has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent";
+const FILTER_BADGE = "inline-flex items-center gap-1 rounded-full border border-line bg-surface px-1.5 text-data pointer-coarse:min-h-6 hover:border-line-strong hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-accent has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent";
 
 /** The address of the objects of all the lists filtered by `params`: a kind, a namespace, an availability. */
 const objectsUrl = (params) => `/objects?${new URLSearchParams({list: "any", ...params})}`;
