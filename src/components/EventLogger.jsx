@@ -26,6 +26,7 @@ const CONNECTION_EVENTS = [
 
 const ALL_EVENT_TYPES = [
     'NodeStatusUpdated',
+    'NodeAgentUpdated',
     'NodeMonitorUpdated',
     'NodeStatsUpdated',
     'DaemonHeartbeatUpdated',
@@ -334,6 +335,7 @@ const STREAM_EVENT_TYPES = [
 /** The events of a node: its own, its heartbeats', and the connection of their stream. */
 export const NODE_EVENT_TYPES = [
     "NodeStatusUpdated",
+    "NodeAgentUpdated",
     "NodeMonitorUpdated",
     "NodeStatsUpdated",
     "DaemonHeartbeatUpdated",

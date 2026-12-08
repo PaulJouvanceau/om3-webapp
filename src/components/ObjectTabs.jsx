@@ -119,7 +119,7 @@ export function ObjectResources({path, rid: only, node: onNode}) {
         () => (info.data?.items ?? []).filter((item) =>
             (only === undefined || item.rid === only) && (onNode === undefined || item.node === onNode)
             // A node whose configuration is not known yet: all it reports.
-            && (configs?.[item.node]?.resources === undefined || item.rid in configs[item.node].resources)),
+            && (configs?.[item.node]?.resource === undefined || item.rid in configs[item.node].resource)),
         [info.data, only, onNode, configs],
     );
     const nodes = useMemo(() => [...new Set(items.map((i) => i.node))].sort(), [items]);

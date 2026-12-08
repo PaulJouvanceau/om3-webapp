@@ -21,7 +21,7 @@ const cellsOf = (board: Board, name: string) => board.rows.find((r) => r.name ==
 
 describe("the mix of an instance in warn", () => {
   test("a container whose agent reports no resources adds nothing to the mix", () => {
-    expect(mixedStates({ resources: { "container#1": { status: "up" }, "fs#1": { status: "down" } }, encap: { "container#1": {} } })).toBe(
+    expect(mixedStates({ resource: { "container#1": { status: "up" }, "fs#1": { status: "down" } }, encap: { "container#1": {} } })).toBe(
       "mixed resource states: container#1 up, fs#1 down",
     );
   });
@@ -76,8 +76,8 @@ describe("the context of the state of the instances", () => {
   });
 
   test("a vol down nothing uses is quiet", () => {
-    expect(childrenDown("ns/vol/v", "down", [{ children: { "ns/svc/a": "down" } }])).toBe(true);
-    expect(instanceStateContext("ns/vol/v", { avail: "down" }, [{ children: {} }]).quiet).toBe(true);
+    expect(childrenDown("ns/vol/v", "down", [{ child: { "ns/svc/a": "down" } }])).toBe(true);
+    expect(instanceStateContext("ns/vol/v", { avail: "down" }, [{ child: {} }]).quiet).toBe(true);
   });
 });
 
@@ -98,7 +98,7 @@ describe("the board of objects in uncommon states", () => {
       avail: "down",
       overall: "down",
       scope: ["n1", "n2"],
-      instances: { n1: { monitor: { updated_at: at }, status: { avail: "down", provisioned: "false", resources: {} } } },
+      instance: { n1: { monitor: { updated_at: at }, status: { avail: "down", provisioned: "false", resource: {} } } },
     };
     expect(cellsOf(buildBoard({ path: "ns/svc/a", object }), "provisioned")).toEqual(["false", ""]);
   });
@@ -107,8 +107,8 @@ describe("the board of objects in uncommon states", () => {
     const object: ObjectData = {
       avail: "down",
       overall: "down",
-      instances: {
-        n1: { monitor: { updated_at: at, children: { "ns/svc/a": "up" } }, status: { avail: "down" } },
+      instance: {
+        n1: { monitor: { updated_at: at, child: { "ns/svc/a": "up" } }, status: { avail: "down" } },
         n2: { monitor: { updated_at: at }, status: { avail: "down" } },
       },
     };
@@ -124,12 +124,12 @@ describe("the board of objects in uncommon states", () => {
 
 describe("the resources of the board", () => {
   const instance = (resources: Record<string, unknown>, config: Record<string, unknown> = {}) => ({
-    config: { resources: {}, ...config },
+    config: { resource: {}, ...config },
     monitor: { state: "idle", updated_at: at },
-    status: { avail: "up", overall: "up", resources },
+    status: { avail: "up", overall: "up", resource: resources },
   });
   const board = (instances: Record<string, unknown>) =>
-    buildBoard({ path: "ns/svc/a", object: { avail: "up", overall: "up", up_instances_count: 1, instances } as unknown as ObjectData });
+    buildBoard({ path: "ns/svc/a", object: { avail: "up", overall: "up", up_instances_count: 1, instance: instances } as unknown as ObjectData });
 
   test("the subsets of a group in the order of their names, the resources of each by theirs", () => {
     const b = board({
@@ -152,7 +152,7 @@ describe("the resources of the board", () => {
 
   test("a subset its config runs in parallel: marked //", () => {
     const b = board({
-      n1: instance({ "fs#1": { status: "up", subset: "a" } }, { subsets: { "subset#fs:a": { parallel: true } } }),
+      n1: instance({ "fs#1": { status: "up", subset: "a" } }, { subset: { "subset#fs:a": { parallel: true } } }),
     });
     expect(plain(rowsOf(b, "subset")[0]?.desc ?? [])).toBe("//");
   });

@@ -10,9 +10,9 @@ import { buildBoard, type ObjectData } from "../statusboard";
 
 const at = "2026-10-12T10:00:00Z";
 const instance = {
-  config: { resources: {} },
+  config: { resource: {} },
   monitor: { state: "idle", updated_at: at },
-  status: { avail: "up", resources: { "fs#1": { type: "fs.ext4", label: "ext4 /srv", status: "up" } } },
+  status: { avail: "up", resource: { "fs#1": { type: "fs.ext4", label: "ext4 /srv", status: "up" } } },
 };
 const object: ObjectData = {
   avail: "up",
@@ -21,7 +21,7 @@ const object: ObjectData = {
   flex: { target: 2 },
   up_instances_count: 2,
   scope: ["n1", "n2"],
-  instances: { n1: instance, n2: instance },
+  instance: { n1: instance, n2: instance },
 };
 const board = () => buildBoard({ path: "ns1/svc/web", object, frozenNodes: new Set(["n1"]) });
 
@@ -76,7 +76,7 @@ describe("StatusBoard, a block per node, its less common states", () => {
 
 describe("StatusBoard, its summary", () => {
   test("an overall unknown said n/a, an availability of no colour of its own in the unknown ink", () => {
-    const b = buildBoard({ path: "ns1/svc/web", object: { avail: "undef", instances: {} } });
+    const b = buildBoard({ path: "ns1/svc/web", object: { avail: "undef", instance: {} } });
     const { container } = render(<StatusBoard board={b} />);
     const avail = container.querySelector('[data-state="undef"]');
     expect(avail).toHaveTextContent("undef");

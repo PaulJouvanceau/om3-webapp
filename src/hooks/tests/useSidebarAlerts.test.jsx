@@ -123,21 +123,23 @@ describe('applySidebarEvent', () => {
     });
 
     test('applies object, node and heartbeat events, and object deletions', () => {
-        const state = {objects: {}, nodeStatus: {}, heartbeatStatus: {}, volChildren: {}, clusterConfig: null};
+        const state = {objects: {}, nodeStatus: {}, nodeAgent: {}, heartbeatStatus: {}, volChildren: {}, clusterConfig: null};
         applySidebarEvent(state, 'ObjectStatusUpdated', {path: 'a', object_status: {avail: 'up'}});
         applySidebarEvent(state, 'ObjectStatusUpdated', {labels: {path: 'b'}, object_status: {avail: 'down'}});
         applySidebarEvent(state, 'NodeStatusUpdated', {node: 'n1', node_status: {frozen_at: 'x'}});
+        applySidebarEvent(state, 'NodeAgentUpdated', {node: 'n1', agent: {version: 'v3.0.1', config_compat: 3}});
         applySidebarEvent(state, 'DaemonHeartbeatUpdated', {labels: {node: 'n1'}, heartbeat: {streams: []}});
         applySidebarEvent(state, 'ObjectDeleted', {path: 'b'});
         applySidebarEvent(state, 'Unknown', {path: 'c'});
         // The children of the vols only, by node.
-        applySidebarEvent(state, 'InstanceMonitorUpdated', {path: 'ns/vol/v', node: 'n1', instance_monitor: {children: {'ns/svc/s': 'down'}}});
+        applySidebarEvent(state, 'InstanceMonitorUpdated', {path: 'ns/vol/v', node: 'n1', instance_monitor: {child: {'ns/svc/s': 'down'}}});
         applySidebarEvent(state, 'InstanceMonitorUpdated', {path: 'ns/vol/v', node: 'n2', instance_monitor: {}});
-        applySidebarEvent(state, 'InstanceMonitorUpdated', {path: 'ns/svc/s', node: 'n1', instance_monitor: {children: {}}});
+        applySidebarEvent(state, 'InstanceMonitorUpdated', {path: 'ns/svc/s', node: 'n1', instance_monitor: {child: {}}});
         applySidebarEvent(state, 'InstanceMonitorDeleted', {path: 'ns/vol/v', node: 'n2'});
         expect(state).toEqual({
             objects: {a: {avail: 'up'}},
             nodeStatus: {n1: {frozen_at: 'x'}},
+            nodeAgent: {n1: {version: 'v3.0.1', config_compat: 3}},
             heartbeatStatus: {n1: {streams: []}},
             volChildren: {'ns/vol/v': {n1: {'ns/svc/s': 'down'}}},
             clusterConfig: null,
@@ -170,7 +172,7 @@ describe('the cluster configuration', () => {
 });
 
 describe('heartbeatAlert', () => {
-    const stream = (state, beating) => ({state, peers: {n2: {is_beating: beating}}});
+    const stream = (state, beating) => ({state, peer: {n2: {is_beating: beating}}});
 
     test('none while every link, rx and tx of every node, runs and beats', () => {
         expect(heartbeatAlert({})).toBeNull();
@@ -190,8 +192,8 @@ describe('heartbeatAlert', () => {
         const peers = (node, down) => Object.fromEntries(['n1', 'n2', 'n3'].filter((n) => n !== node)
             .map((n) => [n, {is_beating: !(down && n === 'n3')}]));
         const streams = (node, down = false) => [
-            {id: 'hb#1.rx', state: 'running', peers: peers(node, down)},
-            {id: 'hb#1.tx', state: 'running', peers: peers(node)},
+            {id: 'hb#1.rx', state: 'running', peer: peers(node, down)},
+            {id: 'hb#1.tx', state: 'running', peer: peers(node)},
         ];
         const status = {n1: {streams: streams('n1', true)}, n2: {streams: streams('n2')}, n3: {streams: streams('n3')}};
         // n1 not hearing n3: one link down of 12, not one stream of 6.
@@ -318,7 +320,7 @@ describe('useSidebarAlerts', () => {
             sources[0].emit('ObjectStatusUpdated', {path: 'a', object_status: {avail: 'up'}});
             sources[0].emit('NodeStatusUpdated', {node: 'n1', node_status: {frozen_at: '2026-10-05T10:00:00Z', is_overloaded: true}});
             sources[0].emit('DaemonHeartbeatUpdated', {
-                node: 'n1', heartbeat: {streams: [{state: 'running', peers: {n2: {is_beating: false}}}]},
+                node: 'n1', heartbeat: {streams: [{state: 'running', peer: {n2: {is_beating: false}}}]},
             });
         });
         await flush();

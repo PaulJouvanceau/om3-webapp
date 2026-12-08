@@ -165,7 +165,7 @@ export function InstanceStatus({path, node}) {
     const {t} = useTranslation();
     const status = useEventStore((s) => s.objectInstanceStatus?.[path]?.[node]) ?? EMPTY;
     const monitor = useEventStore((s) => s.instanceMonitor?.[`${node}:${path}`]) ?? EMPTY;
-    const resources = Object.entries(status.resources ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    const resources = Object.entries(status.resource ?? {}).sort(([a], [b]) => a.localeCompare(b));
     const frozen = !!status.frozen_at && status.frozen_at !== ZERO_TIME;
     const notProvisioned = status.provisioned === "false" || status.provisioned === false;
     const datastores = datastoresOf(resources.map(([, r]) => r));
@@ -210,9 +210,9 @@ export function InstanceStatus({path, node}) {
         subject: t("statusBoard.subjects.resource", {rid: pickedRids.join(", "), path, where: node}),
         onDone: () => setPicked([]),
     };
-    const pickedTypes = pickedRids.map((rid) => status.resources?.[rid]?.type).filter(Boolean);
+    const pickedTypes = pickedRids.map((rid) => status.resource?.[rid]?.type).filter(Boolean);
     const resourceItems = RESOURCE_ACTIONS
-        .filter((a) => pickedRids.every((rid) => resourceActions(rid, status.resources?.[rid]?.type).some((b) => b.name === a.name)))
+        .filter((a) => pickedRids.every((rid) => resourceActions(rid, status.resource?.[rid]?.type).some((b) => b.name === a.name)))
         .map((a) => {
             const variant = syncVariant(a.name, pickedTypes);
             return {
@@ -327,9 +327,9 @@ export function ResourceStatus({path, rid, node: onNode}) {
     const {t} = useTranslation();
     const instances = useEventStore((s) => s.objectInstanceStatus?.[path]) ?? EMPTY;
     const rows = Object.entries(instances)
-        .filter(([node, status]) => (onNode === undefined || node === onNode) && status?.resources?.[rid] !== undefined)
+        .filter(([node, status]) => (onNode === undefined || node === onNode) && status?.resource?.[rid] !== undefined)
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([node, status]) => ({node, r: status.resources[rid]}));
+        .map(([node, status]) => ({node, r: status.resource[rid]}));
     const type = rows.find(({r}) => r.type)?.r.type;
     const datastores = datastoresOf(rows.map(({r}) => r));
     const volumes = volumesOf(rows.map(({r}) => r));
@@ -510,10 +510,10 @@ export function ResourceDetailPanel({id, tab, onTabChange, onClose}) {
     );
     // The nodes the resource is on, and those where it is up: a container's logs read there.
     const rid = parsed?.rid;
-    const resourceNodes = useMemo(() => nodes.filter((node) => instances?.[node]?.resources?.[rid] !== undefined), [nodes, instances, rid]);
-    const upNodes = useMemo(() => resourceNodes.filter((node) => instances[node].resources[rid].status === "up"), [resourceNodes, instances, rid]);
-    const runningNodes = useMemo(() => resourceNodes.filter((node) => isRunning(instances[node].resources[rid].status)), [resourceNodes, instances, rid]);
-    const type = resourceNodes.map((node) => instances[node].resources[rid].type).find(Boolean);
+    const resourceNodes = useMemo(() => nodes.filter((node) => instances?.[node]?.resource?.[rid] !== undefined), [nodes, instances, rid]);
+    const upNodes = useMemo(() => resourceNodes.filter((node) => instances[node].resource[rid].status === "up"), [resourceNodes, instances, rid]);
+    const runningNodes = useMemo(() => resourceNodes.filter((node) => isRunning(instances[node].resource[rid].status)), [resourceNodes, instances, rid]);
+    const type = resourceNodes.map((node) => instances[node].resource[rid].type).find(Boolean);
     const container = rid !== undefined && isContainerResource(rid, type);
     const grants = useGrants();
     const sessions = parsed !== null && mayOpenSession(grants, parsed.path) ? sessionKinds(parsed.rid, type) : [];

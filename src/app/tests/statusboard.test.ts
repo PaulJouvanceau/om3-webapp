@@ -129,10 +129,10 @@ describe("status board", () => {
       topology: "flex",
       flex: { min: 0, max: 2, target: 0 },
       scope: ["n1"],
-      instances: {
+      instance: {
         n1: {
-          status: { avail: "down", overall: "down", provisioned: "true", resources: { "fs#0": { status: "down", type: "fs.tmpfs" } } },
-          monitor: { state: "idle", updated_at: at, children: { "system/svc/dns": child } },
+          status: { avail: "down", overall: "down", provisioned: "true", resource: { "fs#0": { status: "down", type: "fs.tmpfs" } } },
+          monitor: { state: "idle", updated_at: at, child: { "system/svc/dns": child } },
         },
       },
     });
@@ -144,7 +144,7 @@ describe("status board", () => {
     expect(used.notes[0]).toMatchObject({ level: "error", text: "down while its child system/svc/dns is up: the child needs the vol" });
     // Several up, on their nodes: all named, once each.
     const two = vol("up");
-    if (two.instances?.n1?.monitor) two.instances.n1.monitor.children = { "ns/svc/b@n1": "up", "ns/svc/a": "warn", "ns/svc/c": "down" };
+    if (two.instance?.n1?.monitor) two.instance.n1.monitor.child = { "ns/svc/b@n1": "up", "ns/svc/a": "warn", "ns/svc/c": "down" };
     expect(buildBoard({ path: "system/vol/dns", object: two }).notes[0]?.text).toBe("down while its children ns/svc/a, ns/svc/b@n1 are up: they need the vol");
     const unused = buildBoard({ path: "system/vol/dns", object: vol("down") });
     expect(icons(unused)).toEqual(["secondary", "secondary"]);
@@ -152,9 +152,9 @@ describe("status board", () => {
     // No children, or none of them an object (undef): gray, said so.
     const childless = (children?: Record<string, string>): ObjectData => {
       const o = vol("down");
-      const monitor = o.instances?.n1?.monitor ?? {};
-      if (children === undefined) delete monitor.children;
-      else monitor.children = children;
+      const monitor = o.instance?.n1?.monitor ?? {};
+      if (children === undefined) delete monitor.child;
+      else monitor.child = children;
       return o;
     };
     for (const o of [childless(), childless({}), childless({ "ns/svc/gone": "undef" })]) {
@@ -167,7 +167,7 @@ describe("status board", () => {
     expect(mixed.notes).toContainEqual(expect.objectContaining({ text: "children are down" }));
     // No monitor known: nothing said of its children, its downs red.
     const unmonitored = vol("down");
-    delete unmonitored.instances?.n1?.monitor;
+    delete unmonitored.instance?.n1?.monitor;
     expect(icons(buildBoard({ path: "system/vol/dns", object: unmonitored }))).toEqual(["error", "error"]);
   });
 
@@ -204,14 +204,14 @@ describe("status board", () => {
       placement_state: "non-optimal",
       up_instances_count: 2,
       scope: ["n1", "n2"],
-      instances: {
+      instance: {
         n1: {
-          config: { resources: {} },
+          config: { resource: {} },
           monitor: { state: "idle", updated_at: "2026-10-12T10:00:00Z", is_leader: true },
           status: { avail: "up", overall: "warn", frozen_at: "2026-10-12T10:00:00Z", provisioned: "true" },
         },
         n2: {
-          config: { resources: {} },
+          config: { resource: {} },
           monitor: { state: "idle", updated_at: "2026-10-12T10:00:00Z", is_ha_leader: true },
           status: { avail: "up", overall: "up", provisioned: "true" },
         },
@@ -244,9 +244,9 @@ describe("status board", () => {
 
   test("an overall warn no resource explains: the mix of states making it, node by node", () => {
     const instance = (resources: Record<string, { status: string }>) => ({
-      config: { resources: {} },
+      config: { resource: {} },
       monitor: { state: "idle", updated_at: "2026-10-12T10:00:00Z" },
-      status: { avail: "warn", overall: "warn", provisioned: "true", resources },
+      status: { avail: "warn", overall: "warn", provisioned: "true", resource: resources },
     });
     const object: ObjectData = {
       avail: "warn",
@@ -255,7 +255,7 @@ describe("status board", () => {
       topology: "flex",
       orchestrate: "ha",
       scope: ["n1", "n2", "n3"],
-      instances: {
+      instance: {
         n1: instance({ "ip#0": { status: "down" }, "fs#1": { status: "up" }, "container#0": { status: "up" } }),
         n2: instance({ "ip#0": { status: "down" }, "fs#1": { status: "up" }, "container#0": { status: "up" } }),
         n3: instance({ "app#1": { status: "stdby up" }, "app#2": { status: "stdby down" }, "sync#1": { status: "down" }, "sync#2": { status: "up" } }),
@@ -271,15 +271,15 @@ describe("status board", () => {
 
   test("a mix listed short, its resources past a few counted; none known, the mix alone", () => {
     const many = Object.fromEntries([...Array(8).keys()].map((i) => [`fs#${i}`, { status: "up" }]));
-    expect(mixedStates({ resources: { ...many, "ip#0": { status: "down" } } })).toBe(
+    expect(mixedStates({ resource: { ...many, "ip#0": { status: "down" } } })).toBe(
       "mixed resource states: fs#0 fs#1 fs#2 fs#3 fs#4 fs#5 +2 up, ip#0 down",
     );
-    expect(mixedStates({ resources: { "container#1": { status: "up" } }, encap: { "container#1": { resources: { "app#1": { status: "down" } } } } })).toBe(
+    expect(mixedStates({ resource: { "container#1": { status: "up" } }, encap: { "container#1": { resource: { "app#1": { status: "down" } } } } })).toBe(
       "mixed resource states: container#1 up, app#1 down",
     );
     expect(mixedStates(undefined)).toBe("mixed resource states");
     // By their bytes, as the cli: "#" (0x23) before the digits and the letters, upper case before lower.
-    expect(mixedStates({ resources: { fsa: { status: "up" }, "fs#1": { status: "up" }, fs1: { status: "up" }, FS: { status: "up" }, "ip#0": { status: "down" } } })).toBe(
+    expect(mixedStates({ resource: { fsa: { status: "up" }, "fs#1": { status: "up" }, fs1: { status: "up" }, FS: { status: "up" }, "ip#0": { status: "down" } } })).toBe(
       "mixed resource states: FS fs#1 fs1 fsa up, ip#0 down",
     );
   });
@@ -292,7 +292,7 @@ describe("status board", () => {
       nodes: ["dev3n1", "dev3n2"],
     });
     const instance = (status: Record<string, string>) => ({
-      config: { resources: {} },
+      config: { resource: {} },
       monitor: { state: "idle", updated_at: "2026-10-12T10:00:00Z" },
       status: { avail: "down", overall: "down", provisioned: "true", ...status },
     });
@@ -301,7 +301,7 @@ describe("status board", () => {
       avail,
       overall: "down",
       topology,
-      instances: {
+      instance: {
         n1: instance({ frozen_at: at, stopped_at: at, provisioned: "false" }),
         n2: instance({ frozen_at: at, stopped_at: at, provisioned: "false" }),
         n3: instance({ stopped_at: at }),
@@ -330,22 +330,22 @@ describe("status board", () => {
       flex: { min: 1, max: 2, target: 2 },
       up_instances_count: 2,
       scope: ["n1", "n2"],
-      instances: Object.fromEntries(
+      instance: Object.fromEntries(
         ["n1", "n2"].map((n) => [
           n,
           {
-            config: { resources: { "app#a": { restart: 3 } }, subsets: { "subset#app:g": { parallel: true } } },
-            monitor: { state: "idle", updated_at: "2026-10-12T10:00:00Z", resources: { "app#a": { restart: { remaining: 2 } } } },
+            config: { resource: { "app#a": { restart: 3 } }, subset: { "subset#app:g": { parallel: true } } },
+            monitor: { state: "idle", updated_at: "2026-10-12T10:00:00Z", resource: { "app#a": { restart: { remaining: 2 } } } },
             status: {
               avail: "up",
               running: n === "n1" ? [{ rid: "app#a" }] : [],
-              resources: {
+              resource: {
                 "app#a": res("app.simple", "simple", { subset: "g", monitor: true }),
                 "fs#1": res("fs.ext4", `/dev/sd${n === "n1" ? "a" : "b"}@/srv`, { rpo_breached_at: "2026-10-12T11:00:00Z" }),
                 "ip#1": res("ip.host", "10.0.0.1"),
                 "container#1": res("container.oci", "oci img"),
               },
-              encap: { "container#1": { resources: { "app#in": res("app.forking", "forking") } } },
+              encap: { "container#1": { resource: { "app#in": res("app.forking", "forking") } } },
             },
           },
         ]),
@@ -423,9 +423,9 @@ describe("status board, the monitors and the restarts of each node", () => {
   const at = "2026-10-12T10:00:00Z";
   /** An instance of app#1, restarted 3 times at most, `remaining` restarts left. */
   const instance = (remaining: number, resource: Record<string, unknown> = {}, monitor: Record<string, unknown> = {}) => ({
-    config: { resources: { "app#1": { restart: 3 } } },
-    monitor: { state: "idle", updated_at: at, resources: { "app#1": { restart: { remaining } } }, ...monitor },
-    status: { avail: "up", overall: "up", provisioned: "true", resources: { "app#1": { status: "up", label: "app", ...resource } } },
+    config: { resource: { "app#1": { restart: 3 } } },
+    monitor: { state: "idle", updated_at: at, resource: { "app#1": { restart: { remaining } } }, ...monitor },
+    status: { avail: "up", overall: "up", provisioned: "true", resource: { "app#1": { status: "up", label: "app", ...resource } } },
   });
   const object = {
     avail: "up",
@@ -434,7 +434,7 @@ describe("status board, the monitors and the restarts of each node", () => {
     flex: { target: 4 },
     up_instances_count: 4,
     scope: ["n1", "n2", "n3", "n4"],
-    instances: {
+    instance: {
       n1: instance(3, { stopped: true }, { state: "starting" }),
       n2: instance(0, {}, { orchestration_id: "abcdef12-0000-0000-0000-000000000001" }),
       n3: instance(12),
@@ -457,14 +457,14 @@ describe("status board, the monitors and the restarts of each node", () => {
   });
 
   test("no orchestration under way: no line for it", () => {
-    const quiet = { ...object, instances: { n3: instance(12) } } as unknown as ObjectData;
+    const quiet = { ...object, instance: { n3: instance(12) } } as unknown as ObjectData;
     expect(buildBoard({ path: "ns1/svc/web", object: quiet }).rows.some((r) => r.kind === "orchestration")).toBe(false);
   });
 });
 
 describe("status board of an object with no status of its own", () => {
   test("a configuration: no policies, no count of the instances expected", () => {
-    const board = buildBoard({ path: "ns1/cfg/c", object: { instances: { n1: { status: {} } } } as unknown as ObjectData });
+    const board = buildBoard({ path: "ns1/cfg/c", object: { instance: { n1: { status: {} } } } as unknown as ObjectData });
     expect(board.facts).toEqual([]);
     expect(board.rows.find((r) => r.kind === "instance")?.desc).toEqual([]);
   });
@@ -472,7 +472,7 @@ describe("status board of an object with no status of its own", () => {
 
 describe("the states of an instance", () => {
   test("a mix with a resource in warn: said warn", () => {
-    expect(mixedStates({ resources: { "fs#1": { status: "up" }, "ip#0": { status: "warn" } } })).toBe("mixed resource states: fs#1 up, ip#0 warn");
+    expect(mixedStates({ resource: { "fs#1": { status: "up" }, "ip#0": { status: "warn" } } })).toBe("mixed resource states: fs#1 up, ip#0 warn");
   });
 
   test("a status om does not draw an icon for: said as it is", () => {

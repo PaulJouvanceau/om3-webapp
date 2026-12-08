@@ -50,7 +50,7 @@ const RIDS_MAX = 3;
 function resourcesDown(instances: ObjectEvents["instances"]): string[] {
   const rids = new Set<string>();
   for (const status of Object.values(instances ?? {})) {
-    const resources = (status?.resources ?? {}) as Record<string, { status?: string; optional?: boolean }>;
+    const resources = (status?.resource ?? {}) as Record<string, { status?: string; optional?: boolean }>;
     for (const [rid, r] of Object.entries(resources)) if (r?.status === "down" && !r.optional) rids.add(rid);
   }
   return [...rids].sort();
@@ -68,7 +68,7 @@ export function objectReason(path: string, events: ObjectEvents): Reason | null 
       config: events.configs?.[node],
     } as InstanceStates;
   }
-  const board = buildBoard({ path, object: { ...(events.object as ObjectData), instances } });
+  const board = buildBoard({ path, object: { ...(events.object as ObjectData), instance: instances } });
   const down = resourcesDown(events.instances);
   const subjectOf = (g: (typeof board.notes)[number]) => g.heads[0]?.subject ?? "";
   // A warning or an error first; infos only, the instances stopped on purpose, or a

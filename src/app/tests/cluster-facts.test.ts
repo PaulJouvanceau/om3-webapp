@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { clusterFacts, collectorHost, type ClusterStatusPart } from "../cluster-facts";
 
 const node = (agent: string, extra: Record<string, unknown> = {}) => ({
-  status: { agent, is_leader: false, booted_at: "2026-10-20T10:00:00Z" },
+  agent: { version: agent },
+  status: { is_leader: false, booted_at: "2026-10-20T10:00:00Z" },
   config: { env: "DEV" },
   daemon: { daemondata: { created_at: "2026-10-28T10:00:00Z" } },
   ...extra,
@@ -15,11 +16,11 @@ const STATUS: ClusterStatusPart = {
     node: {
       n2: node("v3.0.1", {
         daemon: { collector: { state: "speaker-candidate", url: "http://oc3:8080" }, daemondata: { created_at: "2026-10-28T11:00:00Z" } },
-        status: { agent: "v3.0.1", booted_at: "2026-10-18T10:00:00Z" },
+        status: { booted_at: "2026-10-18T10:00:00Z" },
       }),
       n1: node("v3.0.1", {
         daemon: { collector: { state: "speaker", url: "http://oc3:8080" }, daemondata: { created_at: "2026-10-28T10:00:00Z" } },
-        status: { agent: "v3.0.1", is_leader: true, booted_at: "2026-10-23T10:00:00Z" },
+        status: { is_leader: true, booted_at: "2026-10-23T10:00:00Z" },
       }),
       n3: node("v3.0.0", { daemon: { collector: { state: "warning", url: "unknown" } } }),
     },

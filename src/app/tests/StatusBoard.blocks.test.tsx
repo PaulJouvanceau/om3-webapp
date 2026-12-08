@@ -17,16 +17,16 @@ const object: ObjectData = {
   flex: { min: 1, max: 2, target: 2 },
   up_instances_count: 2,
   scope: ["n1", "n2"],
-  instances: Object.fromEntries(
+  instance: Object.fromEntries(
     ["n1", "n2"].map((n) => [
       n,
       {
-        config: { resources: {}, subsets: { "subset#app:g": { parallel: true } } },
+        config: { resource: {}, subset: { "subset#app:g": { parallel: true } } },
         monitor: { state: "idle", updated_at: "2026-10-12T10:00:00Z" },
         status: {
           avail: "up",
           frozen_at: "2026-10-12T10:00:00Z",
-          resources: {
+          resource: {
             "app#a": res("app.simple", "simple", { subset: "g" }),
             "fs#1": res("fs.ext4", `/dev/sd${n === "n1" ? "a" : "b"}@/srv`),
           },

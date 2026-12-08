@@ -18,7 +18,7 @@ vi.mock('../../eventSourceManager', async (importOriginal) => {
 const clusterNodes = vi.hoisted(() => ({current: ['n1', 'n2', 'n3']}));
 vi.mock('../../hooks/useClusterNodeOrder', () => ({useClusterNodeOrder: () => clusterNodes.current}));
 
-const beating =(peers) => ({streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers}]});
+const beating =(peers) => ({streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peer: peers}]});
 
 /** A reading of the cgroups of a node, its opensvc slice told or not. */
 const pgPage = (memory, usec, told = true) => [
@@ -86,9 +86,9 @@ describe('ClusterView', () => {
                     config: {id: '82e47bfb-182f', ca_sec_paths: [`system/sec/ca-former-${new Date(Date.now() - 10 * 86400000).toISOString().slice(0, 10).replaceAll('-', '')}`]},
                     status: {is_compat: true},
                     node: {
-                        n1: {status: {agent: 'v3.0.1', is_leader: true, booted_at: new Date(Date.now() - 5 * 86400000).toISOString()}, config: {env: 'DEV'},
+                        n1: {agent: {version: 'v3.0.1'}, status: {is_leader: true, booted_at: new Date(Date.now() - 5 * 86400000).toISOString()}, config: {env: 'DEV'},
                             daemon: {collector: {state: 'speaker', url: 'http://oc3:8080'}, daemondata: {created_at: new Date(Date.now() - 2 * 3600000).toISOString()}}},
-                        n2: {status: {agent: 'v3.0.1', booted_at: new Date(Date.now() - 10 * 86400000).toISOString()}, config: {env: 'DEV'},
+                        n2: {agent: {version: 'v3.0.1'}, status: {booted_at: new Date(Date.now() - 10 * 86400000).toISOString()}, config: {env: 'DEV'},
                             daemon: {collector: {state: 'warning', url: 'unknown'}, daemondata: {created_at: new Date(Date.now() - 3 * 3600000).toISOString()}}},
                     },
                 }});
@@ -293,7 +293,7 @@ describe('ClusterView', () => {
     });
 
     test('the links, each heartbeat listed: red when none of its links beats, orange when some do not, plain when all do', () => {
-        const streams = (beats) => Object.entries(beats).map(([hb, peers]) => ({id: `${hb}.rx`, type: 'unicast', state: 'running', peers}));
+        const streams = (beats) => Object.entries(beats).map(([hb, peers]) => ({id: `${hb}.rx`, type: 'unicast', state: 'running', peer: peers}));
         useMenuState.setState({
             heartbeatStatus: {
                 n1: {streams: streams({'hb#1': {n2: {is_beating: true}}, 'hb#2': {n2: {is_beating: false}}, 'hb#10': {n2: {is_beating: true}}})},
@@ -320,8 +320,8 @@ describe('ClusterView', () => {
         const arb = (status) => ({arb1: {url: 'https://arb1:1215', status, weight: 1}});
         useMenuState.setState((state) => ({
             nodeStatus: {
-                n1: {...state.nodeStatus.n1, arbitrators: arb('up')},
-                n2: {...state.nodeStatus.n2, arbitrators: arb('down')},
+                n1: {...state.nodeStatus.n1, arbitrator: arb('up')},
+                n2: {...state.nodeStatus.n2, arbitrator: arb('down')},
             },
         }));
         render(<ClusterView/>, {wrapper: MemoryRouter});
@@ -529,8 +529,8 @@ describe('ClusterView', () => {
                 config: {id: 'c1'},
                 status: {is_compat: false},
                 node: {
-                    n1: {status: {agent: 'v3.0.1', booted_at: booted}},
-                    n2: {status: {agent: 'v3.0.2', booted_at: booted}},
+                    n1: {agent: {version: 'v3.0.1'}, status: {booted_at: booted}},
+                    n2: {agent: {version: 'v3.0.2'}, status: {booted_at: booted}},
                 },
             }})});
             render(<ClusterView/>, {wrapper: MemoryRouter});
@@ -542,7 +542,7 @@ describe('ClusterView', () => {
 
         test('a collector fed with errors, its address not told: said so', async () => {
             answering({'/api/cluster/status': () => json({cluster: {
-                node: {n1: {status: {agent: 'v3.0.1'}, daemon: {collector: {state: 'speaker-warning'}}}},
+                node: {n1: {agent: {version: 'v3.0.1'}, daemon: {collector: {state: 'speaker-warning'}}}},
             }})});
             render(<ClusterView/>, {wrapper: MemoryRouter});
             expect(await fact('collector')).toBe('Collector? fed by n1.With errors.');
@@ -550,7 +550,7 @@ describe('ClusterView', () => {
 
         test('a collector fed by no node, its address not told: said so', async () => {
             answering({'/api/cluster/status': () => json({cluster: {
-                node: {n1: {status: {agent: 'v3.0.1'}, daemon: {collector: {state: 'warning'}}}},
+                node: {n1: {agent: {version: 'v3.0.1'}, daemon: {collector: {state: 'warning'}}}},
             }})});
             render(<ClusterView/>, {wrapper: MemoryRouter});
             expect(await fact('collector')).toMatch(/^Collector\?, fed by no node\./);
@@ -569,7 +569,7 @@ describe('ClusterView', () => {
             clusterNodes.current = ['n1', 'n2'];
             const arb = {arb1: {url: 'https://arb1:1215', status, weight: 1}};
             useMenuState.setState((s) => ({
-                nodeStatus: {n1: {...s.nodeStatus.n1, arbitrators: arb}, n2: {...s.nodeStatus.n2, arbitrators: arb}},
+                nodeStatus: {n1: {...s.nodeStatus.n1, arbitrator: arb}, n2: {...s.nodeStatus.n2, arbitrator: arb}},
             }));
             render(<ClusterView/>, {wrapper: MemoryRouter});
             expect(card('arbitrators').querySelector('[data-ring=arbitrators]')).toHaveAttribute('data-state', state);

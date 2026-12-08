@@ -1012,7 +1012,7 @@ describe('EventLogger Component', () => {
                 fireEvent.click(screen.getByRole('button', {name: /Subscribe to all/i}))
             );
             expect(
-                screen.getByRole('button', {name: /Apply subscriptions \(9\)/i})
+                screen.getByRole('button', {name: /Apply subscriptions \(10\)/i})
             ).toBeInTheDocument();
         });
 

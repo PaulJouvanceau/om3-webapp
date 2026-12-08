@@ -5,16 +5,16 @@ import { HEARTBEAT_PACKAGES, heartbeatLogs, type HeartbeatStatus } from "../hear
 const STATUS: HeartbeatStatus = {
   n2: {
     streams: [
-      { id: "hb#1.rx", type: "unicast", peers: { n1: {} } },
-      { id: "hb#1.tx", type: "unicast", peers: { n1: {} } },
-      { id: "hb#2.rx", type: "disk", peers: { n1: {} } },
+      { id: "hb#1.rx", type: "unicast", peer: { n1: {} } },
+      { id: "hb#1.tx", type: "unicast", peer: { n1: {} } },
+      { id: "hb#2.rx", type: "disk", peer: { n1: {} } },
     ],
   },
   n1: {
     streams: [
-      { id: "hb#1.rx", type: "unicast", peers: { n2: {} } },
-      { id: "hb#1.tx", type: "unicast", peers: { n2: {} } },
-      { id: "hb#2.tx", type: "disk", peers: { n2: {} } },
+      { id: "hb#1.rx", type: "unicast", peer: { n2: {} } },
+      { id: "hb#1.tx", type: "unicast", peer: { n2: {} } },
+      { id: "hb#2.tx", type: "disk", peer: { n2: {} } },
     ],
   },
 };

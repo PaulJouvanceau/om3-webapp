@@ -43,7 +43,7 @@ const shortId = (id) => String(id ?? "").slice(0, 8);
 export function useSnapshotNodes(path) {
     const instances = useEventStore((s) => s.objectInstanceStatus?.[path]);
     return useMemo(() => Object.entries(instances ?? {})
-        .filter(([, status]) => Object.values(status?.resources ?? {}).some((r) => r?.type === SNAPSHOT_TYPE))
+        .filter(([, status]) => Object.values(status?.resource ?? {}).some((r) => r?.type === SNAPSHOT_TYPE))
         .map(([node, status]) => ({node, up: status?.avail === "up"}))
         .sort((a, b) => Number(b.up) - Number(a.up) || a.node.localeCompare(b.node)), [instances]);
 }

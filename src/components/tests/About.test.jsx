@@ -8,7 +8,7 @@ import {releaseCheckEnabled} from '../../app/release-check';
 
 describe('About', () => {
     beforeEach(() => {
-        useEventStore.setState({nodeStatus: {n1: {agent: 'v3.0.1'}, n2: {agent: 'v3.0.1'}, n3: {agent: 'v3.0.0'}}});
+        useEventStore.setState({nodeAgent: {n1: {version: 'v3.0.1'}, n2: {version: 'v3.0.1'}, n3: {version: 'v3.0.0'}}});
         localStorage.clear();
     });
 
@@ -52,7 +52,7 @@ describe('About', () => {
     });
 
     test('signed out, no node told: no agent line', () => {
-        useEventStore.setState({nodeStatus: {}});
+        useEventStore.setState({nodeAgent: {}});
         render(<About/>, {wrapper: MemoryRouter});
         expect(document.querySelector('[data-about=agent]')).toBeNull();
     });

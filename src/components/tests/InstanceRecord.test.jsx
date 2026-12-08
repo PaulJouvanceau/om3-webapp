@@ -76,14 +76,14 @@ beforeEach(() => {
             'prod/svc/web': {
                 n1: {
                     avail: 'up', overall: 'warn', provisioned: 'true', frozen_at: '0001-01-01T00:00:00Z',
-                    resources: {
+                    resource: {
                         'fs#1': {status: 'up', type: 'fs.flag', label: 'flag', datastores: ['prod/sec/web', 'prod/cfg/web']},
                         'app#1': {status: 'down', type: 'app.simple', label: 'run', provisioned: {state: 'false'}, optional: true,
                             log: [{level: 'info', message: 'started'}, {level: 'error', message: 'exit 1'}], datastores: ['prod/cfg/web']},
                     },
                 },
-                n2: {avail: 'down', overall: 'down', provisioned: 'false', frozen_at: '2026-10-16T10:00:00Z', resources: {}},
-                n3: {avail: 'down', resources: {}},
+                n2: {avail: 'down', overall: 'down', provisioned: 'false', frozen_at: '2026-10-16T10:00:00Z', resource: {}},
+                n3: {avail: 'down', resource: {}},
             },
         },
         instanceMonitor: {'n1:prod/svc/web': {state: 'idle'}},
@@ -225,7 +225,7 @@ describe('InstanceStatus', () => {
     test('the symbols said on demand: a click on the mark of a resource says its status', () => {
         useEventStore.setState({objectInstanceStatus: {'ns1/svc/db': {node1: {
             avail: 'down', overall: 'down', provisioned: 'false', frozen_at: '2026-10-05T10:00:00Z',
-            resources: {'fs#1': {status: 'up', type: 'fs.flag', provisioned: {state: 'false'}}},
+            resource: {'fs#1': {status: 'up', type: 'fs.flag', provisioned: {state: 'false'}}},
         }}}});
         inRouter(<InstanceStatus path="ns1/svc/db" node="node1"/>);
         const row = screen.getByRole('button', {name: 'fs#1'}).closest('tr');
@@ -252,8 +252,8 @@ describe('InstanceStatus', () => {
             ...state.objectInstanceStatus['prod/svc/web'],
             n1: {
                 ...state.objectInstanceStatus['prod/svc/web'].n1,
-                resources: {
-                    ...state.objectInstanceStatus['prod/svc/web'].n1.resources,
+                resource: {
+                    ...state.objectInstanceStatus['prod/svc/web'].n1.resource,
                     'volume#1': {status: 'up', type: 'volume', label: 'data', volumes: ['prod/vol/data']},
                 },
             },
@@ -436,7 +436,7 @@ describe('ResourceStatus', () => {
         // On n4 too; not on n2 nor n3.
         useEventStore.setState((state) => ({objectInstanceStatus: {'prod/svc/web': {
             ...state.objectInstanceStatus['prod/svc/web'],
-            n4: {avail: 'up', resources: {'app#1': {status: 'up', type: 'app.simple', label: 'run'}}},
+            n4: {avail: 'up', resource: {'app#1': {status: 'up', type: 'app.simple', label: 'run'}}},
         }}}));
         inRouter(<ResourceStatus path="prod/svc/web" rid="app#1"/>);
         const fact = (label) => termOf(label).nextElementSibling;
@@ -459,7 +459,7 @@ describe('ResourceStatus', () => {
     test('the instances holding the resource refreshed whole, each on its node', async () => {
         useEventStore.setState((state) => ({objectInstanceStatus: {'prod/svc/web': {
             ...state.objectInstanceStatus['prod/svc/web'],
-            n4: {avail: 'up', resources: {'app#1': {status: 'up', type: 'app.simple'}}},
+            n4: {avail: 'up', resource: {'app#1': {status: 'up', type: 'app.simple'}}},
         }}}));
         inRouter(<ResourceStatus path="prod/svc/web" rid="app#1"/>);
         fireEvent.click(screen.getByRole('button', {name: 'Refresh the status of all the instances'}));
@@ -486,7 +486,7 @@ describe('ResourceStatus', () => {
         expect(within(menu).queryByRole('menuitem', {name: /^Sync/})).toBeNull();
         fireEvent.click(within(menu).getByRole('menuitem', {name: 'Restart'}));
         const holding = Object.entries(useEventStore.getState().objectInstanceStatus['prod/svc/web'])
-            .filter(([, status]) => status?.resources?.['app#1']).map(([node]) => node).sort();
+            .filter(([, status]) => status?.resource?.['app#1']).map(([node]) => node).sort();
         fireEvent.click(within(screen.getByRole('alertdialog', {name: `restart app#1 of prod/svc/web on ${holding.join(', ')}`})).getByRole('button', {name: 'Confirm'}));
         await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(
             '/api/node/name/n1/instance/path/prod/svc/web/action/restart?rid=app%231',
@@ -502,7 +502,7 @@ describe('ResourceStatus', () => {
 
     test('a backup into a store: its sync actions said into its store, in the menu and to the confirmation', () => {
         useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {
-            n1: {avail: 'up', resources: {'sync#bk': {status: 'n/a', type: 'sync.store'}}},
+            n1: {avail: 'up', resource: {'sync#bk': {status: 'n/a', type: 'sync.store'}}},
         }}});
         render(<MemoryRouter><ResourceDetailPanel id="prod/svc/web:sync#bk@n1" tab="status" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
         fireEvent.click(screen.getByRole('button', {name: 'Resource actions'}));
@@ -522,9 +522,9 @@ describe('ResourceStatus', () => {
 
     test('a container: what it writes in a tab of its own, on the nodes it is on, up first', () => {
         useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {
-            n1: {avail: 'down', resources: {'container#1': {status: 'down', type: 'container.docker'}}},
-            n2: {avail: 'up', resources: {'container#1': {status: 'up', type: 'container.docker'}}},
-            n3: {avail: 'up', resources: {'app#1': {status: 'up', type: 'app.simple'}}},
+            n1: {avail: 'down', resource: {'container#1': {status: 'down', type: 'container.docker'}}},
+            n2: {avail: 'up', resource: {'container#1': {status: 'up', type: 'container.docker'}}},
+            n3: {avail: 'up', resource: {'app#1': {status: 'up', type: 'app.simple'}}},
         }}});
         render(<MemoryRouter><ResourceDetailPanel id="prod/svc/web:container#1" tab="container" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
         const panel = screen.getByRole('dialog', {name: 'container#1 of prod/svc/web'});
@@ -540,8 +540,8 @@ describe('ResourceStatus', () => {
 
     describe('its sessions', () => {
         const kvm = {'prod/svc/web': {
-            n1: {avail: 'down', resources: {'container#1': {status: 'down', type: 'container.kvm'}}},
-            n2: {avail: 'up', resources: {'container#1': {status: 'stdby up', type: 'container.kvm'}}},
+            n1: {avail: 'down', resource: {'container#1': {status: 'down', type: 'container.kvm'}}},
+            n2: {avail: 'up', resource: {'container#1': {status: 'stdby up', type: 'container.kvm'}}},
         }};
         const open = async (tab, onClose = vi.fn()) => {
             useEventStore.setState({objectInstanceStatus: kvm});
@@ -645,7 +645,7 @@ describe('ResourceStatus', () => {
     describe('the files it lists', () => {
         const withFiles = () => useEventStore.setState((state) => ({objectInstanceStatus: {'prod/svc/web': {
             ...state.objectInstanceStatus['prod/svc/web'],
-            n1: {avail: 'up', resources: {'disk#1': {status: 'up', type: 'disk.md', files: [{name: '/var/lib/opensvc/web/disk#1/disks', csum: 'ab12', mtime: '2026-11-16T10:00:00Z'}]}}},
+            n1: {avail: 'up', resource: {'disk#1': {status: 'up', type: 'disk.md', files: [{name: '/var/lib/opensvc/web/disk#1/disks', csum: 'ab12', mtime: '2026-11-16T10:00:00Z'}]}}},
         }}}));
         const as = (grant) => {
             localStorage.setItem('authToken', `files-${Object.keys(grant).join('-') || 'none'}`);
@@ -693,7 +693,7 @@ describe('ResourceStatus', () => {
         test('titled by the resource, its object and its node; its status there alone, the instance a badge', () => {
             useEventStore.setState((state) => ({objectInstanceStatus: {'prod/svc/web': {
                 ...state.objectInstanceStatus['prod/svc/web'],
-                n4: {avail: 'up', resources: {'app#1': {status: 'up', type: 'app.simple', label: 'run'}}},
+                n4: {avail: 'up', resource: {'app#1': {status: 'up', type: 'app.simple', label: 'run'}}},
             }}}));
             inRouter(<ResourceDetailPanel id="prod/svc/web:app#1@n4" onTabChange={vi.fn()} onClose={vi.fn()}/>);
             const panel = screen.getByRole('dialog', {name: 'app#1 of prod/svc/web on n4'});
@@ -719,8 +719,8 @@ describe('ResourceStatus', () => {
 
         test('a container: what it writes on that node alone', () => {
             useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {
-                n1: {avail: 'down', resources: {'container#1': {status: 'down', type: 'container.docker'}}},
-                n2: {avail: 'up', resources: {'container#1': {status: 'up', type: 'container.docker'}}},
+                n1: {avail: 'down', resource: {'container#1': {status: 'down', type: 'container.docker'}}},
+                n2: {avail: 'up', resource: {'container#1': {status: 'up', type: 'container.docker'}}},
             }}});
             render(<MemoryRouter><ResourceDetailPanel id="prod/svc/web:container#1@n1" tab="container" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
             expect(screen.getByTestId('container-logs')).toHaveTextContent('prod/svc/web container#1 on n1, up on');

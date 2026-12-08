@@ -2768,7 +2768,7 @@ describe('Objects, the less common paths', () => {
             setup({
                 objectStatus: {'ns/svc/a': {avail: 'down', overall: 'down'}},
                 objectInstanceStatus: {'ns/svc/a': {node1: {avail: 'down'}}},
-                instanceConfig: {'ns/svc/a': {node3: {resources: {}}}},
+                instanceConfig: {'ns/svc/a': {node3: {resource: {}}}},
                 instanceMonitor: {'node1:ns/svc/a': {state: 'idle', updated_at: at}},
             }, '', {isWideScreen: true, isMobile: false});
             await waitForLoad();
@@ -2785,7 +2785,7 @@ describe('Objects, the less common paths', () => {
         setup({
             objectStatus: {'ns/vol/v': {avail: 'down', overall: 'down'}},
             objectInstanceStatus: {'ns/vol/v': {node1: {avail: 'down'}}},
-            instanceMonitor: {'node1:ns/vol/v': {state: 'idle', updated_at: at, children: {'ns/svc/a': 'down'}}},
+            instanceMonitor: {'node1:ns/vol/v': {state: 'idle', updated_at: at, child: {'ns/svc/a': 'down'}}},
         }, '?list=volumes', {isWideScreen: true, isMobile: false});
         await waitForLoad();
         const reason = objectRow('ns/vol/v').querySelector('[data-reason]');

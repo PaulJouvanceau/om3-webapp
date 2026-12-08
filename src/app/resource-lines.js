@@ -63,7 +63,7 @@ export const quietReason = (line, {objects, reports, volChildren} = {}) => {
     const instance = report?.avail ?? "down";
     const objectAvail = objects?.[line.object]?.avail;
     if (isQuietDown(instance === "stdby up" ? "down" : instance, objectAvail)) return "passive";
-    const monitors = Object.values(volChildren?.[line.object] ?? {}).map((children) => ({children}));
+    const monitors = Object.values(volChildren?.[line.object] ?? {}).map((children) => ({child: children}));
     if (childrenDown(line.object, objectAvail, monitors)) return "unused";
     return null;
 };

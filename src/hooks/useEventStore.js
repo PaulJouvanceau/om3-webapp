@@ -147,6 +147,9 @@ const useEventStore = create(
     persist(
         (set, get) => ({
             nodeStatus: {},
+            // What the agent of each node is (NodeAgentUpdated): its version, its api,
+            // the levels of the configurations and of the data it reads.
+            nodeAgent: {},
             nodeMonitor: {},
             nodeStats: {},
             objectStatus: {},
@@ -340,6 +343,7 @@ const useEventStore = create(
                         return next;
                     };
                     const nodeStatus = without(state.nodeStatus);
+                    const nodeAgent = without(state.nodeAgent);
                     const nodeMonitor = without(state.nodeMonitor);
                     const nodeStats = without(state.nodeStats);
                     // Its instances too: the daemon dropped them with the node, and
@@ -347,9 +351,9 @@ const useEventStore = create(
                     const instances = instancesWithout(state, (gone) => gone === node);
                     const updates = state.configUpdates.filter((u) => u.node !== node);
                     const updatesGone = updates.length !== state.configUpdates.length;
-                    if (nodeStatus === state.nodeStatus && nodeMonitor === state.nodeMonitor && nodeStats === state.nodeStats
+                    if (nodeStatus === state.nodeStatus && nodeAgent === state.nodeAgent && nodeMonitor === state.nodeMonitor && nodeStats === state.nodeStats
                         && instances === null && !updatesGone) return state;
-                    return {nodeStatus, nodeMonitor, nodeStats, ...instances, ...(updatesGone ? {configUpdates: updates} : {})};
+                    return {nodeStatus, nodeAgent, nodeMonitor, nodeStats, ...instances, ...(updatesGone ? {configUpdates: updates} : {})};
                 }),
 
             // The nodes of the cluster configuration, once read: the status the daemon
@@ -365,6 +369,7 @@ const useEventStore = create(
                 set((state) => ({
                     clusterNodes: nodes,
                     nodeStatus: ofNodes(state.nodeStatus, nodes),
+                    nodeAgent: ofNodes(state.nodeAgent, nodes),
                     nodeMonitor: ofNodes(state.nodeMonitor, nodes),
                     nodeStats: ofNodes(state.nodeStats, nodes),
                     heartbeatStatus: ofNodes(state.heartbeatStatus, nodes),
@@ -376,6 +381,12 @@ const useEventStore = create(
                 set((state) => {
                     const next = ofNodes(nodeStatus, state.clusterNodes);
                     return shallowEqual(state.nodeStatus, next) ? state : {nodeStatus: next};
+                }),
+
+            setNodeAgents: (nodeAgent) =>
+                set((state) => {
+                    const next = ofNodes(nodeAgent, state.clusterNodes);
+                    return shallowEqual(state.nodeAgent, next) ? state : {nodeAgent: next};
                 }),
 
             setNodeMonitors: (nodeMonitor) =>

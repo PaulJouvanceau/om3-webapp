@@ -64,7 +64,7 @@ function Section({id, title, children}) {
 export function About() {
     const {t} = useTranslation();
     // The agent the nodes run, when signed in: each version once.
-    const versions = useEventStore((s) => [...new Set(Object.values(s.nodeStatus ?? {}).map((n) => n?.agent).filter(Boolean))].sort().join(", "));
+    const versions = useEventStore((s) => [...new Set(Object.values(s.nodeAgent ?? {}).map((a) => a?.version).filter(Boolean))].sort().join(", "));
     const support = <Mail to={PUBLISHER.support}/>;
     const releaseCheck = useReleaseCheck();
     return (

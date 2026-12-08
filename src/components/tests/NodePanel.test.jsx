@@ -119,7 +119,8 @@ describe('NodeDetailPanel', () => {
                 : new Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}});
         });
         useEventStore.setState({
-            nodeStatus: {dev3n1: {agent: 'v3.0.0-rc46', frozen_at: '0001-01-01T00:00:00Z', booted_at: '2026-10-10T14:08:50+02:00', is_leader: true}},
+            nodeAgent: {dev3n1: {version: 'v3.0.0-rc46'}},
+            nodeStatus: {dev3n1: {frozen_at: '0001-01-01T00:00:00Z', booted_at: '2026-10-10T14:08:50+02:00', is_leader: true}},
             nodeMonitor: {dev3n1: {
                 state: 'idle', state_updated_at: '2026-10-10T12:08:50Z', global_expect: 'none', local_expect: 'none',
                 orchestration_id: '0cbb5d5e-0d1c-4a7c-8f1a-3c0f1e1d2b3a', orchestration_is_done: true, preserved: false,
@@ -174,7 +175,7 @@ describe('NodeDetailPanel', () => {
         // No swap: a dash, as in the nodes table, and no minimum to set.
         expect(health).toHaveTextContent('Swap available–Overloaded');
         expect(health).toHaveTextContent('OverloadedNo');
-        expect(mockRetain).toHaveBeenCalledWith('tok', ['NodeStatusUpdated', 'NodeMonitorUpdated', 'NodeStatsUpdated']);
+        expect(mockRetain).toHaveBeenCalledWith('tok', ['NodeStatusUpdated', 'NodeAgentUpdated', 'NodeMonitorUpdated', 'NodeStatsUpdated']);
 
         // The properties in groups, each a block of facts as the others: what the agent
         // discovered, by what it is about, then what the organisation gives the node.
@@ -441,7 +442,7 @@ describe('NodeDetailPanel', () => {
         expect(actions).toBeDisabled();
         fireEvent.click(actions);
         expect(screen.queryByRole('menu', {name: 'Node actions'})).toBeNull();
-        act(() => useEventStore.setState({nodeStatus: {dev3n1: {agent: 'v3.0.0-rc46'}}}));
+        act(() => useEventStore.setState({nodeStatus: {dev3n1: {}}}));
         expect(within(panel()).getByRole('button', {name: 'Node actions'})).toBeEnabled();
     });
 
@@ -1058,7 +1059,7 @@ describe('NodeDetailPanel', () => {
 
     test('the health of an overloaded node said in warning; a memory of no total, a dash for it', () => {
         useEventStore.setState({
-            nodeStatus: {dev3n1: {agent: 'v3.0.0', is_overloaded: true}},
+            nodeStatus: {dev3n1: {is_overloaded: true}},
             nodeStats: {dev3n1: {score: 10, mem_avail: 3}},
         });
         renderPanel();
@@ -1312,7 +1313,7 @@ describe('NodeDetailPanel', () => {
 
             // A DaemonHeartbeatUpdated: the peer of hb#1.rx stops beating.
             const heartbeat = structuredClone(daemon['cluster/status'].cluster.node.dev3n1.daemon.heartbeat);
-            heartbeat.streams[0].peers.dev3n2.is_beating = false;
+            heartbeat.streams[0].peer.dev3n2.is_beating = false;
             act(() => useEventStore.setState({heartbeatStatus: {dev3n1: heartbeat}}));
             expect(within(row()).getByText('Stale')).toBeInTheDocument();
             expect(requests.filter((r) => r.url === '/api/cluster/status?selector=cluster')).toHaveLength(statusReads);
@@ -1335,7 +1336,7 @@ describe('NodeDetailPanel', () => {
 
         test('a disk heartbeat is signed and wiped as a whole; the others offer neither, done when the daemon answers', async () => {
             api['cluster/status'].cluster.node.dev3n1.daemon.heartbeat.streams.push(
-                {id: 'hb#3.rx', type: 'disk', state: 'running', peers: {dev3n2: {is_beating: true}}});
+                {id: 'hb#3.rx', type: 'disk', state: 'running', peer: {dev3n2: {is_beating: true}}});
             await openDaemon();
             fireEvent.click(within(panel()).getByRole('button', {name: 'Actions on hb#1.rx'}));
             expect(within(screen.getByRole('menu')).queryByRole('menuitem', {name: 'Wipe'})).not.toBeInTheDocument();

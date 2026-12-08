@@ -1914,12 +1914,12 @@ describe('KeysSection, the services reading each key', () => {
     // What the daemon publishes: the resources of each instance and the datastores they use.
     const CONFIGS = {
         'ns1/svc/web': {
-            n2: {csum: 'a', resources: {'volume#1': {uses: ['ns1/cfg/conf', 'ns1/vol/web']}}},
-            n1: {csum: 'a', resources: {'volume#1': {uses: ['ns1/cfg/conf', 'ns1/vol/web']}, 'app#1': {uses: ['ns1/cfg/conf']}}},
+            n2: {csum: 'a', resource: {'volume#1': {uses: ['ns1/cfg/conf', 'ns1/vol/web']}}},
+            n1: {csum: 'a', resource: {'volume#1': {uses: ['ns1/cfg/conf', 'ns1/vol/web']}, 'app#1': {uses: ['ns1/cfg/conf']}}},
         },
-        'ns1/svc/db': {n1: {csum: 'b', resources: {'container#1': {uses: ['ns1/cfg/conf']}}}},
-        'ns2/svc/far': {n1: {csum: 'c', resources: {'volume#1': {uses: ['ns1/cfg/conf']}}}},
-        'ns1/svc/none': {n1: {csum: 'd', resources: {'volume#1': {uses: ['ns1/cfg/other']}}}},
+        'ns1/svc/db': {n1: {csum: 'b', resource: {'container#1': {uses: ['ns1/cfg/conf']}}}},
+        'ns2/svc/far': {n1: {csum: 'c', resource: {'volume#1': {uses: ['ns1/cfg/conf']}}}},
+        'ns1/svc/none': {n1: {csum: 'd', resource: {'volume#1': {uses: ['ns1/cfg/other']}}}},
     };
     // Their lines, evaluated on a node of theirs.
     const LINES = {

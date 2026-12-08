@@ -72,7 +72,7 @@ const NODE_TERMS = {
 };
 
 /** The events that keep the state of the nodes current, the Nodes view's. */
-const NODE_EVENTS = ["NodeStatusUpdated", "NodeMonitorUpdated", "NodeStatsUpdated"];
+const NODE_EVENTS = ["NodeStatusUpdated", "NodeAgentUpdated", "NodeMonitorUpdated", "NodeStatsUpdated"];
 
 export const nodeUrl = (node, path) => `${URL_NODE}/${encodeURIComponent(node)}/${path}`;
 
@@ -282,6 +282,7 @@ function NodeActions({node, monitor, reports, onOrchestrationLogs}) {
 function NodeStatusTab({node, onOrchestrationLogs}) {
     const {t, i18n} = useTranslation();
     const status = useEventStore((s) => s.nodeStatus?.[node]);
+    const agent = useEventStore((s) => s.nodeAgent?.[node]);
     const monitor = useEventStore((s) => s.nodeMonitor?.[node]);
     const stats = useEventStore((s) => s.nodeStats?.[node]);
     // The properties of the organisation and the labels in the configuration: read again as it changes.
@@ -426,9 +427,9 @@ function NodeStatusTab({node, onOrchestrationLogs}) {
         setFocusGroup(sectionId);
     };
     const valueOf = (p) => {
-        // The agent the node runs, as its status says it: the properties are a cache the
+        // The agent the node runs, as the node says it: the properties are a cache the
         // daemon writes when it pushes the asset, an upgrade since still told the old one.
-        if (p.name === "version" && status?.agent) return status.agent;
+        if (p.name === "version" && agent?.version) return agent.version;
         if (p.error) return <span className="text-ink-muted">{p.error}</span>;
         if (isUnset(p)) return <span className="text-ink-muted">{none}</span>;
         // The memory in mebibytes, whatever its name says: the probe reads it so (sysinfo

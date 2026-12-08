@@ -7,7 +7,8 @@
 
 /** A node of the cluster status, the parts read of it. */
 interface StatusNode {
-  status?: { agent?: string; is_leader?: boolean; booted_at?: string };
+  agent?: { version?: string };
+  status?: { is_leader?: boolean; booted_at?: string };
   config?: { env?: string };
   daemon?: Record<string, { state?: string; url?: string; created_at?: string } | undefined>;
 }
@@ -62,7 +63,7 @@ export function clusterFacts(status: ClusterStatusPart): ClusterFacts {
 
   const byVersion = new Map<string, string[]>();
   for (const [name, n] of nodes) {
-    const version = n.status?.agent;
+    const version = n.agent?.version;
     if (version) byVersion.set(version, [...(byVersion.get(version) ?? []), name]);
   }
   const versions = [...byVersion.entries()]

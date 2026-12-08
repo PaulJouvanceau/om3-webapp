@@ -42,7 +42,7 @@ export async function loadSearchIndex() {
 
     if (cluster.status === "fulfilled") {
         for (const [name, node] of Object.entries(cluster.value?.cluster?.node ?? {})) {
-            const agent = node?.status?.agent;
+            const agent = node?.agent?.version;
             entries.push({kind: "node", id: name, label: name, context: agent ? [agent] : []});
         }
     } else {

@@ -12,6 +12,7 @@ const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 // Constants for event names
 export const EVENT_TYPES = {
     NODE_STATUS_UPDATED: 'NodeStatusUpdated',
+    NODE_AGENT_UPDATED: 'NodeAgentUpdated',
     NODE_MONITOR_UPDATED: 'NodeMonitorUpdated',
     NODE_STATS_UPDATED: 'NodeStatsUpdated',
     DAEMON_HEARTBEAT_UPDATED: 'DaemonHeartbeatUpdated',
@@ -141,6 +142,7 @@ let buffers = {
     objectStatus: {},
     instanceStatus: {},
     nodeStatus: {},
+    nodeAgent: {},
     nodeMonitor: {},
     nodeStats: {},
     heartbeatStatus: {},
@@ -216,6 +218,7 @@ const getAndClearBuffers = () => {
         objectStatus: buffers.objectStatus,
         instanceStatus: buffers.instanceStatus,
         nodeStatus: buffers.nodeStatus,
+        nodeAgent: buffers.nodeAgent,
         nodeMonitor: buffers.nodeMonitor,
         nodeStats: buffers.nodeStats,
         heartbeatStatus: buffers.heartbeatStatus,
@@ -232,6 +235,7 @@ const getAndClearBuffers = () => {
         objectStatus: {},
         instanceStatus: {},
         nodeStatus: {},
+        nodeAgent: {},
         nodeMonitor: {},
         nodeStats: {},
         heartbeatStatus: {},
@@ -315,6 +319,7 @@ const flushBuffers = () => {
         }
 
         const hasNodeStatus = Object.keys(buffersToFlush.nodeStatus).length > 0;
+        const hasNodeAgent = Object.keys(buffersToFlush.nodeAgent).length > 0;
         const hasObjectStatus = Object.keys(buffersToFlush.objectStatus).length > 0;
         const hasHeartbeatStatus = Object.keys(buffersToFlush.heartbeatStatus).length > 0;
         const hasInstanceStatus = Object.keys(buffersToFlush.instanceStatus).length > 0;
@@ -337,6 +342,10 @@ const flushBuffers = () => {
         if (hasNodeStatus) {
             const store = useEventStore.getState();
             store.setNodeStatuses({...store.nodeStatus, ...buffersToFlush.nodeStatus});
+        }
+        if (hasNodeAgent) {
+            const store = useEventStore.getState();
+            store.setNodeAgents({...store.nodeAgent, ...buffersToFlush.nodeAgent});
         }
         if (hasHeartbeatStatus) {
             const store = useEventStore.getState();
@@ -475,6 +484,7 @@ const clearBuffers = () => {
         objectStatus: {},
         instanceStatus: {},
         nodeStatus: {},
+        nodeAgent: {},
         nodeMonitor: {},
         nodeStats: {},
         heartbeatStatus: {},
@@ -789,6 +799,11 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
                 case EVENT_TYPES.NODE_STATUS_UPDATED:
                     if (data.node && data.node_status) {
                         updateBuffer('nodeStatus', data.node, data.node_status);
+                    }
+                    break;
+                case EVENT_TYPES.NODE_AGENT_UPDATED:
+                    if (data.node && data.agent) {
+                        updateBuffer('nodeAgent', data.node, data.agent);
                     }
                     break;
                 case EVENT_TYPES.OBJECT_STATUS_UPDATED: {

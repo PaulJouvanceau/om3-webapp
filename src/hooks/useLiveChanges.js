@@ -137,7 +137,7 @@ export function useInstanceStatusChanges(path, rid) {
         const byNode = path ? s.objectInstanceStatus?.[path] : undefined;
         if (!byNode) return "";
         if (!rid) return signature(byNode);
-        return signature(Object.fromEntries(Object.entries(byNode).map(([node, status]) => [node, status?.resources?.[rid]])));
+        return signature(Object.fromEntries(Object.entries(byNode).map(([node, status]) => [node, status?.resource?.[rid]])));
     });
     return useChangeCount(value);
 }

@@ -157,8 +157,8 @@ export interface InstanceStatus {
   frozen_at?: string;
   stopped_at?: string;
   rpo_breached_at?: string;
-  resources?: Record<string, ResourceStatus>;
-  encap?: Record<string, { resources?: Record<string, ResourceStatus>; running?: unknown[] }>;
+  resource?: Record<string, ResourceStatus>;
+  encap?: Record<string, { resource?: Record<string, ResourceStatus>; running?: unknown[] }>;
   running?: { rid?: string }[];
 }
 
@@ -180,8 +180,8 @@ export function mixedStates(st: InstanceStatus | undefined): string {
 function mixed(st: InstanceStatus | undefined): { text: string; say: Say } {
   const by: Record<"up" | "down" | "warn" | "unsynced", string[]> = { up: [], down: [], warn: [], unsynced: [] };
   const all: [string, ResourceStatus][] = [
-    ...Object.entries(st?.resources ?? {}),
-    ...Object.values(st?.encap ?? {}).flatMap((e) => Object.entries(e.resources ?? {})),
+    ...Object.entries(st?.resource ?? {}),
+    ...Object.values(st?.encap ?? {}).flatMap((e) => Object.entries(e.resource ?? {})),
   ];
   // By their bytes, as om sorts them (sort.Strings): the same order as the cli.
   for (const [rid, r] of all.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
@@ -210,8 +210,8 @@ export interface InstanceConfig {
   topology?: string;
   orchestrate?: string;
   drp?: boolean;
-  resources?: Record<string, { restart?: number }>;
-  subsets?: Record<string, { parallel?: boolean }>;
+  resource?: Record<string, { restart?: number }>;
+  subset?: Record<string, { parallel?: boolean }>;
 }
 
 /**
@@ -233,9 +233,9 @@ export interface InstanceMonitor {
   is_leader?: boolean;
   orchestration_id?: string;
   updated_at?: string;
-  resources?: Record<string, { restart?: { remaining?: number } }>;
+  resource?: Record<string, { restart?: { remaining?: number } }>;
   /** The availability of each child of the object, by path (or path@node). */
-  children?: Record<string, string>;
+  child?: Record<string, string>;
 }
 
 export interface InstanceStates {
@@ -256,7 +256,7 @@ export interface ObjectData {
   up_instances_count?: number;
   flex?: { min?: number; max?: number; target?: number };
   scope?: string[];
-  instances?: Record<string, InstanceStates>;
+  instance?: Record<string, InstanceStates>;
 }
 
 export interface Digest {
@@ -321,13 +321,13 @@ function sortedResources(resources: Record<string, ResourceStatus> | undefined) 
     });
 }
 
-const isActor = (s: InstanceStates) => s.config !== undefined && "resources" in s.config;
+const isActor = (s: InstanceStates) => s.config !== undefined && "resource" in s.config;
 /**
  * An instance of an object that runs, a svc or a vol: by its config, or by its
  * status, which has resources, a config of a cfg or a sec none. The lists read
  * no config: by its status alone there.
  */
-const runs = (s: InstanceStates) => isActor(s) || s.status?.resources !== undefined;
+const runs = (s: InstanceStates) => isActor(s) || s.status?.resource !== undefined;
 const isFrozen = (s: InstanceStates) => !isZeroTime(s.status?.frozen_at);
 const isStopped = (s: InstanceStates) => !isZeroTime(s.status?.stopped_at);
 const isUnprovisioned = (s: InstanceStates) =>
@@ -506,7 +506,7 @@ export function volChildren(
   if (kindOf(path) !== "vol" || avail !== "down") return null;
   const known = monitors.filter((m) => m !== undefined && m !== null);
   if (known.length === 0) return null;
-  const children = known.flatMap((m) => Object.values(m?.children ?? {})).filter((st) => !isChildOfNoObject(st));
+  const children = known.flatMap((m) => Object.values(m?.child ?? {})).filter((st) => !isChildOfNoObject(st));
   if (children.length === 0) return "none";
   return children.some((st) => CHILD_UP.has(st)) ? "up" : "down";
 }
@@ -518,7 +518,7 @@ export function volChildren(
 export function childrenUp(monitors: readonly (InstanceMonitor | undefined)[]): string[] {
   const up = new Set<string>();
   for (const m of monitors) {
-    for (const [child, st] of Object.entries(m?.children ?? {})) if (CHILD_UP.has(st)) up.add(child);
+    for (const [child, st] of Object.entries(m?.child ?? {})) if (CHILD_UP.has(st)) up.add(child);
   }
   return [...up].sort();
 }
@@ -614,7 +614,7 @@ export function buildBoard(digest: Digest): Board {
   const obj = digest.object;
   /** The object is an actor, a service or a volume: it has a status of its own. */
   const actor = obj.avail !== undefined;
-  const states = obj.instances ?? {};
+  const states = obj.instance ?? {};
   const frozenNodes = digest.frozenNodes ?? new Set<string>();
 
   // The nodes of the scope, the order its placement policy reads them in, then the
@@ -753,8 +753,8 @@ export function buildBoard(digest: Digest): Board {
     if (rs.provisioned?.state === "false") flag("P", "error");
     if (rs.standby) flag("S");
     if (isActor(s)) {
-      const restart = s.config?.resources?.[rid]?.restart ?? 0;
-      const remaining = s.monitor?.resources?.[rid]?.restart?.remaining ?? 0;
+      const restart = s.config?.resource?.[rid]?.restart ?? 0;
+      const remaining = s.monitor?.resource?.[rid]?.restart?.remaining ?? 0;
       const f = rs.stopped
         ? "X"
         : restart <= 0
@@ -813,12 +813,12 @@ export function buildBoard(digest: Digest): Board {
   // the most of them, followed by the ones only other instances know.
   let order: ReturnType<typeof sortedResources> = [];
   for (const node of nodes) {
-    const l = sortedResources(stateOf(node).status?.resources);
+    const l = sortedResources(stateOf(node).status?.resource);
     if (l.length > order.length) order = l;
   }
   const seen = new Set(order.map((r) => r.rid));
   for (const node of nodes) {
-    for (const r of sortedResources(stateOf(node).status?.resources)) {
+    for (const r of sortedResources(stateOf(node).status?.resource)) {
       if (!seen.has(r.rid)) {
         seen.add(r.rid);
         order.push(r);
@@ -834,7 +834,7 @@ export function buildBoard(digest: Digest): Board {
       if (name !== lastSubset) {
         const parallel = nodes.some((n) => {
           const s = stateOf(n);
-          return isActor(s) && s.config?.subsets?.[name]?.parallel === true;
+          return isActor(s) && s.config?.subset?.[name]?.parallel === true;
         });
         rows.push(row({ kind: "subset", name, indent: 1, ident: true, desc: parallel ? [span("//")] : [] }));
       }
@@ -843,7 +843,7 @@ export function buildBoard(digest: Digest): Board {
     } else {
       lastSubset = "";
     }
-    resourceRow(indent, rid, rs.type ?? "", (s) => s.status?.resources?.[rid]);
+    resourceRow(indent, rid, rs.type ?? "", (s) => s.status?.resource?.[rid]);
     if (driverGroup(rid) === "container") {
       // The resources the container runs, as its encapsulated agent reports them.
       const encapOrder: ReturnType<typeof sortedResources> = [];
@@ -851,7 +851,7 @@ export function buildBoard(digest: Digest): Board {
       for (const node of nodes) {
         const encap = stateOf(node).status?.encap?.[rid];
         if (encap === undefined) continue;
-        for (const r of sortedResources(encap.resources)) {
+        for (const r of sortedResources(encap.resource)) {
           if (!encapSeen.has(r.rid)) {
             encapSeen.add(r.rid);
             encapOrder.push(r);
@@ -859,7 +859,7 @@ export function buildBoard(digest: Digest): Board {
         }
       }
       for (const r of encapOrder) {
-        resourceRow(indent + 1, r.rid, r.rs.type ?? "", (s) => s.status?.encap?.[rid]?.resources?.[r.rid]);
+        resourceRow(indent + 1, r.rid, r.rs.type ?? "", (s) => s.status?.encap?.[rid]?.resource?.[r.rid]);
       }
     }
   }

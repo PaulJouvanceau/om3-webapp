@@ -205,8 +205,8 @@ describe('record panels', () => {
 
     test('a service with a sync resource keeping snapshots shows and restores them on tabs; one without, neither', () => {
         store.set({objectInstanceStatus: {'ns1/svc/web': {
-            node1: {resources: {'fs#1': {type: 'fs.flag'}, 'sync#1': {type: 'sync.store'}}},
-            node2: {resources: {'sync#1': {type: 'sync.rsync'}}},
+            node1: {resource: {'fs#1': {type: 'fs.flag'}, 'sync#1': {type: 'sync.store'}}},
+            node2: {resource: {'sync#1': {type: 'sync.rsync'}}},
         }}});
         try {
             renderPeek('/objects?peek=object:ns1/svc/web&peektab=restore');
@@ -223,7 +223,7 @@ describe('record panels', () => {
         expect(within(screen.getByRole('dialog', {name: 'ns1/svc/web'})).queryByRole('tab', {name: 'Restore'})).not.toBeInTheDocument();
         expect(within(screen.getByRole('dialog', {name: 'ns1/svc/web'})).queryByRole('tab', {name: 'Snapshots'})).not.toBeInTheDocument();
         cleanup();
-        store.set({objectInstanceStatus: {'ns1/svc/web': {node1: {resources: {'sync#1': {type: 'sync.rsync'}}}}}});
+        store.set({objectInstanceStatus: {'ns1/svc/web': {node1: {resource: {'sync#1': {type: 'sync.rsync'}}}}}});
         try {
             renderPeek('/objects?peek=object:ns1/svc/web');
             expect(within(screen.getByRole('dialog', {name: 'ns1/svc/web'})).queryByRole('tab', {name: 'Snapshots'})).not.toBeInTheDocument();
@@ -435,7 +435,7 @@ describe('record panels', () => {
     });
 
     test('a service with a sync resource keeping snapshots: the snapshots of the object across the stores on its tab', () => {
-        store.set({objectInstanceStatus: {'ns1/svc/web': {node1: {resources: {'sync#1': {type: 'sync.store'}}}}}});
+        store.set({objectInstanceStatus: {'ns1/svc/web': {node1: {resource: {'sync#1': {type: 'sync.store'}}}}}});
         try {
             renderPeek('/objects?peek=object:ns1/svc/web&peektab=snapshots');
             expect(within(screen.getByRole('dialog', {name: 'ns1/svc/web'})).getByTestId('store-snapshots')).toHaveTextContent('of ns1/svc/web');

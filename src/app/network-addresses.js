@@ -18,7 +18,7 @@ export function addressesSignature(instanceStatus) {
     const lines = [];
     for (const [path, byNode] of Object.entries(instanceStatus ?? {})) {
         for (const [node, status] of Object.entries(byNode ?? {})) {
-            for (const [rid, resource] of Object.entries(status?.resources ?? {})) {
+            for (const [rid, resource] of Object.entries(status?.resource ?? {})) {
                 const addresses = resourceAddresses(resource);
                 if (addresses.length > 0) lines.push(`${path}@${node} ${rid}=${addresses.join(",")}`);
             }

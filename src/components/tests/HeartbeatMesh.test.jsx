@@ -5,12 +5,12 @@ import {HeartbeatMesh} from '../HeartbeatMesh';
 
 const STATUS = {
     dev3n1: {streams: [
-        {id: 'hb#1.tx', type: 'unicast', state: 'running', peers: {dev3n2: {is_beating: true, desc: '→ dev3n2:10011', last_beating_at: '2026-10-16T10:00:00Z'}}},
-        {id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {dev3n2: {is_beating: true, desc: ':10011 ← dev3n2'}}},
+        {id: 'hb#1.tx', type: 'unicast', state: 'running', peer: {dev3n2: {is_beating: true, desc: '→ dev3n2:10011', last_beating_at: '2026-10-16T10:00:00Z'}}},
+        {id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {dev3n2: {is_beating: true, desc: ':10011 ← dev3n2'}}},
     ]},
     dev3n2: {streams: [
-        {id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {dev3n1: {is_beating: false, desc: ':10011 ← dev3n1'}}},
-        {id: 'hb#1.tx', type: 'unicast', state: 'running', peers: {dev3n1: {is_beating: true}}},
+        {id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {dev3n1: {is_beating: false, desc: ':10011 ← dev3n1'}}},
+        {id: 'hb#1.tx', type: 'unicast', state: 'running', peer: {dev3n1: {is_beating: true}}},
     ]},
 };
 
@@ -134,8 +134,8 @@ describe('HeartbeatMesh', () => {
 
     test('a key other than Enter or Space on a line or a node: nothing opened; Space on a node, its routines', () => {
         const status = {
-            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {b: {is_beating: false}}}]},
-            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: false}}}]},
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'stopped', peer: {b: {is_beating: false}}}]},
+            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {a: {is_beating: false}}}]},
         };
         const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
         fireEvent.keyDown(lines(container)[0], {key: 'a'});
@@ -149,10 +149,10 @@ describe('HeartbeatMesh', () => {
     test('a link of a stopped routine said so; a routine stopped of no state said unknown', () => {
         const status = {
             a: {streams: [
-                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {b: {is_beating: false}}},
-                {id: 'hb#2.tx', type: 'multicast', peers: {b: {is_beating: false}}},
+                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peer: {b: {is_beating: false}}},
+                {id: 'hb#2.tx', type: 'multicast', peer: {b: {is_beating: false}}},
             ]},
-            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: true}}}]},
+            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {a: {is_beating: true}}}]},
         };
         const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
         fireEvent.keyDown(lines(container)[0], {key: 'Enter'});
@@ -166,8 +166,8 @@ describe('HeartbeatMesh', () => {
     test('a node clicked then closed: the line the page shows left alone', () => {
         const onSelect = vi.fn();
         const status = {
-            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {b: {is_beating: false}}}]},
-            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: false}}}]},
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'stopped', peer: {b: {is_beating: false}}}]},
+            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {a: {is_beating: false}}}]},
         };
         const {container} = render(<HeartbeatMesh heartbeatStatus={status} onSelect={onSelect}/>);
         fireEvent.click(container.querySelector('[data-node="a"]'));
@@ -186,7 +186,7 @@ describe('HeartbeatMesh', () => {
 
     test('a half whose end reports no link clicked: said no stream of it reports the peer', () => {
         const status = {
-            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'running', peers: {b: {is_beating: true}}}]},
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'running', peer: {b: {is_beating: true}}}]},
             b: {streams: []},
         };
         const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
@@ -198,8 +198,8 @@ describe('HeartbeatMesh', () => {
 
     test('a line none of whose links beat is red', () => {
         const status = {
-            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {b: {is_beating: true}}}]},
-            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: false}}}]},
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'stopped', peer: {b: {is_beating: true}}}]},
+            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {a: {is_beating: false}}}]},
         };
         const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
         expect(lines(container).map((g) => g.dataset.state)).toEqual(['down']);
@@ -207,7 +207,7 @@ describe('HeartbeatMesh', () => {
 
     test('a half whose end reports no link: grey and dashed', () => {
         const status = {
-            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'running', peers: {b: {is_beating: true}}}]},
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'running', peer: {b: {is_beating: true}}}]},
             b: {streams: []},
         };
         const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
@@ -220,14 +220,14 @@ describe('HeartbeatMesh', () => {
     test('a node orange when some of its routines are stopped, red when all are; clicked, a dialog says which', () => {
         const status = {
             a: {streams: [
-                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {b: {is_beating: false}}},
-                {id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {b: {is_beating: true}}},
+                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peer: {b: {is_beating: false}}},
+                {id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {b: {is_beating: true}}},
             ]},
             b: {streams: [
-                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {a: {is_beating: false}}},
-                {id: 'hb#1.rx', type: 'unicast', state: 'failed', peers: {a: {is_beating: false}}},
+                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peer: {a: {is_beating: false}}},
+                {id: 'hb#1.rx', type: 'unicast', state: 'failed', peer: {a: {is_beating: false}}},
             ]},
-            c: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: true}}}]},
+            c: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {a: {is_beating: true}}}]},
         };
         const {container} = render(<HeartbeatMesh heartbeatStatus={status}/>);
         const node = (name) => container.querySelector(`[data-node="${name}"]`);
@@ -267,8 +267,8 @@ describe('HeartbeatMesh', () => {
 
     test('all the streams in a ring, in the colours of the gauges, optimal when all beat; kept whatever is clicked', () => {
         const all = {
-            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'running', peers: {b: {is_beating: true}}}]},
-            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: true}}}]},
+            a: {streams: [{id: 'hb#1.tx', type: 'unicast', state: 'running', peer: {b: {is_beating: true}}}]},
+            b: {streams: [{id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {a: {is_beating: true}}}]},
         };
         const {rerender} = render(<HeartbeatMesh heartbeatStatus={all}/>);
         const overall = () => details().querySelector('[data-overall]');
@@ -285,12 +285,12 @@ describe('HeartbeatMesh', () => {
         // Some beating, some failing, a stream stopped: their arcs one after the other, in that order.
         rerender(<HeartbeatMesh heartbeatStatus={{
             a: {streams: [
-                {id: 'hb#1.tx', type: 'unicast', state: 'running', peers: {b: {is_beating: true}}},
-                {id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {b: {is_beating: false}}},
+                {id: 'hb#1.tx', type: 'unicast', state: 'running', peer: {b: {is_beating: true}}},
+                {id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {b: {is_beating: false}}},
             ]},
             b: {streams: [
-                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peers: {a: {is_beating: false}}},
-                {id: 'hb#1.rx', type: 'unicast', state: 'running', peers: {a: {is_beating: true}}},
+                {id: 'hb#1.tx', type: 'unicast', state: 'stopped', peer: {a: {is_beating: false}}},
+                {id: 'hb#1.rx', type: 'unicast', state: 'running', peer: {a: {is_beating: true}}},
             ]},
         }}/>);
         expect(overall()).toHaveAttribute('data-overall', 'warn');
@@ -316,8 +316,8 @@ describe('HeartbeatMesh', () => {
 
 describe('HeartbeatMesh relays', () => {
     const relayed = (beating) => ({
-        dev3n1: {streams: [{id: 'hb#2.tx', type: 'relay', state: 'running', peers: {dev3n2: {is_beating: beating, desc: '→ hb@relay1:1214'}}}]},
-        dev3n2: {streams: [{id: 'hb#2.tx', type: 'relay', state: 'running', peers: {dev3n1: {is_beating: beating, desc: '→ hb@relay1:1214'}}}]},
+        dev3n1: {streams: [{id: 'hb#2.tx', type: 'relay', state: 'running', peer: {dev3n2: {is_beating: beating, desc: '→ hb@relay1:1214'}}}]},
+        dev3n2: {streams: [{id: 'hb#2.tx', type: 'relay', state: 'running', peer: {dev3n1: {is_beating: beating, desc: '→ hb@relay1:1214'}}}]},
     });
 
     test('a relay the heartbeats go through: a box in the centre named after it, in the state of its links', () => {

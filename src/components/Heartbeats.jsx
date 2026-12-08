@@ -240,10 +240,10 @@ const Heartbeats = () => {
 
                 for (let j = 0; j < streams.length; j++) {
                     const stream = streams[j];
-                    if (Object.keys(stream.peers || {}).length > 0) {
+                    if (Object.keys(stream.peer || {}).length > 0) {
                         newCache[node][stream.id] = {
                             ...stream,
-                            peers: {...stream.peers},
+                            peer: {...stream.peer},
                         };
                     }
                 }
@@ -319,9 +319,9 @@ const Heartbeats = () => {
             for (let j = 0; j < streams.length; j++) {
                 const stream = streams[j];
                 const cachedStream = stoppedStreamsCache[node]?.[stream.id] || {};
-                const peers = stream.state === "stopped" && Object.keys(stream.peers || {}).length === 0
-                    ? cachedStream.peers || {}
-                    : stream.peers || {};
+                const peers = stream.state === "stopped" && Object.keys(stream.peer || {}).length === 0
+                    ? cachedStream.peer || {}
+                    : stream.peer || {};
 
                 const cleanedId = stream.id.replace(/^hb#/, "");
 

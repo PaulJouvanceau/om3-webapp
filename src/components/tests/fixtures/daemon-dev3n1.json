@@ -57,9 +57,9 @@
                   "created_at": "2026-10-12T11:21:42.706302502+02:00",
                   "updated_at": "0001-01-01T00:00:00Z",
                   "type": "unicast",
-                  "peers": {
+                  "peer": {
                     "dev3n2": {
-                      "desc": ":10011 \u2190 dev3n2",
+                      "desc": ":10011 ← dev3n2",
                       "is_beating": true,
                       "changed_at": "2026-10-12T11:21:43.068240973+02:00",
                       "last_beating_at": "2026-10-15T16:18:40.027063479+02:00"
@@ -74,9 +74,9 @@
                   "created_at": "2026-10-12T11:21:42.700497939+02:00",
                   "updated_at": "0001-01-01T00:00:00Z",
                   "type": "unicast",
-                  "peers": {
+                  "peer": {
                     "dev3n2": {
-                      "desc": "\u2192 dev3n2:10011",
+                      "desc": "→ dev3n2:10011",
                       "is_beating": true,
                       "changed_at": "2026-10-12T11:21:42.941412065+02:00",
                       "last_beating_at": "2026-10-15T16:18:42.701162656+02:00"
@@ -91,9 +91,9 @@
                   "created_at": "2026-10-12T11:21:42.710277667+02:00",
                   "updated_at": "0001-01-01T00:00:00Z",
                   "type": "unicast",
-                  "peers": {
+                  "peer": {
                     "dev3n2": {
-                      "desc": ":10004 \u2190 dev3n2",
+                      "desc": ":10004 ← dev3n2",
                       "is_beating": true,
                       "changed_at": "2026-10-12T11:21:43.059686553+02:00",
                       "last_beating_at": "2026-10-15T16:18:40.027082955+02:00"
@@ -108,9 +108,9 @@
                   "created_at": "2026-10-12T11:21:42.70684635+02:00",
                   "updated_at": "0001-01-01T00:00:00Z",
                   "type": "unicast",
-                  "peers": {
+                  "peer": {
                     "dev3n2": {
-                      "desc": "\u2192 dev3n2:10004",
+                      "desc": "→ dev3n2:10004",
                       "is_beating": true,
                       "changed_at": "2026-10-12T11:21:42.94145659+02:00",
                       "last_beating_at": "2026-10-15T16:18:42.707505983+02:00"
@@ -125,9 +125,9 @@
                   "created_at": "2026-10-12T11:21:42.692996899+02:00",
                   "updated_at": "0001-01-01T00:00:00Z",
                   "type": "unicast",
-                  "peers": {
+                  "peer": {
                     "dev3n2": {
-                      "desc": ":10009 \u2190 dev3n2",
+                      "desc": ":10009 ← dev3n2",
                       "is_beating": true,
                       "changed_at": "2026-10-12T11:21:43.059681403+02:00",
                       "last_beating_at": "2026-10-15T16:18:40.027067617+02:00"
@@ -142,9 +142,9 @@
                   "created_at": "2026-10-12T11:21:42.691215431+02:00",
                   "updated_at": "0001-01-01T00:00:00Z",
                   "type": "unicast",
-                  "peers": {
+                  "peer": {
                     "dev3n2": {
-                      "desc": "\u2192 dev3n2:10009",
+                      "desc": "→ dev3n2:10009",
                       "is_beating": true,
                       "changed_at": "2026-10-12T11:21:42.941346591+02:00",
                       "last_beating_at": "2026-10-15T16:18:42.692841218+02:00"
@@ -159,9 +159,9 @@
                   "created_at": "2026-10-12T11:21:42.698049821+02:00",
                   "updated_at": "0001-01-01T00:00:00Z",
                   "type": "relay",
-                  "peers": {
+                  "peer": {
                     "dev3n2": {
-                      "desc": "\u2190 dev3@relay3.opensvc.com:3333",
+                      "desc": "← dev3@relay3.opensvc.com:3333",
                       "is_beating": true,
                       "changed_at": "2026-10-12T11:21:52.72087138+02:00",
                       "last_beating_at": "2026-10-15T16:18:52.720551627+02:00"
@@ -176,9 +176,9 @@
                   "created_at": "2026-10-12T11:21:42.6949387+02:00",
                   "updated_at": "0001-01-01T00:00:00Z",
                   "type": "relay",
-                  "peers": {
+                  "peer": {
                     "dev3n2": {
-                      "desc": "\u2192 dev3@relay3.opensvc.com:3333",
+                      "desc": "→ dev3@relay3.opensvc.com:3333",
                       "is_beating": true,
                       "changed_at": "2026-10-12T11:21:43.021925529+02:00",
                       "last_beating_at": "2026-10-15T16:18:37.666850114+02:00"

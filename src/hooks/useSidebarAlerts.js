@@ -47,6 +47,8 @@ const SIDEBAR_EVENTS = [
     "ObjectStatusUpdated",
     "ObjectDeleted",
     "NodeStatusUpdated",
+    // What the agent of each node is: its version, and the configurations it reads.
+    "NodeAgentUpdated",
     "DaemonHeartbeatUpdated",
     // For the children of the vols only: a vol down nothing uses is no alert.
     "InstanceMonitorUpdated",
@@ -70,7 +72,7 @@ const ZERO_TIME = "0001-01-01T00:00:00Z";
 /** Whether a node status says the node is frozen. */
 export const isFrozen = (status) => !!status?.frozen_at && status.frozen_at !== ZERO_TIME;
 
-const emptyState = () => ({objects: {}, nodeStatus: {}, heartbeatStatus: {}, volChildren: {}, clusterConfig: null, nodeConfig: {}, orchestrations: {}});
+const emptyState = () => ({objects: {}, nodeStatus: {}, nodeAgent: {}, heartbeatStatus: {}, volChildren: {}, clusterConfig: null, nodeConfig: {}, orchestrations: {}});
 
 /** What a monitor says of the orchestration it runs, for the actions tray (observeMonitors). */
 const monitorOrchestration = (monitor, node, path) => ({
@@ -119,7 +121,7 @@ export function applySidebarEvent(state, type, data) {
         case "InstanceMonitorUpdated":
             // The children of a vol instance, by node; of the other monitors, their orchestration only.
             if (path && node && kindOf(path) === "vol") {
-                state.volChildren[path] = {...state.volChildren[path], [node]: data.instance_monitor?.children ?? {}};
+                state.volChildren[path] = {...state.volChildren[path], [node]: data.instance_monitor?.child ?? {}};
             }
             if (path && node && state.orchestrations) {
                 state.orchestrations[`${node}:${path}`] = monitorOrchestration(data.instance_monitor, node, path);
@@ -137,6 +139,9 @@ export function applySidebarEvent(state, type, data) {
             break;
         case "NodeStatusUpdated":
             if (node && data.node_status) state.nodeStatus[node] = data.node_status;
+            break;
+        case "NodeAgentUpdated":
+            if (node && data.agent) state.nodeAgent[node] = data.agent;
             break;
         case "DaemonHeartbeatUpdated":
             if (node && data.heartbeat) state.heartbeatStatus[node] = data.heartbeat;
@@ -183,6 +188,7 @@ function useSidebarEventState(enabled) {
             const snapshot = {
                 objects: {...working.objects},
                 nodeStatus: {...ofClusterNodes(working.nodeStatus, working.clusterConfig)},
+                nodeAgent: {...ofClusterNodes(working.nodeAgent, working.clusterConfig)},
                 heartbeatStatus: {...ofClusterNodes(working.heartbeatStatus, working.clusterConfig)},
                 volChildren: {...working.volChildren},
                 clusterConfig: working.clusterConfig,
@@ -357,7 +363,7 @@ function useUsageLists(enabled) {
  * each was read and why it was not. `ready`, a first state read.
  */
 export const useMenuState = create(() => ({
-    objects: {}, nodeStatus: {}, heartbeatStatus: {}, volChildren: {}, clusterConfig: null, nodeConfig: {},
+    objects: {}, nodeStatus: {}, nodeAgent: {}, heartbeatStatus: {}, volChildren: {}, clusterConfig: null, nodeConfig: {},
     pools: [], networks: [], usageReads: USAGE_UNREAD, ready: false,
 }));
 
@@ -374,7 +380,7 @@ const ACTORS = ["svc", "vol"];
 
 /** The monitors of a vol's instances as `childrenDown` reads them, out of its children by node. */
 export const volMonitors = (volChildren, path) =>
-    Object.values(volChildren?.[path] ?? {}).map((children) => ({children}));
+    Object.values(volChildren?.[path] ?? {}).map((children) => ({child: children}));
 
 /**
  * What an object calls attention for: `down`, an actor (svc, vol) down, but a vol
@@ -443,13 +449,13 @@ const ofKind = (objects, kind) =>
  * pools and the networks.
  */
 export function useSidebarState({enabled = true} = {}) {
-    const {objects, nodeStatus, heartbeatStatus, volChildren, clusterConfig, nodeConfig} = useSidebarEventState(enabled);
+    const {objects, nodeStatus, nodeAgent, heartbeatStatus, volChildren, clusterConfig, nodeConfig} = useSidebarEventState(enabled);
     const {pools, networks, usageReads} = useUsageLists(enabled);
     // Shared with the overview of the cluster, the header and the assistant: one
     // stream, one poll, for all.
     useEffect(() => {
-        useMenuState.setState({objects, nodeStatus, heartbeatStatus, volChildren, clusterConfig, nodeConfig, pools, networks, usageReads, ready: true});
-    }, [objects, nodeStatus, heartbeatStatus, volChildren, clusterConfig, nodeConfig, pools, networks, usageReads]);
+        useMenuState.setState({objects, nodeStatus, nodeAgent, heartbeatStatus, volChildren, clusterConfig, nodeConfig, pools, networks, usageReads, ready: true});
+    }, [objects, nodeStatus, nodeAgent, heartbeatStatus, volChildren, clusterConfig, nodeConfig, pools, networks, usageReads]);
     // The nodes gone out of the cluster: what the views keep of them goes.
     useEffect(() => {
         if (Array.isArray(clusterConfig?.nodes) && clusterConfig.nodes.length > 0) {

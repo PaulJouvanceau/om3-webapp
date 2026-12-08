@@ -293,7 +293,7 @@ export function NodeDaemon({node}) {
     // What each view sums up, on its chip.
     const components = daemon ? COMPONENTS.filter((id) => daemon[id]).map((id) => ({...daemon[id], id})) : [];
     const componentsUp = components.filter((c) => markOf(c.state) === "up").length;
-    const streamBeating = (s) => s.state === "running" && Object.values(s.peers ?? {}).every((p) => p.is_beating);
+    const streamBeating = (s) => s.state === "running" && Object.values(s.peer ?? {}).every((p) => p.is_beating);
     const beating = streams.filter(streamBeating).length;
     const overviewState = components.length === 0 && streams.length === 0 ? "unknown"
         : components.some((c) => markOf(c.state) === "down") || streams.some((s) => markOf(s.state) === "down") ? "down"
@@ -391,7 +391,7 @@ export function NodeDaemon({node}) {
                             )},
                             {key: "peers", label: t("nodeDaemon.columns.peers"), render: (s) => (
                                 <span className="flex flex-wrap gap-2">
-                                    {Object.entries(s.peers ?? {}).map(([peer, p]) => (
+                                    {Object.entries(s.peer ?? {}).map(([peer, p]) => (
                                         <span key={peer} className="inline-flex items-center gap-1">
                                             <StatusMark
                                                 state={p.is_beating ? "up" : "down"}

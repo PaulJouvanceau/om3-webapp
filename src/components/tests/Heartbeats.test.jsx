@@ -147,12 +147,12 @@ const stoppedStreamWithCacheScenario = ({
             id: "hb#1.rx",
             state: "running",
             type: cachedType,
-            peers: {peer1: cachedPeer}
+            peer: {peer1: cachedPeer}
         }]
     }]);
     const stoppedStatus = buildStatus([{
         node: "node1",
-        streams: [{id: "hb#1.rx", state: "stopped", type: stoppedType, peers: {}}]
+        streams: [{id: "hb#1.rx", state: "stopped", type: stoppedType, peer: {}}]
     }]);
     return {initialStatus, stoppedStatus};
 };
@@ -195,7 +195,7 @@ describe("Heartbeats Component", () => {
     test("the Overview, the default tab: the mesh, its details, the heartbeats, the routines, four boxes in columns, each in one piece", async () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
-            streams: [{id: "hb#1.rx", state: "running", type: "unicast", peers: {peer1: {is_beating: true}}}],
+            streams: [{id: "hb#1.rx", state: "running", type: "unicast", peer: {peer1: {is_beating: true}}}],
         }]));
         renderWithRouter(<Heartbeats/>, {overview: true});
         expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Overview", "Data1", "Logs"]);
@@ -218,8 +218,8 @@ describe("Heartbeats Component", () => {
 
     test("the streams in the Data tab, their count in its name; the Logs tab named in the URL", () => {
         mockHeartbeatStore(buildStatus([{node: "node1", streams: [
-            {id: "hb#1.rx", state: "running", type: "unicast", peers: {p: {is_beating: true, desc: "d"}}},
-            {id: "hb#1.tx", state: "running", type: "unicast", peers: {p: {is_beating: true, desc: "d"}}},
+            {id: "hb#1.rx", state: "running", type: "unicast", peer: {p: {is_beating: true, desc: "d"}}},
+            {id: "hb#1.tx", state: "running", type: "unicast", peer: {p: {is_beating: true, desc: "d"}}},
         ]}]));
         renderWithRouter(<Heartbeats/>, {route: "/heartbeats?node=node1"});
         expect(screen.getByRole("tab", {name: "Data 2"})).toHaveAttribute("aria-selected", "true");
@@ -231,8 +231,8 @@ describe("Heartbeats Component", () => {
 
     describe("the Logs tab", () => {
         const THREE_NODES = () => buildStatus(["n1", "n2", "n3"].map((node) => ({node, streams: [
-            {id: "hb#1.tx", state: "running", type: "unicast", peers: Object.fromEntries(["n1", "n2", "n3"].filter((peer) => peer !== node).map((peer) => [peer, {is_beating: true, desc: "d"}]))},
-            {id: "hb#2.rx", state: "running", type: "disk", peers: Object.fromEntries(["n1", "n2", "n3"].filter((peer) => peer !== node).map((peer) => [peer, {is_beating: true, desc: "d"}]))},
+            {id: "hb#1.tx", state: "running", type: "unicast", peer: Object.fromEntries(["n1", "n2", "n3"].filter((peer) => peer !== node).map((peer) => [peer, {is_beating: true, desc: "d"}]))},
+            {id: "hb#2.rx", state: "running", type: "disk", peer: Object.fromEntries(["n1", "n2", "n3"].filter((peer) => peer !== node).map((peer) => [peer, {is_beating: true, desc: "d"}]))},
         ]})));
 
         beforeEach(() => mockLogsViewer.mockClear());
@@ -258,8 +258,8 @@ describe("Heartbeats Component", () => {
 
     test("a driver in the URL filters the streams", () => {
         mockHeartbeatStore(buildStatus([{node: "n1", streams: [
-            {id: "hb#1.rx", state: "running", type: "unicast", peers: {n2: {is_beating: true, desc: "d"}}},
-            {id: "hb#2.rx", state: "running", type: "disk", peers: {n2: {is_beating: true, desc: "d"}}},
+            {id: "hb#1.rx", state: "running", type: "unicast", peer: {n2: {is_beating: true, desc: "d"}}},
+            {id: "hb#2.rx", state: "running", type: "disk", peer: {n2: {is_beating: true, desc: "d"}}},
         ]}]));
         renderWithRouter(<Heartbeats/>, {route: "/heartbeats?type=disk"});
         expect(getDataRows().map(streamOf)).toEqual(["2.rx"]);
@@ -267,7 +267,7 @@ describe("Heartbeats Component", () => {
 
     test("tells the assistant the filters of its streams, on their tab only", async () => {
         mockHeartbeatStore(buildStatus([{node: "n1", streams: [
-            {id: "hb#1.rx", state: "running", type: "unicast", peers: {n2: {is_beating: true, desc: "d"}}},
+            {id: "hb#1.rx", state: "running", type: "unicast", peer: {n2: {is_beating: true, desc: "d"}}},
         ]}]));
         const view = renderWithRouter(<Heartbeats/>, {route: "/heartbeats?type=disk&status=stale"});
         await waitFor(() => expect(listFilters()).toEqual({
@@ -291,11 +291,11 @@ describe("Heartbeats Component", () => {
             streams: [
                 {
                     id: "hb#1.rx", state: "running", type: "unicast",
-                    peers: {peer1: {is_beating: true, desc: ":10011 ← peer1"}}
+                    peer: {peer1: {is_beating: true, desc: ":10011 ← peer1"}}
                 },
                 {
                     id: "hb#2.rx", state: "stopped", type: "unicast",
-                    peers: {peer2: {is_beating: false, desc: ":10012 ← peer2"}}
+                    peer: {peer2: {is_beating: false, desc: ":10012 ← peer2"}}
                 },
             ],
         }]));
@@ -326,7 +326,7 @@ describe("Heartbeats Component", () => {
     test("speaks French to a French browser", async () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
-            streams: [{id: "hb#1.rx", state: "running", type: "unicast", peers: {}}],
+            streams: [{id: "hb#1.rx", state: "running", type: "unicast", peer: {}}],
         }]));
         await i18n.changeLanguage("fr");
         try {
@@ -350,7 +350,7 @@ describe("Heartbeats Component", () => {
     ])("renders the %s routine as %s in the %s tint", async (state, word, status, ink) => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
-            streams: [{id: "hb#1.rx", state, type: "unicast", peers: {p: {is_beating: true, desc: "d"}}}],
+            streams: [{id: "hb#1.rx", state, type: "unicast", peer: {p: {is_beating: true, desc: "d"}}}],
         }]));
         renderWithRouter(<Heartbeats/>);
         const stateCell = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[6];
@@ -364,7 +364,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx", state: "running", type: "unicast",
-                peers: {p: {is_beating: true, desc: "d", changed_at: "2025-06-03T04:25:31+00:00", last_beating_at: "2025-06-03T04:25:32+00:00"}},
+                peer: {p: {is_beating: true, desc: "d", changed_at: "2025-06-03T04:25:31+00:00", last_beating_at: "2025-06-03T04:25:32+00:00"}},
             }],
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -380,14 +380,14 @@ describe("Heartbeats Component", () => {
                 node: "node1",
                 streams: [{
                     id: "hb#1.rx", state: "running", type: "unicast",
-                    peers: {peer1: {is_beating: false, desc: "desc1"}}
+                    peer: {peer1: {is_beating: false, desc: "desc1"}}
                 }]
             },
             {
                 node: "node2",
                 streams: [{
                     id: "hb#2.rx", state: "running", type: "unicast",
-                    peers: {peer2: {is_beating: true, desc: "desc2"}}
+                    peer: {peer2: {is_beating: true, desc: "desc2"}}
                 }]
             }
         ]));
@@ -409,7 +409,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx", state: "running", type: "unicast",
-                peers: {
+                peer: {
                     peer1: {
                         is_beating: false, desc: ":10011 ← peer1",
                         changed_at: "2025-06-03T04:25:31+00:00",
@@ -428,7 +428,7 @@ describe("Heartbeats Component", () => {
     const filterStreams = [
         {
             id: "hb#1.rx", state: "running", type: "unicast",
-            peers: {
+            peer: {
                 peer1: {
                     is_beating: true, desc: ":10011 ← peer1",
                     changed_at: "2025-06-03T04:25:31+00:00",
@@ -438,7 +438,7 @@ describe("Heartbeats Component", () => {
         },
         {
             id: "hb#2.rx", state: "stopped", type: "unicast",
-            peers: {
+            peer: {
                 peer2: {
                     is_beating: false, desc: ":10012 ← peer2",
                     changed_at: "2025-06-03T04:25:31+00:00",
@@ -474,7 +474,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#3.tx", state: "running", type: "unicast",
-                peers: {
+                peer: {
                     peer3: {
                         is_beating: true, desc: ":10013 ← peer3",
                         changed_at: "2025-06-03T04:25:31+00:00",
@@ -493,7 +493,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#5.rx", state: "running", type: "unicast",
-                peers: {p: {is_beating: true, desc: "d", changed_at: "t", last_beating_at: "t"}}
+                peer: {p: {is_beating: true, desc: "d", changed_at: "t", last_beating_at: "t"}}
             }]
         }]));
         renderWithRouter(<Heartbeats/>, {route: "/?id=5"});
@@ -506,7 +506,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx", state: "running", type: "unicast",
-                peers: {
+                peer: {
                     peer1: {
                         is_beating: true, desc: ":10011 ← peer1",
                         changed_at: "2025-06-03T04:25:31+00:00",
@@ -522,7 +522,7 @@ describe("Heartbeats Component", () => {
     test("does not update URL if filter unchanged", async () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
-            streams: [{id: "hb#1.rx", state: "running", peers: {}, type: "t"}]
+            streams: [{id: "hb#1.rx", state: "running", peer: {}, type: "t"}]
         }]));
         renderWithRouter(<Heartbeats/>, {route: "/?node=node1"});
         await waitFor(() => {
@@ -537,14 +537,14 @@ describe("Heartbeats Component", () => {
                 node: "node1",
                 streams: [{
                     id: "hb#1.rx", state: "running", type: "unicast",
-                    peers: {peer1: {is_beating: true, desc: "desc1"}}
+                    peer: {peer1: {is_beating: true, desc: "desc1"}}
                 }]
             },
             {
                 node: "node2",
                 streams: [{
                     id: "hb#2.rx", state: "running", type: "unicast",
-                    peers: {peer2: {is_beating: true, desc: "desc2"}}
+                    peer: {peer2: {is_beating: true, desc: "desc2"}}
                 }]
             }
         ]));
@@ -567,8 +567,8 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
             streams: [
-                {id: "hb#1.rx", state: "running", type: "t", peers: {p1: {is_beating: true, desc: "d1"}}},
-                {id: "hb#2.rx", state: "stopped", type: "t", peers: {p2: {is_beating: false, desc: "d2"}}}
+                {id: "hb#1.rx", state: "running", type: "t", peer: {p1: {is_beating: true, desc: "d1"}}},
+                {id: "hb#2.rx", state: "stopped", type: "t", peer: {p2: {is_beating: false, desc: "d2"}}}
             ]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -585,8 +585,8 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
             streams: [
-                {id: "hb#1.rx", state: "running", type: "t", peers: {p1: {is_beating: true, desc: "d1"}}},
-                {id: "hb#2.rx", state: "running", type: "t", peers: {p2: {is_beating: false, desc: "d2"}}}
+                {id: "hb#1.rx", state: "running", type: "t", peer: {p1: {is_beating: true, desc: "d1"}}},
+                {id: "hb#2.rx", state: "running", type: "t", peer: {p2: {is_beating: false, desc: "d2"}}}
             ]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -607,8 +607,8 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
             streams: [
-                {id: "hb#1.rx", state: "running", type: "t", peers: {p1: {is_beating: true, desc: "d1"}}},
-                {id: "hb#2.rx", state: "running", type: "t", peers: {p2: {is_beating: true, desc: "d2"}}}
+                {id: "hb#1.rx", state: "running", type: "t", peer: {p1: {is_beating: true, desc: "d1"}}},
+                {id: "hb#2.rx", state: "running", type: "t", peer: {p2: {is_beating: true, desc: "d2"}}}
             ]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -623,9 +623,9 @@ describe("Heartbeats Component", () => {
     test("several values of a filter kept at once, comma-separated in the URL; each value counted", async () => {
         const user = userEvent.setup();
         mockHeartbeatStore(buildStatus([
-            {node: "node1", streams: [{id: "hb#1.rx", state: "running", type: "t", peers: {p: {is_beating: true, desc: "d"}}}]},
-            {node: "node2", streams: [{id: "hb#1.rx", state: "running", type: "t", peers: {p: {is_beating: true, desc: "d"}}}]},
-            {node: "node3", streams: [{id: "hb#2.rx", state: "stopped", type: "t", peers: {p: {is_beating: false, desc: "d"}}}]},
+            {node: "node1", streams: [{id: "hb#1.rx", state: "running", type: "t", peer: {p: {is_beating: true, desc: "d"}}}]},
+            {node: "node2", streams: [{id: "hb#1.rx", state: "running", type: "t", peer: {p: {is_beating: true, desc: "d"}}}]},
+            {node: "node3", streams: [{id: "hb#2.rx", state: "stopped", type: "t", peer: {p: {is_beating: false, desc: "d"}}}]},
         ]));
         renderWithRouter(<Heartbeats/>);
         // Each value its count, as in the rail of a wider window.
@@ -665,7 +665,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx", state: "running", type: "t",
-                peers: {p: {is_beating: true, desc: "d"}}
+                peer: {p: {is_beating: true, desc: "d"}}
             }]
         }]));
         renderWithRouter(<Heartbeats/>, {route: "/?node=node1"});
@@ -681,8 +681,8 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
             streams: [
-                {id: "hb#1.rx", state: "running", type: "t", peers: {p1: {is_beating: true, desc: "d1"}}},
-                {id: "hb#2.rx", state: "stopped", type: "t", peers: {p2: {is_beating: false, desc: "d2"}}}
+                {id: "hb#1.rx", state: "running", type: "t", peer: {p1: {is_beating: true, desc: "d1"}}},
+                {id: "hb#2.rx", state: "stopped", type: "t", peer: {p2: {is_beating: false, desc: "d2"}}}
             ]
         }]));
         renderWithRouter(<Heartbeats/>, {route: "/?status=beating&node=node1&state=running&id=1"});
@@ -713,7 +713,7 @@ describe("Heartbeats Component", () => {
     test("displays N/A for stopped stream with no cached peers", async () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
-            streams: [{id: "hb#1.rx", state: "stopped", type: "unicast", peers: {}}]
+            streams: [{id: "hb#1.rx", state: "stopped", type: "unicast", peer: {}}]
         }]));
         renderWithRouter(<Heartbeats/>);
         const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
@@ -727,7 +727,7 @@ describe("Heartbeats Component", () => {
     test("stopped stream with no cache and null type falls back to N/A", () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
-            streams: [{id: "hb#1.rx", state: "stopped", type: null, peers: {}}]
+            streams: [{id: "hb#1.rx", state: "stopped", type: null, peer: {}}]
         }]));
         renderWithRouter(<Heartbeats/>);
         const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
@@ -785,7 +785,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx", state: "running",
-                peers: {peer1: {is_beating: true, desc: "desc"}},
+                peer: {peer1: {is_beating: true, desc: "desc"}},
                 type: "unicast"
             }]
         }]));
@@ -797,7 +797,7 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
             streams: [
-                {id: "hb#1.rx", type: "unicast", peers: {p: {is_beating: true, desc: "d"}}}
+                {id: "hb#1.rx", type: "unicast", peer: {p: {is_beating: true, desc: "d"}}}
             ]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -809,8 +809,8 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",
             streams: [
-                {id: "all", state: "running", type: "unicast", peers: {p: {is_beating: true, desc: "d"}}},
-                {id: "hb#1.rx", state: "running", type: "unicast", peers: {p: {is_beating: true, desc: "d"}}}
+                {id: "all", state: "running", type: "unicast", peer: {p: {is_beating: true, desc: "d"}}},
+                {id: "hb#1.rx", state: "running", type: "unicast", peer: {p: {is_beating: true, desc: "d"}}}
             ]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -823,7 +823,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx", state: "running", type: "unicast",
-                peers: {"": {is_beating: true, desc: "d", changed_at: "t", last_beating_at: "t"}}
+                peer: {"": {is_beating: true, desc: "d", changed_at: "t", last_beating_at: "t"}}
             }]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -837,7 +837,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx", state: "running", type: "unicast",
-                peers: {peer1: {is_beating: true, changed_at: twoHoursAgo, last_beating_at: twoHoursAgo}}
+                peer: {peer1: {is_beating: true, changed_at: twoHoursAgo, last_beating_at: twoHoursAgo}}
             }]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -850,7 +850,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx", state: "running", type: "unicast",
-                peers: {peer1: {}}
+                peer: {peer1: {}}
             }]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -865,7 +865,7 @@ describe("Heartbeats Component", () => {
             node: "node1",
             streams: [{
                 id: "hb#1.rx",
-                peers: {peer1: {is_beating: true, desc: "d", changed_at: "t", last_beating_at: "t"}}
+                peer: {peer1: {is_beating: true, desc: "d", changed_at: "t", last_beating_at: "t"}}
             }]
         }]));
         renderWithRouter(<Heartbeats/>);
@@ -891,7 +891,7 @@ describe("Heartbeats Component", () => {
                     {
                         id: key === "id" ? "hb#b.rx" : "hb#1.rx",
                         state: "running",
-                        peers: {
+                        peer: {
                             [key === "peer" ? "b_peer" : "peer1"]: {
                                 is_beating: true,
                                 desc: key === "desc" ? "b_desc" : "desc1",
@@ -904,7 +904,7 @@ describe("Heartbeats Component", () => {
                     {
                         id: key === "id" ? "hb#a.rx" : "hb#2.rx",
                         state: "running",
-                        peers: {
+                        peer: {
                             [key === "peer" ? "a_peer" : "peer2"]: {
                                 is_beating: true,
                                 desc: key === "desc" ? "a_desc" : "desc2",
@@ -945,11 +945,11 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore({
             node1: {
                 streams: [
-                    {id: "hb#1.rx", state: "running", peers: {peer1: {is_beating: true, desc: "desc1"}}, type: "type1"},
+                    {id: "hb#1.rx", state: "running", peer: {peer1: {is_beating: true, desc: "desc1"}}, type: "type1"},
                     {
                         id: "hb#2.rx",
                         state: "running",
-                        peers: {peer2: {is_beating: false, desc: "desc2"}},
+                        peer: {peer2: {is_beating: false, desc: "desc2"}},
                         type: "type2"
                     },
                 ],
@@ -976,7 +976,7 @@ describe("Heartbeats Component", () => {
                 streams: states.map((s, i) => ({
                     id: `hb#${i + 1}.rx`,
                     state: s,
-                    peers: {peer: {is_beating: false, desc: `desc${i + 1}`}},
+                    peer: {peer: {is_beating: false, desc: `desc${i + 1}`}},
                     type: `type${i + 1}`,
                 })),
             },
@@ -1002,8 +1002,8 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore({
             node1: {
                 streams: [
-                    {id: "hb#b.rx", state: "running", peers: {p: {is_beating: true}}, type: "t"},
-                    {id: "hb#a.rx", state: "running", peers: {p: {is_beating: true}}, type: "t"},
+                    {id: "hb#b.rx", state: "running", peer: {p: {is_beating: true}}, type: "t"},
+                    {id: "hb#a.rx", state: "running", peer: {p: {is_beating: true}}, type: "t"},
                 ],
             },
         });
@@ -1021,8 +1021,8 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore({
             node1: {
                 streams: [
-                    {id: "hb#b.rx", state: "running", peers: {p: {is_beating: true}}, type: "t"},
-                    {id: "hb#a.rx", state: "running", peers: {p: {is_beating: true}}, type: "t"},
+                    {id: "hb#b.rx", state: "running", peer: {p: {is_beating: true}}, type: "t"},
+                    {id: "hb#a.rx", state: "running", peer: {p: {is_beating: true}}, type: "t"},
                 ],
             },
         });
@@ -1040,8 +1040,8 @@ describe("Heartbeats Component", () => {
     test("sorts by direction: those receiving first, then those sending; clicked again, the other way", async () => {
         mockHeartbeatStore(buildStatus([
             {node: "nodeA", streams: [
-                {id: "hb#1.tx", state: "running", type: "t", peers: {p: {is_beating: true, desc: "d"}}},
-                {id: "hb#1.rx", state: "running", type: "t", peers: {p: {is_beating: true, desc: "d"}}},
+                {id: "hb#1.tx", state: "running", type: "t", peer: {p: {is_beating: true, desc: "d"}}},
+                {id: "hb#1.rx", state: "running", type: "t", peer: {p: {is_beating: true, desc: "d"}}},
             ]},
         ]));
         renderWithRouter(<Heartbeats/>);
@@ -1056,11 +1056,11 @@ describe("Heartbeats Component", () => {
         mockHeartbeatStore(buildStatus([
             {
                 node: "nodeB",
-                streams: [{id: "hb#1.rx", state: "running", type: "t", peers: {p: {is_beating: true, desc: "d"}}}]
+                streams: [{id: "hb#1.rx", state: "running", type: "t", peer: {p: {is_beating: true, desc: "d"}}}]
             },
             {
                 node: "nodeA",
-                streams: [{id: "hb#2.rx", state: "running", type: "t", peers: {p: {is_beating: true, desc: "d"}}}]
+                streams: [{id: "hb#2.rx", state: "running", type: "t", peer: {p: {is_beating: true, desc: "d"}}}]
             },
         ]));
         renderWithRouter(<Heartbeats/>);
@@ -1079,7 +1079,7 @@ describe("Heartbeats Component", () => {
                 node: "nodeB",
                 streams: [{
                     id: "hb#2.rx", state: "running", type: "unicast",
-                    peers: {
+                    peer: {
                         peer2: {
                             is_beating: true, desc: ":10012 ← peer2",
                             changed_at: "2025-06-03T04:25:31+00:00",
@@ -1092,7 +1092,7 @@ describe("Heartbeats Component", () => {
                 node: "nodeA",
                 streams: [{
                     id: "hb#1.rx", state: "running", type: "unicast",
-                    peers: {
+                    peer: {
                         peer1: {
                             is_beating: true, desc: ":10011 ← peer1",
                             changed_at: "2025-06-03T04:25:31+00:00",
@@ -1129,12 +1129,12 @@ describe("Heartbeats Component", () => {
     // ==================== MESH LINES AND STREAM ACTIONS ====================
     const TWO_NODES = () => buildStatus([
         {node: "n1", streams: [
-            {id: "hb#1.tx", state: "running", type: "unicast", peers: {n2: {is_beating: true, desc: "→ n2"}}},
-            {id: "hb#1.rx", state: "running", type: "unicast", peers: {n2: {is_beating: true, desc: "← n2"}}},
+            {id: "hb#1.tx", state: "running", type: "unicast", peer: {n2: {is_beating: true, desc: "→ n2"}}},
+            {id: "hb#1.rx", state: "running", type: "unicast", peer: {n2: {is_beating: true, desc: "← n2"}}},
         ]},
         {node: "n2", streams: [
-            {id: "hb#1.tx", state: "stopped", type: "unicast", peers: {n1: {is_beating: false, desc: "→ n1"}}},
-            {id: "hb#1.rx", state: "running", type: "unicast", peers: {n1: {is_beating: true, desc: "← n1"}}},
+            {id: "hb#1.tx", state: "stopped", type: "unicast", peer: {n1: {is_beating: false, desc: "→ n1"}}},
+            {id: "hb#1.rx", state: "running", type: "unicast", peer: {n1: {is_beating: true, desc: "← n1"}}},
         ]},
     ]);
 
@@ -1325,12 +1325,12 @@ describe("Heartbeats Component", () => {
         // hb#1 a stream stopped, hb#2 all up.
         mockHeartbeatStore(buildStatus([
             {node: "n1", streams: [
-                {id: "hb#1.tx", state: "running", type: "unicast", peers: {n2: {is_beating: true, desc: "d"}}},
-                {id: "hb#2.tx", state: "running", type: "disk", peers: {n2: {is_beating: true, desc: "d"}}},
+                {id: "hb#1.tx", state: "running", type: "unicast", peer: {n2: {is_beating: true, desc: "d"}}},
+                {id: "hb#2.tx", state: "running", type: "disk", peer: {n2: {is_beating: true, desc: "d"}}},
             ]},
             {node: "n2", streams: [
-                {id: "hb#1.rx", state: "stopped", type: "unicast", peers: {n1: {is_beating: false, desc: "d"}}},
-                {id: "hb#2.rx", state: "running", type: "disk", peers: {n1: {is_beating: true, desc: "d"}}},
+                {id: "hb#1.rx", state: "stopped", type: "unicast", peer: {n1: {is_beating: false, desc: "d"}}},
+                {id: "hb#2.rx", state: "running", type: "disk", peer: {n1: {is_beating: true, desc: "d"}}},
             ]},
         ]));
         renderWithRouter(<Heartbeats/>, {overview: true});
@@ -1429,7 +1429,7 @@ describe("Heartbeats Component", () => {
             many[`node${i}`] = {
                 streams: [{
                     id: `hb#${i}.rx`, state: "running", type: "unicast",
-                    peers: {
+                    peer: {
                         peer1: {
                             is_beating: true, desc: `desc${i}`,
                             changed_at: "2025-06-03T04:25:31+00:00",
