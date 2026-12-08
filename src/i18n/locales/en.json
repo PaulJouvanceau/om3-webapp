@@ -1404,6 +1404,12 @@
       "relay": "Relay",
       "objects": "Objects",
       "help": "Help"
+    },
+    "groups": {
+      "data": "Data",
+      "infrastructure": "Infrastructure",
+      "access": "Access",
+      "inventory": "Inventory"
     }
   },
   "networks": {
