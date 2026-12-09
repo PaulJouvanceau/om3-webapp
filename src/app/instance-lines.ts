@@ -76,12 +76,19 @@ const objectAvailOf = (avail: string | undefined) => (avail === "up" || avail ==
 const expect = (value: string | undefined) => (value === undefined || value === "none" ? "" : value);
 
 /**
+ * An instance down: "down", or "stdby down", its standby resources down (with others
+ * down or none), red in om mon.
+ */
+const isDown = (avail: string) => avail === "down" || avail === "stdby down";
+
+/**
  * Why an instance down is no issue, null when it is one or is not down: stopped on
  * purpose, the daemon not starting it back; or passive, its object up on another
- * node (isQuietDown), as the node columns of the objects draw it.
+ * node (isQuietDown), as the node columns of the objects draw it. Not "stdby down":
+ * its standby resources are to be up on a passive node too.
  */
 export function quietReason(avail: string, stopped: boolean, objectAvail: string | undefined): QuietReason | null {
-  if (avail !== "down") return null;
+  if (!isDown(avail)) return null;
   if (stopped) return "stopped";
   if (isQuietDown(avail, objectAvail)) return "passive";
   return null;
@@ -89,7 +96,7 @@ export function quietReason(avail: string, stopped: boolean, objectAvail: string
 
 /** An instance worth a look: down for no reason that is none, in warn, or its monitor failed. */
 export const isProblem = (line: InstanceLine) =>
-  (line.avail === "down" && line.quiet === null) || line.avail === "warn" || line.overall === "warn" || line.marks.includes("failed");
+  (isDown(line.avail) && line.quiet === null) || line.avail === "warn" || line.overall === "warn" || line.marks.includes("failed");
 
 /**
  * The lines of the instances the store holds, by object then node: `statuses` by

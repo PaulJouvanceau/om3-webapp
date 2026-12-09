@@ -37,11 +37,14 @@ let relaySlots = [];
 
 describe('ClusterView', () => {
     let resourcesFail;
+    // Resources read past those of every test, as one asks.
+    let moreResources;
     let storesFail;
     let pgTold;
 
     beforeEach(() => {
         resourcesFail = false;
+        moreResources = [];
         storesFail = false;
         relaySlots = [];
         pgTold = true;
@@ -97,7 +100,7 @@ describe('ClusterView', () => {
                 if (resourcesFail) return json({detail: 'boom'}, 500);
                 const r = (object, node, status) => ({meta: {object, node, rid: 'fs#1'}, data: status ? {status: {status}} : {}});
                 // Down on dev n2 of ns1/svc/web, up on n1: passive, no problem; down of ns1/svc/db, down: one.
-                return json({items: [r('ns1/svc/web', 'n1', 'up'), r('svc1', 'n1', 'up'), r('ns1/svc/web', 'n2', 'down'), r('ns1/svc/db', 'n1', 'down'), r('ns1/vol/data', 'n1', 'warn'), r('ns2/svc/api', 'n1')]});
+                return json({items: [r('ns1/svc/web', 'n1', 'up'), r('svc1', 'n1', 'up'), r('ns1/svc/web', 'n2', 'down'), r('ns1/svc/db', 'n1', 'down'), r('ns1/vol/data', 'n1', 'warn'), r('ns2/svc/api', 'n1'), ...moreResources.map(([object, node, status]) => r(object, node, status))]});
             }
             const pg = u.match(/^\/api\/node\/name\/([^/]+)\/metrics\/pg$/);
             if (pg) {
@@ -436,9 +439,9 @@ describe('ClusterView', () => {
         // The resource down on a passive node apart, gray, as Problems only leaves it out: every one down counted.
         expect(labels(ring)).toEqual(['down 1', 'warn 1', 'down, no issue 1', 'ok 3']);
         // The problems on the resources page filtered so; every one down, of no issue among them; the others by their statuses.
-        expect(within(ring).getByRole('link', {name: 'Open the page filtered on down: 1'})).toHaveAttribute('href', '/resources?status=down&problems=1');
+        expect(within(ring).getByRole('link', {name: 'Open the page filtered on down: 1'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&problems=1');
         expect(within(ring).getByRole('link', {name: 'Open the page filtered on warn: 1'})).toHaveAttribute('href', '/resources?status=warn&problems=1');
-        expect(within(ring).getByRole('link', {name: 'Open the page filtered on down, no issue: 1'})).toHaveAttribute('href', '/resources?status=down&reason=optional%2Cdisabled%2Cstopped%2Cpassive%2Cunused');
+        expect(within(ring).getByRole('link', {name: 'Open the page filtered on down, no issue: 1'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&reason=optional%2Cdisabled%2Cstopped%2Cpassive%2Cunused');
         expect(within(ring).getByRole('link', {name: 'Open the page filtered on ok: 3'})).toHaveAttribute('href', '/resources?status=up');
         expect(within(ring).getAllByRole('link')).toHaveLength(4);
         unmount();
@@ -446,6 +449,17 @@ describe('ClusterView', () => {
         resourcesFail = true;
         render(<ClusterView/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(card('resources')).toHaveTextContent('Could not read the resources'));
+    });
+
+    test('a standby resource down, red in om mon, a problem: on a passive node too, linked with the down ones', async () => {
+        // On n2, ns1/svc/web up on n1: passive, its standby resources to be up all the same.
+        moreResources = [['ns1/svc/web', 'n2', 'stdby down']];
+        render(<ClusterView/>, {wrapper: MemoryRouter});
+        const ring = () => card('resources').querySelector('[data-ring=resources]');
+        await waitFor(() => expect(labels(ring())).toEqual(['down 2', 'warn 1', 'down, no issue 1', 'ok 3']));
+        expect(within(ring()).getByRole('link', {name: 'Open the page filtered on down: 2'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&problems=1');
+        expect(within(ring()).getByRole('link', {name: 'Open the page filtered on down, no issue: 1'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&reason=optional%2Cdisabled%2Cstopped%2Cpassive%2Cunused');
+        expect(within(ring()).getByRole('link', {name: 'Open the page filtered on ok: 3'})).toHaveAttribute('href', '/resources?status=up');
     });
 
     test('the networks, the pools and the stores: no count while read, nor when not read, but why; the list last read kept', async () => {

@@ -56,6 +56,12 @@ describe("quietReason and isProblem", () => {
     expect(quietReason("up", true, "up")).toBeNull();
   });
 
+  test("stdby down, its standby resources down, red in om mon: stopped on purpose, else a problem, passive or not", () => {
+    expect(quietReason("stdby down", false, "up")).toBeNull();
+    expect(quietReason("stdby down", false, "down")).toBeNull();
+    expect(quietReason("stdby down", true, "up")).toBe("stopped");
+  });
+
   const line = (over: object) => ({
     ...instanceLines({ "ns1/svc/a": { n1: { avail: "up", overall: "up" } } }, {}, {}, {})[0]!,
     ...over,
@@ -64,6 +70,8 @@ describe("quietReason and isProblem", () => {
     expect(isProblem(line({}))).toBe(false);
     expect(isProblem(line({ avail: "down", quiet: null }))).toBe(true);
     expect(isProblem(line({ avail: "down", quiet: "passive" }))).toBe(false);
+    expect(isProblem(line({ avail: "stdby down", quiet: null }))).toBe(true);
+    expect(isProblem(line({ avail: "stdby down", quiet: "stopped" }))).toBe(false);
     expect(isProblem(line({ avail: "warn" }))).toBe(true);
     expect(isProblem(line({ overall: "warn" }))).toBe(true);
     expect(isProblem(line({ marks: ["failed"] }))).toBe(true);
