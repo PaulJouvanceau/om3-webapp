@@ -382,7 +382,13 @@
     "error": "Error",
     "unknown": "Unknown",
     "selected": "{{count}} selected",
-    "copied": "Copied"
+    "copied": "Copied",
+    "columns": {
+      "label": "Columns",
+      "shown": "{{shown}} of {{total}}",
+      "reset": "Show all",
+      "fixed": "Always shown"
+    }
   },
   "config": {
     "errors": {

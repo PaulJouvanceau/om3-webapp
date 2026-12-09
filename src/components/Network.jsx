@@ -14,9 +14,11 @@ import {PlusIcon} from "../ui/icons";
 import {useGrants} from "../hooks/useGrants";
 import {useClusterNodes} from "../hooks/usePgUsage";
 import {useSettle} from "../hooks/useSettle";
+import {useColumnChoice} from "./ColumnPicker";
 
+// The name of a network, fixed: a row is never left without what it is.
 const COLUMNS = [
-    {key: "name", labelKey: "common.name"},
+    {key: "name", labelKey: "common.name", fixed: true},
     {key: "type", labelKey: "common.type"},
     {key: "network", labelKey: "networks.columns.network"},
     {key: "usage", labelKey: "networks.columns.usage"},
@@ -108,6 +110,18 @@ const Network = () => {
         });
     }, [networks, sortColumn, sortDirection]);
 
+    // The columns chosen, of all the list has.
+    const allColumns = useMemo(() => COLUMNS.map((c) => ({...c, label: t(c.labelKey)})), [t]);
+    const {hidden, shown: showsColumn, picker} = useColumnChoice("networks", allColumns);
+    const columns = COLUMNS.filter((c) => showsColumn(c.key));
+    // The column sorted on hidden: sorted on the name again, not by what is not seen.
+    useEffect(() => {
+        if (hidden.includes(sortColumn)) {
+            setSortColumn("name");
+            setSortDirection("asc");
+        }
+    }, [hidden, sortColumn]);
+
     const handleSort = (column) => {
         if (sortColumn === column) {
             setSortDirection(sortDirection === "asc" ? "desc" : "asc");
@@ -119,20 +133,22 @@ const Network = () => {
 
     return (
         <div ref={containerRef} className="p-4 space-y-3">
-            {isRoot && (
-                <div className="flex justify-end">
-                    <Button size="sm" variant="create" icon={<PlusIcon className="h-4 w-4"/>} onClick={() => setAdding(true)}>
+            {/* The columns chosen; for root, the new network at the end of the line. */}
+            <div className="flex flex-wrap items-center gap-3">
+                {picker}
+                {isRoot && (
+                    <Button className="ml-auto" size="sm" variant="create" icon={<PlusIcon className="h-4 w-4"/>} onClick={() => setAdding(true)}>
                         {t("networks.add")}
                     </Button>
-                </div>
-            )}
+                )}
+            </div>
             {/* A card a network on a phone, as the pools: its four columns wider than the
                 window, its usage cut off at the edge, scrolled to with nothing saying so. */}
             <Table sticky cards>
                 <caption className="sr-only">{t("networks.caption")}</caption>
                 <thead>
                     <HeaderRow>
-                        {COLUMNS.map(({key, labelKey}) => (
+                        {columns.map(({key, labelKey}) => (
                             <SortHeaderCell
                                 key={key}
                                 label={t(labelKey)}
@@ -151,13 +167,13 @@ const Network = () => {
                             selected={sel === network.name}
                         >
                             <Cell className="font-medium">{network.name}</Cell>
-                            <Cell>{network.type}</Cell>
-                            <Cell>{network.network}</Cell>
-                            <Cell numeric><Usage network={network}/></Cell>
+                            {showsColumn("type") && <Cell>{network.type}</Cell>}
+                            {showsColumn("network") && <Cell>{network.network}</Cell>}
+                            {showsColumn("usage") && <Cell numeric><Usage network={network}/></Cell>}
                         </Row>
                     ))}
                     {sortedNetworks.length === 0 && (
-                        <EmptyRow colSpan={COLUMNS.length}>{t("networks.empty")}</EmptyRow>
+                        <EmptyRow colSpan={columns.length}>{t("networks.empty")}</EmptyRow>
                     )}
                 </tbody>
             </Table>

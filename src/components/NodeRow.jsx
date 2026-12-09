@@ -9,7 +9,7 @@ import {RssIcon, TagIcon} from "../ui/icons";
 import {useTranslation} from "react-i18next";
 import {AgeTime, ZERO_DATE} from "./AgeTime";
 import {BADGE} from "./ObjectCells";
-import {nodeColumns, nodeLayout} from "../app/node-layout";
+import {NODE_METRICS, nodeColumns, nodeLayout} from "../app/node-layout";
 
 /**
  * The node monitor state as a mark: idle is the normal state, a failure is down,
@@ -48,22 +48,26 @@ const FIGURE_INK = {up: undefined, warn: "text-state-warn", down: "text-state-do
 /** The whole table: what a row shows when no layout is given. */
 const WHOLE = nodeLayout(0);
 
+/** No column hidden. */
+const NONE = [];
+
 /**
  * The name of a node, its env a badge by it when the table has no column for it, its
- * dates under it, a line each, when it has none for them.
+ * dates under it, a line each, when it has none for them: those hidden (`shows`) neither.
  */
-function NameCell({nodename, env, layout, booted, updated}) {
+function NameCell({nodename, env, layout, shows, booted, updated}) {
     const {t} = useTranslation();
+    const dates = layout.datesInName && (shows("booted_at") || shows("updated_at"));
     return (
         <Cell className="font-medium whitespace-nowrap">
             <span className="inline-flex items-center gap-1.5">
                 {nodename || "–"}
-                {!layout.envColumn && env && <span className={BADGE}>{env}</span>}
+                {!layout.envColumn && shows("env") && env && <span className={BADGE}>{env}</span>}
             </span>
-            {layout.datesInName && (
+            {dates && (
                 <span data-dates="" className="block text-data font-normal text-ink-muted">
-                    <span className="block">{t("nodes.row.booted")} <AgeTime value={booted}/></span>
-                    <span className="block">{t("nodes.row.updated")} <AgeTime value={updated}/></span>
+                    {shows("booted_at") && <span className="block">{t("nodes.row.booted")} <AgeTime value={booted}/></span>}
+                    {shows("updated_at") && <span className="block">{t("nodes.row.updated")} <AgeTime value={updated}/></span>}
                 </span>
             )}
         </Cell>
@@ -74,7 +78,8 @@ function NameCell({nodename, env, layout, booted, updated}) {
  * A node of the Nodes view. It opens the node's panel, whose title bar holds the
  * actions on it: the row has no menu of its own. Its cells those of `layout`, the
  * table scaled down to its room (`nodeLayout`); its agent version, when the table has
- * no column for it, a mark by its state if not `commonVersion`.
+ * no column for it, a mark by its state if not `commonVersion`. The columns `hidden`
+ * by the user (ColumnPicker) gone, the marks and badges standing in for them too.
  */
 const NodeRow = ({
                      nodename,
@@ -89,9 +94,11 @@ const NodeRow = ({
                      onOpen,
                      isOpen = false,
                      layout = WHOLE,
+                     hidden = NONE,
                      commonVersion,
                  }) => {
     const {t, i18n} = useTranslation();
+    const shows = (key) => !hidden.includes(key);
     const notAvailable = t("common.notAvailable");
     const isFrozen = !!status?.frozen_at && status.frozen_at !== ZERO_DATE;
     const isDaemonNode = daemonNodename === nodename;
@@ -103,7 +110,7 @@ const NodeRow = ({
     // "?" for each of its values, as om mon shows it; no action reaches it.
     if (!nodeReports({status, monitor, stats})) {
         const unknown = <span className="text-ink-muted">?</span>;
-        const others = nodeColumns(layout).slice(2);
+        const others = nodeColumns(layout, hidden).filter(({key}) => key !== "name" && key !== "state");
         return (
             <Row
                 aria-label={t("nodes.row.label", {node: nodename})}
@@ -120,12 +127,12 @@ const NodeRow = ({
                     />
                 </Cell>
                 <Cell className="font-medium whitespace-nowrap">{nodename}</Cell>
-                <Cell className="whitespace-nowrap">
+                {shows("state") && <Cell className="whitespace-nowrap">
                     <span className="flex justify-center font-semibold text-state-down">
                         <span aria-hidden="true">?</span>
                         <span className="sr-only">{t("nodes.row.lost")}</span>
                     </span>
-                </Cell>
+                </Cell>}
                 {others.map(({key}) => <Cell key={key}>{unknown}</Cell>)}
             </Row>
         );
@@ -133,7 +140,7 @@ const NodeRow = ({
 
     // A figure reported, 0 included: none is "n/a", a 0 one is a 0 (no memory left, no load).
     const has = (value) => typeof value === "number";
-    const versionDiffers = !layout.version && commonVersion !== undefined && !!agent?.version && agent.version !== commonVersion;
+    const versionDiffers = !layout.version && shows("version") && commonVersion !== undefined && !!agent?.version && agent.version !== commonVersion;
     const load = (
         <UsageBar
             value={has(stats?.load_15m) ? Math.min(stats.load_15m * 20, 100) : undefined}
@@ -171,8 +178,8 @@ const NodeRow = ({
                     onClick={(e) => e.stopPropagation()}
                 />
             </Cell>
-            <NameCell nodename={nodename} env={info?.env} layout={layout} booted={status?.booted_at} updated={monitor?.updated_at}/>
-            <Cell className="whitespace-nowrap">
+            <NameCell nodename={nodename} env={info?.env} layout={layout} shows={shows} booted={status?.booted_at} updated={monitor?.updated_at}/>
+            {shows("state") && <Cell className="whitespace-nowrap">
                 <span className="flex items-center justify-center gap-1.5">
                     <MonitorState monitor={monitor}/>
                     {isDaemonNode && (
@@ -199,33 +206,37 @@ const NodeRow = ({
                         <AlertMark level="warn" text={t("nodes.row.overloaded")} testId={`overloaded-${nodename}`}/>
                     )}
                 </span>
-            </Cell>
+            </Cell>}
             {layout.metricsGrouped ? (
                 // The four figures in one cell, two a line, each after its short name; no bar,
-                // the load and the memory in the tint of their state.
-                <Cell className="whitespace-nowrap">
+                // the load and the memory in the tint of their state. Those chosen alone; none, no cell.
+                NODE_METRICS.some(shows) && <Cell className="whitespace-nowrap">
                     {/* Narrow, a figure a line: the table in the screen. */}
                     <span data-metrics="" className="grid grid-cols-[auto_auto_auto_auto] items-center gap-x-2 text-data tabular-nums max-md:grid-cols-[auto_auto]">
-                        <span className="text-ink-muted">{t("nodes.short.score")}</span><span>{score}</span>
-                        <span className="text-ink-muted">{t("nodes.short.load")}</span>
-                        <span data-state={loadState} className={FIGURE_INK[loadState]}>{stats?.load_15m ?? notAvailable}</span>
-                        <span className="text-ink-muted">{t("nodes.short.mem")}</span>
-                        <span data-state={memState} className={FIGURE_INK[memState]}>{typeof stats?.mem_avail === "number" ? formatPercent(stats.mem_avail, i18n.language, 0) : notAvailable}</span>
-                        <span className="text-ink-muted">{t("nodes.short.swap")}</span><span>{swap}</span>
+                        {shows("score") && <><span className="text-ink-muted">{t("nodes.short.score")}</span><span>{score}</span></>}
+                        {shows("load_15m") && <>
+                            <span className="text-ink-muted">{t("nodes.short.load")}</span>
+                            <span data-state={loadState} className={FIGURE_INK[loadState]}>{stats?.load_15m ?? notAvailable}</span>
+                        </>}
+                        {shows("mem_avail") && <>
+                            <span className="text-ink-muted">{t("nodes.short.mem")}</span>
+                            <span data-state={memState} className={FIGURE_INK[memState]}>{typeof stats?.mem_avail === "number" ? formatPercent(stats.mem_avail, i18n.language, 0) : notAvailable}</span>
+                        </>}
+                        {shows("swap_avail") && <><span className="text-ink-muted">{t("nodes.short.swap")}</span><span>{swap}</span></>}
                     </span>
                 </Cell>
             ) : (
                 <>
-                    <Cell numeric>{score}</Cell>
-                    <Cell numeric className="whitespace-nowrap">{load}</Cell>
-                    <Cell numeric className="whitespace-nowrap">{mem}</Cell>
-                    <Cell numeric>{swap}</Cell>
+                    {shows("score") && <Cell numeric>{score}</Cell>}
+                    {shows("load_15m") && <Cell numeric className="whitespace-nowrap">{load}</Cell>}
+                    {shows("mem_avail") && <Cell numeric className="whitespace-nowrap">{mem}</Cell>}
+                    {shows("swap_avail") && <Cell numeric>{swap}</Cell>}
                 </>
             )}
-            {layout.version && <Cell className="whitespace-nowrap">{agent?.version || notAvailable}</Cell>}
-            {layout.envColumn && <Cell className="whitespace-nowrap">{info?.env || "–"}</Cell>}
+            {layout.version && shows("version") && <Cell className="whitespace-nowrap">{agent?.version || notAvailable}</Cell>}
+            {layout.envColumn && shows("env") && <Cell className="whitespace-nowrap">{info?.env || "–"}</Cell>}
             {/* Its labels, a tag each, as the node configuration sets them, on one line: not fitting, the column dropped (nodeLayout). */}
-            {layout.labels && (
+            {layout.labels && shows("labels") && (
                 <Cell>
                     {Object.keys(info?.labels ?? {}).length === 0 ? "–" : (
                         <span className="flex gap-1 whitespace-nowrap" aria-label={t("nodes.columns.labels")}>
@@ -240,8 +251,8 @@ const NodeRow = ({
             )}
             {!layout.datesInName && (
                 <>
-                    <Cell className="whitespace-nowrap"><AgeTime value={status?.booted_at}/></Cell>
-                    <Cell className="whitespace-nowrap"><AgeTime value={monitor?.updated_at}/></Cell>
+                    {shows("booted_at") && <Cell className="whitespace-nowrap"><AgeTime value={status?.booted_at}/></Cell>}
+                    {shows("updated_at") && <Cell className="whitespace-nowrap"><AgeTime value={monitor?.updated_at}/></Cell>}
                 </>
             )}
         </Row>

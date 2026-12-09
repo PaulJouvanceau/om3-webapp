@@ -39,6 +39,7 @@ import {INSTANCE_ACTIONS, OBJECT_ACTIONS, actionLabel} from "../constants/action
 import {rangeSelect, withShift} from "../app/range-select";
 import {useShareCheckedRows} from "../app/checked-rows";
 import {useShareListFilters} from "../app/list-filters";
+import {useColumnChoice} from "./ColumnPicker";
 
 // The breakpoints of the MUI theme the view used: below md (900px) the filters fold
 // behind a button, from lg (1200px) the node columns are shown.
@@ -173,6 +174,39 @@ const propertyColumnsOf = (list, narrow) => (narrow ? NARROW_PROPERTY_COLUMNS : 
 const NARROW_PROPERTY_COLUMNS = [
     {key: "up", labelKey: "objects.columns.up", value: (status) => status?.up_instances_count},
 ];
+
+/**
+ * The name the columns chosen of a list are kept by (useColumnChoice): one a set of
+ * columns, the lists of the same set sharing it. The services and All, orchestrate and
+ * topology; the volumes, their sizes; the configs, secrets and users, their keys; the
+ * registries, their server too.
+ */
+const choiceListOf = (list) => (list === "volumes" ? "objects.volumes"
+    : list === "registries" ? "objects.registries"
+    : NAMES_ONLY_LISTS.includes(list) ? "objects.keys"
+    : "objects.services");
+
+/**
+ * Every column a list can show, to choose of, whatever the room: the object fixed;
+ * the properties wide, the instances up narrow; the status; the nodes, wide, as one,
+ * their names those of the cluster. A list of names only, its datastore columns.
+ */
+const choosableColumnsOf = (list, t) => [
+    {key: "object", label: t("objects.columns.object"), fixed: true},
+    ...(NAMES_ONLY_LISTS.includes(list)
+        ? datastoreColumnsOf(list).map((key) => ({key, label: t(`objects.columns.${key}`)}))
+        : [
+            ...[...propertyColumnsOf(list, false), ...NARROW_PROPERTY_COLUMNS].map(({key, labelKey}) => ({key, label: t(labelKey)})),
+            {key: "status", label: t("common.status")},
+            {key: "nodes", label: t("common.nodes")},
+        ]),
+];
+
+/** The key a sort column is chosen by: an instance's, the nodes'. */
+const choiceKeyOf = (column) => (column.startsWith("node:") ? "nodes" : column);
+
+/** The parts of the narrow badge standing for the orchestrate and the topology columns. */
+const BADGE_PARTS = ["orchestrate", "topology"];
 
 /** The availabilities in the order a sort puts them, those worth a look first; another, or none, last. */
 const AVAIL_RANK = {down: 0, warn: 1, up: 2, "n/a": 3};
@@ -444,6 +478,28 @@ function ObjectReason({objectName}) {
     );
 }
 
+/**
+ * The badge of the orchestrate and the topology by the path, narrow, of those chosen
+ * only (`parts`): both, the badge as ever; one hidden, the other alone; neither, none,
+ * the datastore one with it.
+ */
+const ChosenOrchestrateBadge = ({objectName, parts}) => {
+    const {t} = useTranslation();
+    const orchestrate = useEventStore((s) => s.objectStatus?.[objectName]?.orchestrate);
+    const topology = useEventStore((s) => s.objectStatus?.[objectName]?.topology);
+    if (parts.length === BADGE_PARTS.length) return <OrchestrateBadge objectName={objectName}/>;
+    const shown = [
+        parts.includes("orchestrate") && (orchestrate === "ha" || orchestrate === "start") && [t("objects.columns.orchestrate"), orchestrate],
+        parts.includes("topology") && topology && [t("objects.columns.topology"), topology],
+    ].filter(Boolean);
+    if (shown.length === 0) return null;
+    return (
+        <span role="img" aria-label={shown.map(([name, value]) => `${name}: ${value}`).join(", ")} data-mark="orchestrate" className={BADGE}>
+            <span aria-hidden="true">{shown.map(([, value]) => value).join(" · ")}</span>
+        </span>
+    );
+};
+
 const TableRowComponent = React.memo(({
                                           objectName,
                                           isSelected,
@@ -451,7 +507,9 @@ const TableRowComponent = React.memo(({
                                           onSelectObject,
                                           onObjectClick,
                                           allNodes,
-                                          isWideScreen,
+                                          showNodes,
+                                          showStatus = true,
+                                          badgeParts = BADGE_PARTS,
                                           isNarrow = false,
                                           namesOnly = false,
                                           columns,
@@ -484,7 +542,7 @@ const TableRowComponent = React.memo(({
                         // when there is none, for the rows to be as high as one another.
                         <span className="flex flex-col items-start gap-0.5">
                             <span className="flex h-4 items-center" data-badge-line="">
-                                <OrchestrateBadge objectName={objectName}/>
+                                <ChosenOrchestrateBadge objectName={objectName} parts={badgeParts}/>
                             </span>
                             {/* A long path on two lines, after a slash, rather than the table out of the screen. */}
                             <BreakablePath objectName={objectName}/>
@@ -500,8 +558,8 @@ const TableRowComponent = React.memo(({
                     )}
             </Cell>
             {namesOnly && <DatastoreCells objectName={objectName} columns={datastoreColumns}/>}
-            {!namesOnly && <PropertyCells objectName={objectName} narrow={isNarrow} columns={columns}/>}
-            {!namesOnly && (
+            {!namesOnly && columns.length > 0 && <PropertyCells objectName={objectName} narrow={isNarrow} columns={columns}/>}
+            {!namesOnly && showStatus && (
                 <Cell className="whitespace-nowrap">
                     <StatusMarks
                         avail={objectData.avail}
@@ -513,8 +571,8 @@ const TableRowComponent = React.memo(({
                 </Cell>
             )}
             {/* The instances, a table of their own after the status they detail. */}
-            {!namesOnly && isWideScreen && allNodes.length > 0 && <td aria-hidden="true" className={NODE_GAP}/>}
-            {!namesOnly && isWideScreen &&
+            {!namesOnly && showNodes && allNodes.length > 0 && <td aria-hidden="true" className={NODE_GAP}/>}
+            {!namesOnly && showNodes &&
                 allNodes.map((node, i) => (
                     <Cell key={node} data-node-cell={node} className={cn("whitespace-nowrap", NODE_TINT, nodeEdge(i, allNodes.length))}>
                         <NodeStatus objectName={objectName} node={node}/>
@@ -527,7 +585,9 @@ const TableRowComponent = React.memo(({
         prevProps.objectName === nextProps.objectName &&
         prevProps.isSelected === nextProps.isSelected &&
         prevProps.isOpen === nextProps.isOpen &&
-        prevProps.isWideScreen === nextProps.isWideScreen &&
+        prevProps.showNodes === nextProps.showNodes &&
+        prevProps.showStatus === nextProps.showStatus &&
+        prevProps.badgeParts === nextProps.badgeParts &&
         prevProps.isNarrow === nextProps.isNarrow &&
         prevProps.columns === nextProps.columns &&
         prevProps.namesOnly === nextProps.namesOnly &&
@@ -625,9 +685,23 @@ const Objects = () => {
     const [searchQuery, setSearchQuery] = useState(rawSearchQuery);
     const isWideScreen = useMediaQuery(WIDE_QUERY);
     const isMobile = useMediaQuery(MOBILE_QUERY);
+    // The columns chosen, of all the list's set has whatever the room: one hidden, gone
+    // at every width, the badge standing for it narrow too.
+    const choosableColumns = useMemo(() => choosableColumnsOf(list, t), [list, t]);
+    const {hidden, shown: showsColumn, picker} = useColumnChoice(choiceListOf(list), choosableColumns);
+    const showStatus = showsColumn("status");
+    // The nodes, with room for them and chosen.
+    const showNodes = isWideScreen && showsColumn("nodes");
+    // Narrow, the parts of the badge by the path chosen; the same array while the choice is.
+    const badgeParts = useMemo(() => BADGE_PARTS.filter(showsColumn), [showsColumn]);
     // The volumes their sizes, as the pools tell them, read while shown in their column.
-    const volumeSizes = useVolumeSizes(list === "volumes" && !isMobile);
-    const propertyColumnKeys = useMemo(() => propertyColumnsOf(list, isMobile).map((c) => c.key), [list, isMobile]);
+    const volumeSizes = useVolumeSizes(list === "volumes" && !isMobile && showsColumn("size"));
+    // Narrow, the orchestrate is a badge by the path: no column for it.
+    const propertyColumns = useMemo(
+        () => propertyColumnsOf(list, isMobile).filter((c) => showsColumn(c.key)),
+        [list, isMobile, showsColumn]
+    );
+    const propertyColumnKeys = useMemo(() => propertyColumns.map((c) => c.key), [propertyColumns]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
 
 
@@ -765,15 +839,20 @@ const Objects = () => {
     // first. A column gone, the window narrowed or another tab, by name again.
     const [sort, setSort] = useState({column: "object", direction: "asc"});
     const sortColumns = useMemo(() => ["object", ...(namesOnly ? [] : [
-        ...propertyColumnsOf(list, isMobile).map((c) => c.key),
-        "status",
-        ...(isWideScreen ? allNodes.map((node) => `node:${node}`) : []),
-    ])], [list, namesOnly, isMobile, isWideScreen, allNodes]);
+        ...propertyColumnKeys,
+        ...(showStatus ? ["status"] : []),
+        ...(showNodes ? allNodes.map((node) => `node:${node}`) : []),
+    ])], [namesOnly, propertyColumnKeys, showStatus, showNodes, allNodes]);
     const sortColumn = sortColumns.includes(sort.column) ? sort.column : "object";
     const sortDirection = sortColumn === sort.column ? sort.direction : "asc";
     const sortBy = useCallback((column) => setSort((prev) => (prev.column === column
         ? {column, direction: prev.direction === "asc" ? "desc" : "asc"}
         : {column, direction: "asc"})), []);
+    // The column sorted on hidden: sorted on the object again, not by what is not seen,
+    // nor by it once shown back.
+    useEffect(() => {
+        if (hidden.includes(choiceKeyOf(sort.column))) setSort({column: "object", direction: "asc"});
+    }, [hidden, sort.column]);
 
     // Namespace by namespace, a line opening each (NamespaceRow): the namespaces in
     // the order of the column sorted on, the objects of each by path (orderObjects).
@@ -1099,6 +1178,8 @@ const Objects = () => {
         ? rowObjectNames.length
         : rowObjectNames.filter((name) => !isNscfg(name)).length;
     const objectCount = <p className="text-ink-muted tabular-nums">{t("objects.count", {count: shownCount})}</p>;
+    // The count, and beside it the columns chosen.
+    const countLine = <div className="flex flex-wrap items-center gap-3">{objectCount}{picker}</div>;
 
     // A new object, and the actions on the selection: over the table, or at the head of the rail.
     const listActions = (align) => (
@@ -1135,12 +1216,12 @@ const Objects = () => {
         </>
     );
 
-    // Narrow, the orchestrate is a badge by the path: no column for it.
-    const propertyColumns = propertyColumnsOf(list, isMobile);
     // The nodes past a gap of their own: a column more.
-    const nodeColumns = !namesOnly && isWideScreen ? allNodes.length : 0;
-    const datastoreColumns = datastoreColumnsOf(list);
-    const columnCount = namesOnly ? 2 + datastoreColumns.length : 3 + propertyColumns.length + (nodeColumns > 0 ? nodeColumns + 1 : 0);
+    const nodeColumns = !namesOnly && showNodes ? allNodes.length : 0;
+    const datastoreColumns = useMemo(() => datastoreColumnsOf(list).filter(showsColumn), [list, showsColumn]);
+    const columnCount = namesOnly
+        ? 2 + datastoreColumns.length
+        : 2 + propertyColumns.length + (showStatus ? 1 : 0) + (nodeColumns > 0 ? nodeColumns + 1 : 0);
 
     // The namespace lines stick under the header of the table, or the tools held in view.
     const page = useRef(null);
@@ -1170,7 +1251,7 @@ const Objects = () => {
 
                     {feedback}
 
-                    {!hasRail && objectCount}
+                    {!hasRail && countLine}
 
                     <Table
                         sticky
@@ -1207,7 +1288,7 @@ const Objects = () => {
                                         onSort={() => sortBy(key)}
                                     />
                                 ))}
-                                {!namesOnly && (
+                                {!namesOnly && showStatus && (
                                     <SortHeaderCell
                                         label={t("common.status")}
                                         active={sortColumn === "status"}
@@ -1215,8 +1296,8 @@ const Objects = () => {
                                         onSort={() => sortBy("status")}
                                     />
                                 )}
-                                {!namesOnly && isWideScreen && allNodes.length > 0 && <th aria-hidden="true" className={NODE_GAP}/>}
-                                {!namesOnly && isWideScreen && allNodes.map((node, i) => (
+                                {!namesOnly && showNodes && allNodes.length > 0 && <th aria-hidden="true" className={NODE_GAP}/>}
+                                {!namesOnly && showNodes && allNodes.map((node, i) => (
                                     <SortHeaderCell
                                         key={node}
                                         className={cn("text-data text-ink-muted", NODE_TINT, nodeEdge(i, allNodes.length))}
@@ -1256,7 +1337,9 @@ const Objects = () => {
                                             onSelectObject={handleSelectObject}
                                             onObjectClick={handleObjectClick}
                                             allNodes={allNodes}
-                                            isWideScreen={isWideScreen}
+                                            showNodes={showNodes}
+                                            showStatus={showStatus}
+                                            badgeParts={badgeParts}
                                             isNarrow={isMobile}
                                             namesOnly={namesOnly}
                                             columns={propertyColumnKeys}
@@ -1279,7 +1362,7 @@ const Objects = () => {
                         head={(
                             <>
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{listActions("start")}{legendButton}</div>
-                                {objectCount}
+                                {countLine}
                             </>
                         )}
                         label={t("objects.filters.rail")}

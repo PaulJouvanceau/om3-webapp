@@ -16,6 +16,7 @@ import {PoolDetailPanel} from "./RecordPanels";
 import {PoolWizard} from "./PoolWizard";
 import {readNodes} from "./SectionConfig";
 import {useSettle} from "../hooks/useSettle";
+import {useColumnChoice} from "./ColumnPicker";
 
 /**
  * @typedef {Object} Pool
@@ -27,8 +28,9 @@ import {useSettle} from "../hooks/useSettle";
  * @property {string} [head]
  */
 
+// The name of a pool, fixed: a row is never left without what it is.
 const COLUMNS = [
-    {key: "name", labelKey: "common.name"},
+    {key: "name", labelKey: "common.name", fixed: true},
     {key: "type", labelKey: "common.type"},
     {key: "volume_count", labelKey: "pools.columns.volumeCount"},
     {key: "usage", labelKey: "pools.columns.usage"},
@@ -188,17 +190,31 @@ const Pools = () => {
         }
     };
 
+    // The columns chosen, of all the list has.
+    const allColumns = useMemo(() => COLUMNS.map((c) => ({...c, label: t(c.labelKey)})), [t]);
+    const {hidden, shown: showsColumn, picker} = useColumnChoice("pools", allColumns);
+    const columns = COLUMNS.filter((c) => showsColumn(c.key));
+    // The column sorted on hidden: sorted on the name again, not by what is not seen.
+    useEffect(() => {
+        if (hidden.includes(sortColumn)) {
+            setSortColumn("name");
+            setSortDirection("asc");
+        }
+    }, [hidden, sortColumn]);
+
     const notAvailable = t("common.notAvailable");
 
     return (
         <div className="p-4 space-y-3">
-            {isRoot && (
-                <div className="flex justify-end">
-                    <Button size="sm" variant="create" icon={<PlusIcon className="h-4 w-4"/>} onClick={startAdding}>
+            {/* The columns chosen; for root, the new pool at the end of the line. */}
+            <div className="flex flex-wrap items-center gap-3">
+                {picker}
+                {isRoot && (
+                    <Button className="ml-auto" size="sm" variant="create" icon={<PlusIcon className="h-4 w-4"/>} onClick={startAdding}>
                         {t("pools.add")}
                     </Button>
-                </div>
-            )}
+                )}
+            </div>
             {loading ? (
                 <div className="flex justify-center py-8">
                     <Spinner label={t("pools.loading")}/>
@@ -218,7 +234,7 @@ const Pools = () => {
                     <caption className="sr-only">{t("pools.caption")}</caption>
                     <thead>
                         <HeaderRow>
-                            {COLUMNS.map(({key, labelKey}) => (
+                            {columns.map(({key, labelKey}) => (
                                 <SortHeaderCell
                                     key={key}
                                     label={t(labelKey)}
@@ -231,7 +247,7 @@ const Pools = () => {
                     </thead>
                     <tbody>
                         {sortedPools.length === 0 ? (
-                            <EmptyRow colSpan={COLUMNS.length}>{t("pools.empty")}</EmptyRow>
+                            <EmptyRow colSpan={columns.length}>{t("pools.empty")}</EmptyRow>
                         ) : (
                             sortedPools.map((pool) => (
                                 <Row
@@ -240,10 +256,10 @@ const Pools = () => {
                                     selected={Boolean(pool.name) && sel === pool.name}
                                 >
                                     <Cell className="font-medium">{pool.name || notAvailable}</Cell>
-                                    <Cell>{pool.type || notAvailable}</Cell>
-                                    <Cell numeric>{pool.volume_count ?? notAvailable}</Cell>
-                                    <Cell numeric><Usage pool={pool}/></Cell>
-                                    <Cell>{pool.head || notAvailable}</Cell>
+                                    {showsColumn("type") && <Cell>{pool.type || notAvailable}</Cell>}
+                                    {showsColumn("volume_count") && <Cell numeric>{pool.volume_count ?? notAvailable}</Cell>}
+                                    {showsColumn("usage") && <Cell numeric><Usage pool={pool}/></Cell>}
+                                    {showsColumn("head") && <Cell>{pool.head || notAvailable}</Cell>}
                                 </Row>
                             ))
                         )}

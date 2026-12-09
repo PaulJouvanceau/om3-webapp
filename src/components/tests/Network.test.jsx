@@ -4,6 +4,7 @@ import '@testing-library/jest-dom';
 import {MemoryRouter} from 'react-router-dom';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
 import Network from '../Network';
+import {reloadHiddenColumns} from '../../ui/components/column-choice';
 import i18n from '../../i18n';
 import {URL_NETWORK} from '../../config/apiPath.js';
 
@@ -49,6 +50,8 @@ vi.mock('react-router-dom', async (importOriginal) => {
 // Mock localStorage
 const mockLocalStorage = {
     getItem: vi.fn(),
+    setItem: vi.fn(),
+    removeItem: vi.fn(),
 };
 Object.defineProperty(window, 'localStorage', {
     value: mockLocalStorage,
@@ -643,5 +646,81 @@ describe('Network Component', () => {
         fireEvent.click(within(screen.getByRole('dialog', {name: 'New network'})).getByRole('button', {name: 'cancel'}));
         expect(screen.queryByRole('dialog', {name: 'New network'})).toBeNull();
         expect(mockGet).toHaveBeenCalledTimes(calls);
+    });
+});
+
+describe('Network, the columns chosen', () => {
+    // The browser's storage, kept here: the columns chosen written and read back.
+    let kept;
+    const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+    const rows = () => screen.getAllByRole('row').slice(1).map((r) => [...r.cells].map((c) => c.textContent));
+    const columns = () => screen.getByRole('group', {name: 'Columns'});
+    const box = (name) => within(columns()).getByRole('checkbox', {name});
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockGrants.value = {};
+        kept = {};
+        mockLocalStorage.getItem.mockImplementation((key) => kept[key] ?? null);
+        mockLocalStorage.setItem.mockImplementation((key, value) => {
+            kept[key] = value;
+        });
+        mockLocalStorage.removeItem.mockImplementation((key) => {
+            delete kept[key];
+        });
+        reloadHiddenColumns();
+        mockGet.mockResolvedValue({data: {items: mockNetworks}});
+    });
+
+    afterEach(() => {
+        kept = {};
+        reloadHiddenColumns();
+    });
+
+    test('every column at first, each ticked; the name not to untick', async () => {
+        render(<Network/>, {wrapper: MemoryRouter});
+        await screen.findByText('lo');
+        expect(headers()).toEqual(['Name', 'Type', 'Network', 'Usage']);
+        expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
+            .toEqual([['Name', true, true], ['Type', true, false], ['Network', true, false], ['Usage', true, false]]);
+        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
+    });
+
+    test('one unticked, gone, its cells with it; kept in the browser, read back; shown all again', async () => {
+        const {unmount} = render(<Network/>, {wrapper: MemoryRouter});
+        await screen.findByText('lo');
+        fireEvent.click(box('Usage'));
+        expect(headers()).toEqual(['Name', 'Type', 'Network']);
+        expect(rows()[0]).toEqual(['default', 'bridge', '192.168.1.0/24']);
+        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns3 of 4');
+        expect(JSON.parse(kept['om3.columns'])).toEqual({networks: ['usage']});
+        unmount();
+        reloadHiddenColumns();
+        render(<Network/>, {wrapper: MemoryRouter});
+        await screen.findByText('lo');
+        expect(headers()).toEqual(['Name', 'Type', 'Network']);
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+        expect(headers()).toEqual(['Name', 'Type', 'Network', 'Usage']);
+        expect(kept['om3.columns']).toBeUndefined();
+    });
+
+    test('no network: the empty row across the columns shown', async () => {
+        kept['om3.columns'] = JSON.stringify({networks: ['type', 'network']});
+        reloadHiddenColumns();
+        mockGet.mockResolvedValue({data: {items: []}});
+        render(<Network/>, {wrapper: MemoryRouter});
+        expect(screen.getByText('No networks available.').closest('td')).toHaveAttribute('colspan', '2');
+        await waitFor(() => expect(mockGet).toHaveBeenCalled());
+    });
+
+    test('the column sorted on hidden: sorted on the name again', async () => {
+        render(<Network/>, {wrapper: MemoryRouter});
+        await screen.findByText('lo');
+        fireEvent.click(screen.getByRole('button', {name: 'Type'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Type'}));
+        expect(rows().map((r) => r[0])).toEqual(['test', 'lo', 'default', 'mid']);
+        fireEvent.click(box('Type'));
+        expect(rows().map((r) => r[0])).toEqual(['default', 'lo', 'mid', 'test']);
+        expect(screen.getByRole('columnheader', {name: 'Name'})).toHaveAttribute('aria-sort', 'ascending');
     });
 });

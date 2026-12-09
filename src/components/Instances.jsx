@@ -27,6 +27,7 @@ import {InstanceLink} from "./RecordLinks";
 import {ObjectStatusMarks, SideText, StatusMarks} from "./ObjectCells";
 import {rangeSelect, withShift} from "../app/range-select";
 import {MARKS, groupedByObject, instanceLines, isProblem, objectGroups} from "../app/instance-lines";
+import {useColumnChoice} from "./ColumnPicker";
 
 /*
  * The instances of the cluster, every object on every node it has one on: a line
@@ -43,6 +44,8 @@ import {MARKS, groupedByObject, instanceLines, isProblem, objectGroups} from "..
  * Selected, the instances are acted on together: an action every one of them takes.
  * Problems only keeps those down for no reason that is none (stopped on purpose, or
  * passive, their object up on another node), in warn, or whose monitor failed.
+ * Its columns chosen (ColumnPicker), the object and the node ever shown: they say
+ * which instance a line is.
  */
 
 /** The events the list reads, as the objects list does. */
@@ -167,9 +170,31 @@ const Instances = () => {
     }, [chosen, problemsOnly, setParams]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
     const orchestrationFolded = useMediaQuery(ORCHESTRATION_FOLDED_QUERY);
-    const columns = orchestrationFolded ? COLUMNS : SPLIT_COLUMNS;
     const [sortColumn, setSortColumn] = useState("object");
     const [sortDirection, setSortDirection] = useState("asc");
+    // The columns chosen, of all the list has: the orchestrate and the topology apart,
+    // folded or not; the object and the node naming the instance, ever shown.
+    const allColumns = useMemo(
+        () => SPLIT_COLUMNS.map((c) => ({key: c.key, label: t(c.labelKey), fixed: c.key === "object" || c.key === "node"})),
+        [t]
+    );
+    const {hidden, shown: showsColumn, picker} = useColumnChoice("instances", allColumns);
+    // The column sorted on hidden: sorted on the object again, not by what is not seen.
+    useEffect(() => {
+        if (hidden.includes(sortColumn)) {
+            setSortColumn("object");
+            setSortDirection("asc");
+        }
+    }, [hidden, sortColumn]);
+    // Folded, the one column of both while both are chosen; one hidden, the other alone in
+    // it, named and sorted as itself; both, no column.
+    const columns = orchestrationFolded
+        ? COLUMNS.flatMap((column) => {
+            if (column.key !== "orchestrate") return showsColumn(column.key) ? [column] : [];
+            const parts = SPLIT_COLUMNS.filter((c) => (c.key === "orchestrate" || c.key === "topology") && showsColumn(c.key));
+            return parts.length === 2 ? [column] : parts;
+        })
+        : SPLIT_COLUMNS.filter((c) => showsColumn(c.key));
     const peek = usePeek();
 
     useEffect(() => {
@@ -271,6 +296,8 @@ const Instances = () => {
         <Checkbox label={t("instances.problemsOnly")} checked={problemsOnly} onChange={(e) => setProblemsOnly(e.target.checked)}/>
     );
     const count = <span className="text-ink-muted tabular-nums">{t("instances.count", {shown: shown.length, total: lines.length})}</span>;
+    // The count, and beside it the columns chosen.
+    const countLine = <div className="flex flex-wrap items-center gap-3">{count}{picker}</div>;
     const actions = selectedLines.length > 0 ? (
         <>
             <span className="whitespace-nowrap text-ink-muted">{t("common.selected", {count: selectedLines.length})}</span>
@@ -305,7 +332,7 @@ const Instances = () => {
                         <span className="ml-auto flex items-center gap-3">{actions}</span>
                     </div>
                 )}
-                {!hasRail && count}
+                {!hasRail && countLine}
                 <Table sticky cards aria-label={t("instances.caption")} className="min-h-0 flex-1" tableClassName={GROUP_HOVER}>
                     <thead>
                     <HeaderRow>
@@ -333,12 +360,14 @@ const Instances = () => {
                         const objectCell = (props, children) => span > 0
                             ? <Cell rowSpan={span} data-object-span={span} className="whitespace-nowrap align-top text-ink-muted" {...props}>{children}</Cell>
                             : <Cell className="hidden whitespace-nowrap text-ink-muted max-md:flex">{children}</Cell>;
+                        // Folded, the parts chosen in it; none, no cell.
+                        const folded = [["orchestrate", orchestrate], ["topology", topology]].filter(([key]) => showsColumn(key));
                         const orchestration = orchestrationFolded
-                            ? objectCell({"data-orchestration": ""}, [orchestrate, topology].filter(Boolean).join(" · ") || "–")
+                            ? folded.length > 0 && objectCell({"data-orchestration": ""}, folded.map(([, value]) => value).filter(Boolean).join(" · ") || "–")
                             : (
                                 <>
-                                    {objectCell({"data-orchestrate": ""}, orchestrate || "–")}
-                                    {objectCell({"data-topology": ""}, topology || "–")}
+                                    {showsColumn("orchestrate") && objectCell({"data-orchestrate": ""}, orchestrate || "–")}
+                                    {showsColumn("topology") && objectCell({"data-topology": ""}, topology || "–")}
                                 </>
                             );
                         return (
@@ -364,9 +393,9 @@ const Instances = () => {
                                     </Cell>
                                     {orchestration}
                                     {/* The status of the object, as the objects list draws it, once over its instances. */}
-                                    <Cell rowSpan={span} data-object-span={span} data-object-status="" className="whitespace-nowrap align-top">
+                                    {showsColumn("objectStatus") && <Cell rowSpan={span} data-object-span={span} data-object-status="" className="whitespace-nowrap align-top">
                                         <ObjectStatusMarks objectName={l.object}/>
-                                    </Cell>
+                                    </Cell>}
                                 </>
                             ) : (
                                 <>
@@ -374,13 +403,13 @@ const Instances = () => {
                                         <CrossLink kind="object" id={l.object}>{l.object}</CrossLink>
                                     </Cell>
                                     {orchestration}
-                                    <Cell className="hidden whitespace-nowrap max-md:flex">
+                                    {showsColumn("objectStatus") && <Cell className="hidden whitespace-nowrap max-md:flex">
                                         <ObjectStatusMarks objectName={l.object}/>
-                                    </Cell>
+                                    </Cell>}
                                 </>
                             )}
                             <Cell className="whitespace-nowrap"><InstanceLink path={l.object} node={l.node} label={l.node}/></Cell>
-                            <Cell className="whitespace-nowrap">
+                            {showsColumn("status") && <Cell className="whitespace-nowrap">
                                 <span className="inline-flex items-center gap-1.5">
                                     {/* Its overall state in a column of its own: no degraded mark here. */}
                                     <StatusMarks
@@ -392,24 +421,24 @@ const Instances = () => {
                                     {l.quiet && <span className="text-ink-muted">· {t(QUIET_WORDS[l.quiet])}</span>}
                                     {l.leader && <SideText>{t("instances.marks.leader")}</SideText>}
                                 </span>
-                            </Cell>
+                            </Cell>}
                             {/* Its overall state: its availability with what else is wrong, its resources
                                 in warn, its syncs, as the daemon adds them up. */}
-                            <Cell className="whitespace-nowrap" data-overall={l.overall}>
+                            {showsColumn("overall") && <Cell className="whitespace-nowrap" data-overall={l.overall}>
                                 <span className="inline-flex items-center gap-1.5">
                                     <StatusMark state={toObjectState(l.overall)} label={l.overall || t("instance.unknown")}/>
                                     <span className={l.overall === "n/a" || !l.overall ? "text-ink-muted" : undefined}>{l.overall || "–"}</span>
                                 </span>
-                            </Cell>
-                            <Cell className="whitespace-nowrap">
+                            </Cell>}
+                            {showsColumn("monitor") && <Cell className="whitespace-nowrap">
                                 <span className={l.marks.includes("failed") ? "text-state-down" : l.monitorState === "idle" ? "text-ink-muted" : undefined}>
                                     {l.monitorState || "–"}
                                 </span>
                                 {l.localExpect && <SideText> · {l.localExpect}</SideText>}
-                            </Cell>
-                            <Cell className="whitespace-nowrap">
+                            </Cell>}
+                            {showsColumn("started") && <Cell className="whitespace-nowrap">
                                 {l.startedAt ? <RelativeTime value={l.startedAt} locale={i18n.language}/> : <span className="text-ink-muted">–</span>}
-                            </Cell>
+                            </Cell>}
                         </Row>
                         );
                     })}
@@ -433,6 +462,7 @@ const Instances = () => {
                         <>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{count}</div>
                             {problems}
+                            <div>{picker}</div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{actions}</div>
                         </>
                     )}

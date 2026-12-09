@@ -4,6 +4,7 @@ import {vi} from 'vitest';
 import Instances, {commonInstanceActions} from '../Instances';
 import useEventStore from '../../hooks/useEventStore.js';
 import {useMenuState} from '../../hooks/useSidebarAlerts';
+import {reloadHiddenColumns} from '../../ui/components/column-choice';
 
 const {mockRetain, mockRelease} = vi.hoisted(() => ({mockRetain: vi.fn(), mockRelease: vi.fn()}));
 vi.mock('../../eventSourceManager', () => ({
@@ -55,7 +56,11 @@ describe('Instances', () => {
         useMenuState.setState({objects: {'ns1/svc/web': {avail: 'up'}, 'ns1/svc/db': {avail: 'down'}}, volChildren: {}});
     });
 
-    afterEach(() => localStorage.clear());
+    afterEach(() => {
+        localStorage.clear();
+        // The columns chosen kept in memory too: none for the next test.
+        reloadHiddenColumns();
+    });
 
     const renderView = (url = '/instances') => render(<MemoryRouter initialEntries={[url]}><Instances/><Search/></MemoryRouter>);
     const table = () => screen.getByRole('table', {name: 'The instances of the cluster'});
@@ -259,6 +264,89 @@ describe('Instances', () => {
         expect(commonInstanceActions([line('cfg'), line('svc')]).map((a) => a.name)).not.toContain('key install');
         expect(commonInstanceActions([line('svc', ['failed'])])[0].name).toBe('clear');
         expect(commonInstanceActions([line('svc', ['failed']), line('svc')]).map((a) => a.name)).not.toContain('clear');
+    });
+
+    describe('the columns chosen', () => {
+        const headers = () => within(table()).getAllByRole('columnheader').slice(1).map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+        const columns = () => screen.getByRole('group', {name: 'Columns'});
+        const box = (name) => within(columns()).getByRole('checkbox', {name});
+        const cells = (key) => [...row(key).querySelectorAll('td')].slice(1).map((td) => td.textContent);
+        const ALL = ['Object', 'Orchestrate', 'Topology', 'Object status', 'Node', 'Status', 'Overall', 'Monitor', 'Last started'];
+        const folded = (fn) => {
+            const original = window.matchMedia;
+            window.matchMedia = (query) => ({matches: query === '(max-width:899.95px)', addEventListener() {}, removeEventListener() {}});
+            try {
+                fn();
+            } finally {
+                window.matchMedia = original;
+            }
+        };
+
+        test('every column at first, each ticked; the object and the node not to untick', () => {
+            renderView();
+            expect(headers()).toEqual(ALL);
+            expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
+                .toEqual(ALL.map((name) => [name, true, name === 'Object' || name === 'Node']));
+            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
+        });
+
+        test('one unticked, gone, its cells with it; kept in the browser, shown all again', () => {
+            const {unmount} = renderView();
+            fireEvent.click(box('Topology'));
+            fireEvent.click(box('Object status'));
+            fireEvent.click(box('Monitor'));
+            expect(headers()).toEqual(['Object', 'Orchestrate', 'Node', 'Status', 'Overall', 'Last started']);
+            expect(row('ns1/svc/web@n1').querySelector('td[data-topology]')).toBeNull();
+            expect(row('ns1/svc/web@n1').querySelector('td[data-object-status]')).toBeNull();
+            expect(cells('ns1/svc/web@n1').slice(0, 3)).toEqual(['ns1/svc/web', 'ha', 'n1']);
+            expect(row('ns1/svc/web@n1')).not.toHaveTextContent('idle');
+            // The second instance of web: its copies for its card, of the columns shown alone.
+            expect(row('ns1/svc/web@n2').querySelectorAll('td')).toHaveLength(7);
+            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns6 of 9');
+            expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({instances: ['topology', 'objectStatus', 'monitor']});
+            unmount();
+            reloadHiddenColumns();
+            renderView();
+            expect(headers()).toEqual(['Object', 'Orchestrate', 'Node', 'Status', 'Overall', 'Last started']);
+            fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+            expect(headers()).toEqual(ALL);
+            expect(localStorage.getItem('om3.columns')).toBeNull();
+        });
+
+        test('nothing to show: the empty line across the columns shown', () => {
+            useEventStore.setState({objectInstanceStatus: {}, instanceMonitor: {}, instanceConfig: {}});
+            localStorage.setItem('om3.columns', JSON.stringify({instances: ['started', 'overall']}));
+            reloadHiddenColumns();
+            renderView();
+            expect(screen.getByText('No instance reported.').closest('td').colSpan).toBe(8);
+        });
+
+        test('folded, the orchestrate or the topology hidden: the other alone in the column, named as itself; both, no column', () => {
+            folded(() => {
+                localStorage.setItem('om3.columns', JSON.stringify({instances: ['orchestrate']}));
+                reloadHiddenColumns();
+                renderView();
+                expect(headers().slice(0, 3)).toEqual(['Object', 'Topology', 'Object status']);
+                expect(row('ns1/svc/web@n1').querySelector('td[data-orchestration]')).toHaveTextContent(/^failover$/);
+                fireEvent.click(box('Topology'));
+                expect(headers().slice(0, 2)).toEqual(['Object', 'Object status']);
+                expect(row('ns1/svc/web@n1').querySelector('td[data-orchestration]')).toBeNull();
+                fireEvent.click(box('Orchestrate'));
+                expect(headers().slice(0, 2)).toEqual(['Object', 'Orchestrate']);
+                expect(row('ns1/svc/web@n1').querySelector('td[data-orchestration]')).toHaveTextContent(/^ha$/);
+            });
+        });
+
+        test('the column sorted on hidden: sorted on the object again', () => {
+            renderView();
+            fireEvent.click(screen.getByRole('button', {name: /^Status/}));
+            expect(keys()).toEqual(['ns1/svc/db@n1', 'ns1/svc/web@n2', 'ns1/svc/web@n1', 'ns1/cfg/conf@n1']);
+            fireEvent.click(box('Status'));
+            expect(keys()).toEqual(['ns1/cfg/conf@n1', 'ns1/svc/db@n1', 'ns1/svc/web@n1', 'ns1/svc/web@n2']);
+            // Shown again, not sorted on again.
+            fireEvent.click(box('Status'));
+            expect(keys()).toEqual(['ns1/cfg/conf@n1', 'ns1/svc/db@n1', 'ns1/svc/web@n1', 'ns1/svc/web@n2']);
+        });
     });
 
     test('nothing reported: said so', () => {

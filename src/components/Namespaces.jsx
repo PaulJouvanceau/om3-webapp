@@ -13,6 +13,7 @@ import {formatBytes} from "../ui/lib/format";
 import {usePanelSearch} from "../app/panel-search";
 import {NamespaceDetailPanel} from "./RecordPanels";
 import {MoreRows, useRowsOnDemand} from "../ui/components/RowsOnDemand";
+import {useColumnChoice} from "./ColumnPicker";
 
 /** The availabilities a service or volume pill counts, in the order they are shown. */
 const AVAILS = [["up", "up"], ["warn", "warn"], ["down", "down"], ["n/a", "na"]];
@@ -255,8 +256,9 @@ function ClaimsCell({figures}) {
     );
 }
 
-const NamespaceRow = React.memo(({namespace, counts, pools, networks, cpu, memory, locale, isOpen, onShow, onOpen, layout = "full"}) => {
+const NamespaceRow = React.memo(({namespace, counts, pools, networks, cpu, memory, locale, isOpen, onShow, onOpen, layout = "full", hidden = NO_COLUMN}) => {
     const {t} = useTranslation();
+    const shows = (key) => !hidden.includes(key);
     const cpuUsed = cpu.used;
     const memoryUsed = memory.used;
     // In cpu, mcpu or µcpu, three significant digits at most.
@@ -267,19 +269,22 @@ const NamespaceRow = React.memo(({namespace, counts, pools, networks, cpu, memor
     return (
         // The row opens the panel of the namespace; its counts, the objects they count.
         // One height for every line, whatever its cells hold: pills, bars or a dash.
-        // Compact, the claims in one cell; as cards, its cells as in the full table, each under its title.
+        // Compact, the claims in one cell, the figures chosen alone, none chosen no cell;
+        // as cards, its cells as in the full table, each under its title.
         layout === "compact" || layout === "narrow" ? (
             <Row onActivate={() => onOpen(namespace)} selected={isOpen} data-namespace={namespace}>
                 <Cell className="font-medium">{namespace}</Cell>
-                <Cell><KindChart namespace={namespace} counts={counts} onShow={onShow} stacked={layout !== "compact"}/></Cell>
-                <Cell><ClaimsCell figures={claimFigures({t, namespace, pools, networks, cpu, memory, locale})}/></Cell>
+                {shows("objects") && <Cell><KindChart namespace={namespace} counts={counts} onShow={onShow} stacked={layout !== "compact"}/></Cell>}
+                {FIGURES.some(shows) && (
+                    <Cell><ClaimsCell figures={claimFigures({t, namespace, pools, networks, cpu, memory, locale}).filter((f) => shows(f.key))}/></Cell>
+                )}
             </Row>
         ) :
         <Row onActivate={() => onOpen(namespace)} selected={isOpen} className="h-12" data-namespace={namespace}>
             <Cell className="font-medium">{namespace}</Cell>
-            <Cell><KindChart namespace={namespace} counts={counts} onShow={onShow}/></Cell>
-            <Cell className={figure}><UsageCell usage={pools} kind="pools" format={(n) => size(n, locale)} title={t("namespaces.columns.pools")} locale={locale} card={card}/></Cell>
-            <Cell className={figure}>
+            {shows("objects") && <Cell><KindChart namespace={namespace} counts={counts} onShow={onShow}/></Cell>}
+            {shows("pools") && <Cell className={figure}><UsageCell usage={pools} kind="pools" format={(n) => size(n, locale)} title={t("namespaces.columns.pools")} locale={locale} card={card}/></Cell>}
+            {shows("nets") && <Cell className={figure}>
                 <UsageCell
                     usage={networks}
                     kind="nets"
@@ -289,9 +294,9 @@ const NamespaceRow = React.memo(({namespace, counts, pools, networks, cpu, memor
                     locale={locale}
                     card={card}
                 />
-            </Cell>
-            <Cell className={figure}><CapCell used={cpuUsed} cap={cpu.cap} format={cpus} label={t("namespaces.usage.cpuOf", {namespace})} locale={locale} card={card}/></Cell>
-            <Cell className={figure}><CapCell used={memoryUsed} cap={memory.cap} format={(n) => size(n, locale)} label={t("namespaces.usage.memoryOf", {namespace})} locale={locale} card={card}/></Cell>
+            </Cell>}
+            {shows("cpu") && <Cell className={figure}><CapCell used={cpuUsed} cap={cpu.cap} format={cpus} label={t("namespaces.usage.cpuOf", {namespace})} locale={locale} card={card}/></Cell>}
+            {shows("memory") && <Cell className={figure}><CapCell used={memoryUsed} cap={memory.cap} format={(n) => size(n, locale)} label={t("namespaces.usage.memoryOf", {namespace})} locale={locale} card={card}/></Cell>}
         </Row>
     );
 });
@@ -307,6 +312,9 @@ const SORT = {
 };
 
 const COLUMNS = ["namespace", "objects", "pools", "nets", "cpu", "memory"];
+/** The figures of the claims column, each a column of the full table: those chosen in it. */
+const FIGURES = ["pools", "nets", "cpu", "memory"];
+const NO_COLUMN = [];
 
 /**
  * The layouts of the table, from the widest, the room choosing (`useFitLevel`): its
@@ -315,7 +323,7 @@ const COLUMNS = ["namespace", "objects", "pools", "nets", "cpu", "memory"];
 const LAYOUTS = ["full", "compact", "narrow", "cards"];
 const COMPACT_COLUMNS = ["namespace", "objects", "claims"];
 
-/** The figures of the claims cell of a namespace: the pools, the networks, the cpu, the memory. */
+/** The figures of the claims cell of a namespace: the pools, the networks, the cpu, the memory, keyed as their columns. */
 function claimFigures({t, namespace, pools, networks, cpu, memory, locale}) {
     const bytes = (n) => size(n, locale);
     const plain = (n) => n.toLocaleString(locale);
@@ -429,17 +437,38 @@ const Namespaces = () => {
     }, []);
 
     const handleShow = useCallback((url) => navigate(url), [navigate]);
-    // The layout the room allows: its columns, the claims in one, the kinds stacked, cards.
+    // The columns chosen, those of the full table: the name fixed; compact, the claims
+    // cell says the figures chosen, and goes with the last of them.
+    const allColumns = useMemo(
+        () => COLUMNS.map((key) => ({key, label: t(`namespaces.columns.${key}`), fixed: key === "namespace"})),
+        [t]
+    );
+    const {hidden, shown: showsColumn, picker} = useColumnChoice("namespaces", allColumns);
+    // The column sorted on hidden: sorted on the name again, not by what is not seen.
+    useEffect(() => {
+        if (hidden.includes(sortColumn)) {
+            setSortColumn("namespace");
+            setSortDirection("asc");
+        }
+    }, [hidden, sortColumn]);
+    // The layout the room allows: its columns, the claims in one, the kinds stacked, cards;
+    // one hidden or shown again, tried again from the widest.
     const scroller = useRef(null);
-    const layout = LAYOUTS[useFitLevel(LAYOUTS.length, scroller)];
-    const columns = layout === "full" || layout === "cards" ? COLUMNS : COMPACT_COLUMNS;
+    const layout = LAYOUTS[useFitLevel(LAYOUTS.length, scroller, hidden.join())];
+    const columns = (layout === "full" || layout === "cards" ? COLUMNS : COMPACT_COLUMNS).filter((column) => (
+        column === "claims" ? FIGURES.some(showsColumn) : showsColumn(column)
+    ));
     // A row opens its panel on its first tab, the usage, whatever tab was open before.
     const handleOpen = useCallback((namespace) => selectNamespace(namespace, "usage"), [selectNamespace]);
     const handleClose = useCallback(() => selectNamespace(undefined), [selectNamespace]);
 
     return (
         <div className={`flex h-full flex-col gap-3 p-4 ${LIST_PAGE}`}>
-            <p className="text-ink-muted tabular-nums">{t("namespaces.count", {count: sortedRows.length})}</p>
+            {/* The count, and beside it the columns chosen. */}
+            <div className="flex flex-wrap items-center gap-3">
+                <p className="text-ink-muted tabular-nums">{t("namespaces.count", {count: sortedRows.length})}</p>
+                {picker}
+            </div>
 
             <Table
                 sticky
@@ -470,6 +499,7 @@ const Namespaces = () => {
                             {...row}
                             locale={locale}
                             layout={layout}
+                            hidden={hidden}
                             isOpen={openNamespace === row.namespace}
                             onShow={handleShow}
                             onOpen={handleOpen}

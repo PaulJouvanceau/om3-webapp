@@ -5,10 +5,16 @@ import { useLayoutEffect, useState } from "react";
  * the widest (0) down: one step down while its table is wider than the room, the
  * width it needed there kept, one step up again once the room is that wide. A step
  * down may need no less room than the one above, its table being laid out again: it
- * then goes down again. Without a ResizeObserver, the widest.
+ * then goes down again. Without a ResizeObserver, the widest. `again` changed (the
+ * columns chosen, say), tried again from the widest: the widths kept were of another table.
  */
-export function useFitLevel(count: number, scroller: { current: HTMLElement | null }): number {
+export function useFitLevel(count: number, scroller: { current: HTMLElement | null }, again?: unknown): number {
   const [state, setState] = useState<{ level: number; needed: number[] }>({ level: 0, needed: [] });
+  const [triedFor, setTriedFor] = useState(again);
+  if (!Object.is(triedFor, again)) {
+    setTriedFor(again);
+    setState({ level: 0, needed: [] });
+  }
   useLayoutEffect(() => {
     const box = scroller.current;
     const table = box?.querySelector("table");
@@ -34,6 +40,6 @@ export function useFitLevel(count: number, scroller: { current: HTMLElement | nu
     return () => {
       observer.disconnect();
     };
-  }, [count, scroller, state.level]);
+  }, [count, scroller, state.level, again]);
   return state.level;
 }

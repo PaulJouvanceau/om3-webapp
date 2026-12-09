@@ -382,7 +382,13 @@
     "error": "Erreur",
     "unknown": "Inconnu",
     "selected": "{{count}} sélectionné(s)",
-    "copied": "Copié"
+    "copied": "Copié",
+    "columns": {
+      "label": "Colonnes",
+      "shown": "{{shown}} sur {{total}}",
+      "reset": "Tout afficher",
+      "fixed": "Toujours affichée"
+    }
   },
   "config": {
     "errors": {

@@ -7,6 +7,7 @@ import {listFilters, listFiltersEntry} from '../../app/list-filters';
 import {axe} from 'vitest-axe';
 import Objects, {PROPERTY_COLUMNS, orderObjects} from '../Objects';
 import i18n from '../../i18n';
+import {reloadHiddenColumns} from '../../ui/components/column-choice';
 
 // ── Hoisted mock variables ─────────────────────────────────────────────
 const {
@@ -346,8 +347,8 @@ describe('Objects Component', () => {
     test('initial render and data fetch', async () => {
         const {unmount} = setup();
         await waitForLoad();
-        expect(screen.getByText('Status')).toBeInTheDocument();
-        expect(screen.getByText('Object')).toBeInTheDocument();
+        expect(screen.getByRole('columnheader', {name: /^Status/})).toBeInTheDocument();
+        expect(screen.getByRole('columnheader', {name: /^Object/})).toBeInTheDocument();
         expect(screen.getByRole('table')).toBeInTheDocument();
         expect(mockRetainEventReception).toHaveBeenCalledWith('mock-token', expect.any(Array));
         // The instances of a node dropped are deleted: the list hears it, for its "?".
@@ -1549,7 +1550,8 @@ describe('Objects Component', () => {
             // Its progress, the actions tray says: no message of its own.
             await waitFor(() => expect(mockForceFlush).toHaveBeenCalled());
             expect(screen.queryByRole('status', {name: /requested/i})).not.toBeInTheDocument();
-            expect(screen.queryByRole('checkbox', {checked: true})).not.toBeInTheDocument();
+            // No row left selected (the columns chosen, ticked, are not rows).
+            expect(within(screen.getByRole('table', {name: 'Objects'})).queryByRole('checkbox', {checked: true})).not.toBeInTheDocument();
         });
 
         test('unfreeze succeeds on frozen object', async () => {
@@ -2858,5 +2860,134 @@ describe('Objects, the less common paths', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Close panel'}));
         await waitFor(() => expect(screen.queryByTestId('object-panel')).toBeNull());
         expect(screen.getByTestId('router-search')).not.toHaveTextContent('sel=');
+    });
+});
+
+describe('Objects, the columns chosen', () => {
+    const WIDE = {isWideScreen: true, isMobile: false};
+    const NARROW = {isWideScreen: false, isMobile: true};
+    const table = () => screen.getByRole('table', {name: 'Objects'});
+    const headers = () => within(table()).getAllByRole('columnheader').slice(1).map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+    const columns = () => screen.getByRole('group', {name: 'Columns'});
+    const box = (name) => within(columns()).getByRole('checkbox', {name});
+    const summary = () => screen.getByText('Columns').closest('summary');
+    const kept = () => localStorage.getItem('om3.columns');
+    // The cells of every row of the table, the namespace lines' spanned, as many as the header has.
+    const widths = () => within(table()).getAllByRole('row').slice(1)
+        .map((row) => [...row.children].reduce((n, cell) => n + (cell.colSpan || 1), 0));
+
+    beforeEach(() => {
+        // The token the page reads, and what the browser keeps of the columns.
+        Storage.prototype.getItem = function getItem(key) {
+            return key === 'authToken' ? 'mock-token' : originalGetItem.call(this, key);
+        };
+    });
+
+    afterEach(() => {
+        localStorage.removeItem('om3.columns');
+        // The columns chosen, kept for the page: none of a test to the next.
+        reloadHiddenColumns();
+    });
+
+    test('every column at first, each ticked; the object not to untick; the room lacking, still offered', async () => {
+        setup({}, '', WIDE);
+        await waitForLoad();
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology', 'Status', 'node1', 'node2']);
+        expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
+            .toEqual([['Object', true, true], ['Orchestrate', true, false], ['Topology', true, false],
+                ['Up', true, false], ['Status', true, false], ['Nodes', true, false]]);
+        expect(summary()).toHaveTextContent('ColumnsAll');
+        cleanup();
+        // Narrow, no orchestrate nor nodes for want of room, yet to choose of.
+        setup({}, '', NARROW);
+        await waitForLoad();
+        expect(headers()).toEqual(['Object', 'Up', 'Status']);
+        expect(within(columns()).getAllByRole('checkbox')).toHaveLength(6);
+    });
+
+    test('one unticked, gone, its cells with it; the count said; kept for the list in the browser, shown all again', async () => {
+        const {unmount} = setup({}, '', WIDE);
+        await waitForLoad();
+        fireEvent.click(box('Status'));
+        fireEvent.click(box('Nodes'));
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology']);
+        expect(rowCells(objectRow('test-ns/svc/test1'))).toHaveLength(4);
+        expect(new Set(widths())).toEqual(new Set([4]));
+        expect(summary()).toHaveTextContent('Columns4 of 6');
+        expect(JSON.parse(kept())).toEqual({'objects.services': ['status', 'nodes']});
+        unmount();
+        // Opened again, read back from the browser; All, of the same columns, the same choice.
+        reloadHiddenColumns();
+        setup({}, '?list=any', WIDE);
+        await waitForLoad();
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology']);
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology', 'Status', 'node1', 'node2']);
+        // The gap before the nodes a cell of its own.
+        expect(new Set(widths())).toEqual(new Set([8]));
+        expect(kept()).toBeNull();
+    });
+
+    test('a list of other columns, a choice of its own', async () => {
+        setup({objectStatus: {'ns/vol/v': {avail: 'up', topology: 'failover'}}, objectInstanceStatus: {}}, '?list=volumes', WIDE);
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+            .toEqual(['Object', 'Topology', 'Size', 'Used', 'Up', 'Status', 'Nodes']);
+        fireEvent.click(box('Used'));
+        expect(headers()).toEqual(['Object', 'Topology', 'Size', 'Status']);
+        expect(JSON.parse(kept())).toEqual({'objects.volumes': ['used']});
+        cleanup();
+        setup({objectStatus: {'ns/sec/s': {avail: 'n/a'}}, objectInstanceStatus: {}}, '?list=secrets', WIDE);
+        await waitForLoad();
+        expect(headers()).toEqual(['Object', 'Keys', 'Size', 'Shared with']);
+        fireEvent.click(box('Shared with'));
+        expect(headers()).toEqual(['Object', 'Keys', 'Size']);
+        expect(rowCells(objectRow('ns/sec/s'))).toHaveLength(4);
+        expect(JSON.parse(kept())).toEqual({'objects.volumes': ['used'], 'objects.keys': ['share']});
+    });
+
+    test('narrow, the orchestrate or the topology hidden: gone from the badge by the path too; the up hidden, its column', async () => {
+        setup({objectStatus: {'ns/svc/fo': {avail: 'up', orchestrate: 'ha', topology: 'failover', up_instances_count: 1}}, objectInstanceStatus: {}},
+            '', NARROW);
+        await waitForLoad();
+        const badge = () => rowCells(objectRow('ns/svc/fo'))[1].querySelector('[data-mark="orchestrate"]');
+        expect(badge()).toHaveAccessibleName('Orchestrate: ha, Topology: failover');
+        fireEvent.click(box('Orchestrate'));
+        expect(badge()).toHaveAccessibleName('Topology: failover');
+        expect(badge()).toHaveTextContent('failover');
+        fireEvent.click(box('Topology'));
+        expect(badge()).toBeNull();
+        fireEvent.click(box('Up'));
+        expect(headers()).toEqual(['Object', 'Status']);
+        expect(rowCells(objectRow('ns/svc/fo'))).toHaveLength(3);
+    });
+
+    test('the column sorted on hidden: sorted on the object again, and still once shown back', async () => {
+        setup({}, '', WIDE);
+        await waitForLoad();
+        const header = (name) => within(table()).getByRole('button', {name: new RegExp(`^${name}`)}).closest('th');
+        fireEvent.click(within(header('Status')).getByRole('button'));
+        expect(objectNamesInOrder()[0]).toBe('test-ns/svc/test2');
+        fireEvent.click(box('Status'));
+        expect(header('Object')).toHaveAttribute('aria-sort', 'ascending');
+        expect(objectNamesInOrder()[0]).toBe('root/svc/test3');
+        fireEvent.click(box('Status'));
+        expect(header('Status')).toHaveAttribute('aria-sort', 'none');
+        expect(objectNamesInOrder()[0]).toBe('root/svc/test3');
+        // An instance's column, the nodes hidden.
+        fireEvent.click(within(header('node2')).getByRole('button'));
+        expect(objectNamesInOrder()[0]).toBe('test-ns/svc/test1');
+        fireEvent.click(box('Nodes'));
+        expect(header('Object')).toHaveAttribute('aria-sort', 'ascending');
+        expect(objectNamesInOrder()[0]).toBe('root/svc/test3');
+    });
+
+    test('wide, the picker at the head of the rail, by the count', async () => {
+        setup({}, '', {...WIDE, hasRail: true});
+        await waitForLoad();
+        expect(columns().closest('[data-column-picker]').parentElement).toHaveTextContent(/^6 objects/);
+        expect(within(screen.getByRole('complementary')).getByRole('group', {name: 'Columns'})).toBe(columns());
+        fireEvent.click(box('Topology'));
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Status', 'node1', 'node2']);
     });
 });

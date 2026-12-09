@@ -33,6 +33,7 @@ import {InstanceLink, ResourceSessionLinks} from "./RecordLinks";
 import {BADGE} from "./ObjectCells";
 import {rangeSelect, withShift} from "../app/range-select";
 import {useShareCheckedRows} from "../app/checked-rows";
+import {useColumnChoice} from "./ColumnPicker";
 
 
 /*
@@ -52,7 +53,8 @@ import {useShareCheckedRows} from "../app/checked-rows";
  * kept out by Problems only, which keeps the other resources down and those in warn.
  * The table scaled down to its room a step at a time, the least missed first: the
  * flags dropped; the label dropped; the type a badge by the resource; the node a
- * badge by the object.
+ * badge by the object. The columns chosen besides (ColumnPicker), the object and the
+ * resource always: one hidden, gone at every step, its badge too.
  */
 
 /** The words of why a resource down is no issue (quietReason). */
@@ -85,9 +87,9 @@ export const resourceLayout = (step) => ({
 
 /** The columns of a layout, after the checkbox, each the key it sorts by and its title. */
 export const resourceColumns = (layout) => [
-    {key: "object", labelKey: "resources.columns.object"},
+    {key: "object", labelKey: "resources.columns.object", fixed: true},
     ...(layout.nodeColumn ? [{key: "node", labelKey: "common.node"}] : []),
-    {key: "rid", labelKey: "resources.columns.resource"},
+    {key: "rid", labelKey: "resources.columns.resource", fixed: true},
     ...(layout.typeColumn ? [{key: "type", labelKey: "common.type"}] : []),
     {key: "status", labelKey: "common.status"},
     ...(layout.flags ? [{key: "flags", labelKey: "resources.columns.flags"}] : []),
@@ -307,8 +309,35 @@ const Resources = () => {
         observer.observe(element);
         return () => observer.disconnect();
     }, [drawnPage]);
+    // The columns chosen, of all the list has; one hidden or shown again, the whole table tried again.
+    const allColumns = useMemo(
+        () => resourceColumns(resourceLayout(0)).map((c) => ({...c, label: t(c.labelKey)})),
+        [t]
+    );
+    const {hidden, shown: showsColumn, picker} = useColumnChoice("resources", allColumns);
+    const hiddenKey = hidden.join();
+    // The column sorted on hidden: sorted on the object again, not by what is not seen.
+    useEffect(() => {
+        if (hidden.includes(sortColumn)) {
+            setSortColumn("object");
+            setSortDirection("asc");
+        }
+    }, [hidden, sortColumn]);
+    const firstChoice = useRef(true);
+    useLayoutEffect(() => {
+        if (firstChoice.current) {
+            firstChoice.current = false;
+            return;
+        }
+        setStep(0);
+    }, [hiddenKey]);
     const layout = resourceLayout(step);
-    const columns = resourceColumns(layout);
+    const columns = resourceColumns(layout).filter((c) => showsColumn(c.key));
+    // A column shown: chosen, and with room for it; its badge, chosen, without.
+    const nodeColumn = layout.nodeColumn && showsColumn("node");
+    const nodeBadge = !layout.nodeColumn && showsColumn("node");
+    const typeColumn = layout.typeColumn && showsColumn("type");
+    const typeBadge = !layout.typeColumn && showsColumn("type");
 
     const sortBy = (column) => {
         if (sortColumn === column) setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
@@ -351,6 +380,8 @@ const Resources = () => {
         />
     );
     const count = <span className="text-ink-muted tabular-nums">{t("resources.count", {shown: shown.length, total: lines.length})}</span>;
+    // The count, and beside it the columns chosen.
+    const countLine = <div className="flex flex-wrap items-center gap-3">{count}{picker}</div>;
     // Nothing selected, nothing to act on: how to select, in the place of the actions.
     const actions = selectedLines.length > 0 ? (
         <>
@@ -393,7 +424,7 @@ const Resources = () => {
                         <span className="ml-auto flex items-center gap-3">{actions}</span>
                     </div>
                 )}
-                {!hasRail && count}
+                {!hasRail && countLine}
                 {error && (
                     <Alert action={<Button size="sm" onClick={() => setRead((n) => n + 1)}>{t("common.retry")}</Button>}>
                         {t("resources.loadError", {message: error})}
@@ -434,35 +465,35 @@ const Resources = () => {
                                     <span className="inline-flex items-center gap-1.5">
                                         <CrossLink kind="object" id={l.object}>{l.object}</CrossLink>
                                         {/* No room for its column, the node a badge by the object, opening the instance (resourceLayout). */}
-                                        {!layout.nodeColumn && <InstanceLink path={l.object} node={l.hostNode} label={l.node}/>}
+                                        {nodeBadge && <InstanceLink path={l.object} node={l.hostNode} label={l.node}/>}
                                     </span>
                             </Cell>
-                            {layout.nodeColumn && <Cell className="whitespace-nowrap"><InstanceLink path={l.object} node={l.hostNode} label={l.node}/></Cell>}
+                            {nodeColumn && <Cell className="whitespace-nowrap"><InstanceLink path={l.object} node={l.hostNode} label={l.node}/></Cell>}
                             <Cell className="whitespace-nowrap">
                                     <span className="inline-flex items-center gap-1.5">
                                         <CrossLink kind="resource" id={resourceId(l.object, l.rid, l.hostNode)}>{l.rid}</CrossLink>
                                         <ResourceSessionLinks path={l.object} rid={l.rid} node={l.hostNode} type={l.type}/>
                                         {/* No room for its column, the type a badge by the resource (resourceLayout). */}
-                                        {!layout.typeColumn && l.type && <span className={BADGE}>{l.type}</span>}
+                                        {typeBadge && l.type && <span className={BADGE}>{l.type}</span>}
                                     </span>
                             </Cell>
-                            {layout.typeColumn && <Cell className="text-ink-muted">{l.type}</Cell>}
-                            <Cell className="whitespace-nowrap">
+                            {typeColumn && <Cell className="text-ink-muted">{l.type}</Cell>}
+                            {showsColumn("status") && <Cell className="whitespace-nowrap">
                                     <span className="inline-flex items-center gap-1.5">
                                         <StatusMark state={toObjectState(l.status)} label={l.status || t("instance.unknown")} muted={l.quiet !== null}/>
                                         <span className={l.quiet ? "text-ink-muted" : undefined}>{l.status || "–"}</span>
                                         {l.quiet && <span className="text-ink-muted">· {t(QUIET_WORDS[l.quiet])}</span>}
                                         {l.notProvisioned && <span className="text-state-warn">{t("resources.notProvisioned")}</span>}
                                     </span>
-                            </Cell>
+                            </Cell>}
                             {/* On one line, and the label no narrower than a few words: not fitting, dropped (resourceLayout). */}
-                            {layout.flags && <Cell className="whitespace-nowrap text-ink-muted">
+                            {layout.flags && showsColumn("flags") && <Cell className="whitespace-nowrap text-ink-muted">
                                 {[
                                     ...l.flags.map((f) => t(`resources.flags.${f}`)),
                                     ...(l.restarts === undefined ? [] : [t("resources.restarts", {count: l.restarts})]),
                                 ].join(", ") || "–"}
                             </Cell>}
-                            {layout.label && <Cell className="min-w-40 break-all">{l.label}</Cell>}
+                            {layout.label && showsColumn("label") && <Cell className="min-w-40 break-all">{l.label}</Cell>}
                         </Row>
                     ))}
                     <MoreRows rows={drawn} colSpan={columns.length + 1}/>
@@ -479,6 +510,7 @@ const Resources = () => {
                         <>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{refresh}{count}</div>
                             {problems}
+                            <div>{picker}</div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{actions}</div>
                         </>
                     )}

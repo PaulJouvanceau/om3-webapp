@@ -72,6 +72,43 @@ describe('NodeRow Component', () => {
         expect(within(screen.getByRole('row', {name: /Node node1 row/i})).getAllByText('?')).toHaveLength(2);
     });
 
+    describe('the columns hidden by the user', () => {
+        test('their cells gone; the name and the checkbox ever there', () => {
+            render(<NodeRow {...defaultProps} info={{env: 'PRD', labels: {a: '1'}}} hidden={['state', 'load_15m', 'labels', 'updated_at']}/>);
+            const cells = within(screen.getByRole('row', {name: /Node node1 row/i})).getAllByRole('cell');
+            // The checkbox, the name, score, memory, swap, version, env, booted.
+            expect(cells).toHaveLength(8);
+            expect(screen.queryByText('running')).not.toBeInTheDocument();
+            expect(screen.queryByText('a=1')).not.toBeInTheDocument();
+        });
+
+        test('scaled down: no badge, mark, date or figure standing in for them either', () => {
+            render(<NodeRow {...defaultProps} info={{env: 'PRD'}} layout={nodeLayout(5)} commonVersion="v1.2.4"
+                hidden={['env', 'version', 'booted_at', 'score', 'swap_avail']}
+                status={{...defaultProps.status, booted_at: '2023-01-01T10:00:00Z'}} monitor={{state: 'idle', updated_at: '2023-01-01T11:59:00Z'}}/>);
+            const cells = within(screen.getByRole('row', {name: /Node node1 row/i})).getAllByRole('cell');
+            expect(cells).toHaveLength(4);
+            expect(screen.queryByText('PRD')).not.toBeInTheDocument();
+            expect(cells[1].querySelector('[data-dates]')).toHaveTextContent(/^updated .+$/);
+            expect(screen.queryByRole('img', {name: /^Agent /})).not.toBeInTheDocument();
+            expect(cells[3].querySelector('[data-metrics]')).toHaveTextContent(/^load1.5mem60%$/);
+        });
+
+        test('scaled down, every figure and date hidden: no cell of them', () => {
+            render(<NodeRow {...defaultProps} layout={nodeLayout(5)} hidden={['score', 'load_15m', 'mem_avail', 'swap_avail', 'booted_at', 'updated_at']}/>);
+            const cells = within(screen.getByRole('row', {name: /Node node1 row/i})).getAllByRole('cell');
+            expect(cells).toHaveLength(3);
+            expect(cells[1].querySelector('[data-dates]')).toBeNull();
+        });
+
+        test('reporting nothing: a "?" for each column shown', () => {
+            render(<NodeRow {...defaultProps} stats={undefined} status={undefined} monitor={undefined} hidden={['state', 'labels', 'env']}/>);
+            const row = screen.getByRole('row', {name: /Node node1 row/i});
+            expect(within(row).getAllByRole('cell')).toHaveLength(9);
+            expect(within(row).getAllByText('?')).toHaveLength(7);
+        });
+    });
+
     test('renders nodename correctly', () => {
         render(<NodeRow {...defaultProps} />);
         expect(screen.getByText('node1')).toBeInTheDocument();
