@@ -4,6 +4,7 @@ import {EventSourcePolyfill} from "event-source-polyfill";
 import {useTranslation} from "react-i18next";
 import i18n from "../i18n";
 import {URL_NETWORK, URL_NODE_EVENT, URL_POOL} from "../config/apiPath.js";
+import {EVENT_STREAM_HEARTBEAT_TIMEOUT} from "../config/eventStream.js";
 import logger from "../utils/logger.js";
 import {childrenDown} from "../app/statusboard";
 import {meshLinks} from "../app/heartbeat-mesh";
@@ -239,6 +240,7 @@ function useSidebarEventState(enabled) {
             source = new EventSourcePolyfill(SIDEBAR_EVENTS_URL, {
                 headers: {Authorization: `Bearer ${token}`},
                 withCredentials: true,
+                heartbeatTimeout: EVENT_STREAM_HEARTBEAT_TIMEOUT,
             });
             for (const type of SIDEBAR_EVENTS) {
                 source.addEventListener(type, onEvent(type, source));

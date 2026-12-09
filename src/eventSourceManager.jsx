@@ -2,6 +2,7 @@ import useEventStore from './hooks/useEventStore.js';
 import useEventLogStore from './hooks/useEventLogStore.js';
 import {EventSourcePolyfill} from 'event-source-polyfill';
 import {URL_NODE_EVENT, URL_OBJECT} from './config/apiPath.js';
+import {EVENT_STREAM_HEARTBEAT_TIMEOUT} from './config/eventStream.js';
 import logger from './utils/logger.js';
 import {onPageLeave} from './utils/pageLifecycle.js';
 import {authFetch, renewSession} from './services/auth-fetch.js';
@@ -790,6 +791,7 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
             Authorization: `Bearer ${token}`,
         },
         withCredentials: true,
+        heartbeatTimeout: EVENT_STREAM_HEARTBEAT_TIMEOUT,
     });
 
     // Attach cleanup function for testing
@@ -1090,6 +1092,7 @@ export const createLoggerEventSource = (url, token, filters) => {
             Authorization: `Bearer ${token}`,
         },
         withCredentials: true,
+        heartbeatTimeout: EVENT_STREAM_HEARTBEAT_TIMEOUT,
     });
 
     // Attach cleanup function for testing

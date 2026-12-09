@@ -88,13 +88,21 @@ const KEY_KIND_ACTIONS = {
 export const isKeyKindAction = (kind, name) => (KEY_KIND_ACTIONS[kind] ?? []).includes(name);
 
 /**
+ * The actions of the cluster object, the cluster's on all the nodes (`om cluster
+ * freeze`): no start, stop, provision nor delete of an object, none offered.
+ */
+export const CLUSTER_OBJECT_ACTIONS = ["freeze", "unfreeze"];
+
+/**
  * Of the object `actions`, the ones of the menu of an object of `kind`: the ones
  * of its kind, without abort, which the badge of the orchestration in progress
- * offers instead.
+ * offers instead. The cluster object's, the cluster's alone: those it cannot take
+ * left out of its menu, not shown and greyed.
  */
 export const objectActionsFor = (kind, actions = OBJECT_ACTIONS) => actions.filter((a) => a.name !== "abort"
     && (!a.kinds || a.kinds.includes(kind))
-    && (!KEY_KINDS.includes(kind) || isKeyKindAction(kind, a.name)));
+    && (!KEY_KINDS.includes(kind) || isKeyKindAction(kind, a.name))
+    && (kind !== "ccfg" || CLUSTER_OBJECT_ACTIONS.includes(a.name)));
 
 export const INSTANCE_ACTIONS = [
     // Operator, the instance: its state, its orchestration, what its volumes and

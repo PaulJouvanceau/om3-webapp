@@ -3,6 +3,7 @@ import {EventSourcePolyfill} from 'event-source-polyfill';
 import useEventStore from '../hooks/useEventStore.js';
 import useEventLogStore from '../hooks/useEventLogStore.js';
 import {URL_NODE_EVENT, URL_OBJECT} from '../config/apiPath.js';
+import {EVENT_STREAM_HEARTBEAT_TIMEOUT} from '../config/eventStream.js';
 import {renewSession} from '../services/auth-fetch.js';
 import {vi, beforeAll, afterAll, beforeEach, afterEach, describe, test, expect} from 'vitest';
 
@@ -240,6 +241,16 @@ describe('eventSourceManager', () => {
             eventSourceManager.configureEventSource('fake-token');
             expect(EventSourcePolyfill.mock.calls[0][0]).toContain('cache=true');
             expect(EventSourcePolyfill.mock.calls[0][0]).not.toContain('path=');
+        });
+
+        test('should not close a quiet stream at the polyfill default 45s, the daemon sending no keepalive', () => {
+            eventSourceManager.configureEventSource('fake-token');
+            expect(EventSourcePolyfill.mock.calls[0][1].heartbeatTimeout).toBe(EVENT_STREAM_HEARTBEAT_TIMEOUT);
+
+            vi.clearAllMocks();
+            eventSourceManager.createLoggerEventSource(URL_NODE_EVENT + '?filter=ObjectStatusUpdated', 'fake-token', ['ObjectStatusUpdated']);
+            expect(EventSourcePolyfill.mock.calls[0][1].heartbeatTimeout).toBe(EVENT_STREAM_HEARTBEAT_TIMEOUT);
+            expect(EVENT_STREAM_HEARTBEAT_TIMEOUT).toBeGreaterThan(45000);
         });
 
         test('should handle missing token in configureEventSource and startEventReception', () => {

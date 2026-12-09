@@ -1,5 +1,5 @@
 import i18n from '../../i18n';
-import {actionLabel, NODE_ACTIONS, OBJECT_ACTIONS, INSTANCE_ACTIONS, RESOURCE_ACTIONS, objectActionsFor, isKeyKindAction, instanceActionsFor, CLUSTER_INSTANCE_ACTIONS} from '../actions';
+import {actionLabel, NODE_ACTIONS, OBJECT_ACTIONS, INSTANCE_ACTIONS, RESOURCE_ACTIONS, objectActionsFor, isKeyKindAction, instanceActionsFor, CLUSTER_INSTANCE_ACTIONS, CLUSTER_OBJECT_ACTIONS} from '../actions';
 
 describe('actionLabel', () => {
     afterEach(async () => {
@@ -76,6 +76,13 @@ describe('objectActionsFor the key kinds', () => {
     test('a registry and a store, as om registry and om store: deleted or purged, nothing started', () => {
         expect(names('registry')).toEqual(['delete', 'purge']);
         expect(names('store')).toEqual(['delete', 'purge']);
+    });
+});
+
+describe('objectActionsFor, the cluster object', () => {
+    test('the cluster object: freeze and unfreeze alone, the actions it cannot take left out, not greyed', () => {
+        expect(objectActionsFor('ccfg').map((a) => a.name)).toEqual(CLUSTER_OBJECT_ACTIONS);
+        expect(CLUSTER_OBJECT_ACTIONS).toEqual(['freeze', 'unfreeze']);
     });
 });
 
