@@ -3,9 +3,9 @@ import {useTranslation} from "react-i18next";
 import {URL_NETWORK} from "../config/apiPath.js";
 import {authFetch} from "../services/auth-fetch.js";
 import logger from '../utils/logger.js';
-import {Table, HeaderRow, SortHeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
+import {Table, HeaderRow, HeaderCell, SortHeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
 import {UsageBar} from "../ui/components/UsageBar";
-import {usePanelSearch} from "../app/panel-search";
+import {usePanelSearch, usePeek} from "../app/panel-search";
 import {NetworkDetailPanel} from "./RecordPanels";
 import {NetworkWizard} from "./NetworkWizard";
 import {useNetworkChanges} from "./NetworkPanel";
@@ -15,10 +15,14 @@ import {useGrants} from "../hooks/useGrants";
 import {useClusterNodes} from "../hooks/usePgUsage";
 import {useSettle} from "../hooks/useSettle";
 import {useColumnChoice} from "./ColumnPicker";
+import {CrossLink} from "../app/CrossLink";
+import {useObjectSelection} from "./ObjectSelection";
 
 // The name of a network, fixed: a row is never left without what it is.
 const COLUMNS = [
     {key: "name", labelKey: "common.name", fixed: true},
+    // The object defining it, system/network/<name>; none, a section of the cluster configuration.
+    {key: "object", labelKey: "networks.columns.object"},
     {key: "type", labelKey: "common.type"},
     {key: "network", labelKey: "networks.columns.network"},
     {key: "usage", labelKey: "networks.columns.usage"},
@@ -97,6 +101,8 @@ const Network = () => {
             let diff = 0;
             if (sortColumn === "name") {
                 diff = a.name.localeCompare(b.name);
+            } else if (sortColumn === "object") {
+                diff = (a.path || "").localeCompare(b.path || "");
             } else if (sortColumn === "type") {
                 diff = a.type.localeCompare(b.type);
             } else if (sortColumn === "network") {
@@ -131,23 +137,33 @@ const Network = () => {
         }
     };
 
+    // The networks an object defines, as the Objects page lists them: selected, acted on
+    // together; opened, their object. Those of a section, their panel.
+    const peek = usePeek();
+    const objectPaths = useMemo(() => sortedNetworks.map((n) => n.path).filter(Boolean), [sortedNetworks]);
+    const objects = useObjectSelection(objectPaths);
+    const boxes = objects.selectAll !== null;
+
     return (
         <div ref={containerRef} className="p-4 space-y-3">
-            {/* The columns chosen; for root, the new network at the end of the line. */}
+            {/* The columns chosen, the objects selected and their actions; for root, the new network at the end of the line. */}
             <div className="flex flex-wrap items-center gap-3">
                 {picker}
+                {objects.tools}
                 {isRoot && (
                     <Button className="ml-auto" size="sm" variant="create" icon={<PlusIcon className="h-4 w-4"/>} onClick={() => setAdding(true)}>
                         {t("networks.add")}
                     </Button>
                 )}
             </div>
+            {objects.feedback}
             {/* A card a network on a phone, as the pools: its four columns wider than the
                 window, its usage cut off at the edge, scrolled to with nothing saying so. */}
             <Table sticky cards>
                 <caption className="sr-only">{t("networks.caption")}</caption>
                 <thead>
                     <HeaderRow>
+                        {boxes && <HeaderCell className="w-8">{objects.selectAll}</HeaderCell>}
                         {columns.map(({key, labelKey}) => (
                             <SortHeaderCell
                                 key={key}
@@ -163,21 +179,26 @@ const Network = () => {
                     {sortedNetworks.map((network) => (
                         <Row
                             key={network.name}
-                            onActivate={() => select(network.name)}
-                            selected={sel === network.name}
+                            onActivate={network.path ? () => peek("object", network.path) : () => select(network.name)}
+                            selected={network.path ? objects.selected.includes(network.path) : sel === network.name}
                         >
+                            {boxes && <Cell className="w-8">{network.path && objects.checkbox(network.path)}</Cell>}
                             <Cell className="font-medium">{network.name}</Cell>
+                            {showsColumn("object") && <Cell className="whitespace-nowrap">{network.path
+                                    ? <CrossLink kind="object" id={network.path}>{network.path}</CrossLink>
+                                    : <span className="text-ink-muted" title={t("networks.sectionOnly")}>–</span>}</Cell>}
                             {showsColumn("type") && <Cell>{network.type}</Cell>}
                             {showsColumn("network") && <Cell>{network.network}</Cell>}
                             {showsColumn("usage") && <Cell numeric><Usage network={network}/></Cell>}
                         </Row>
                     ))}
                     {sortedNetworks.length === 0 && (
-                        <EmptyRow colSpan={columns.length}>{t("networks.empty")}</EmptyRow>
+                        <EmptyRow colSpan={columns.length + (boxes ? 1 : 0)}>{t("networks.empty")}</EmptyRow>
                     )}
                 </tbody>
             </Table>
 
+            {objects.dialog}
             <NetworkDetailPanel name={sel} tab={tab} onTabChange={setTab} onClose={() => select(undefined)} onDeleted={deleted}/>
             {adding && <NetworkWizard networks={networks} nodes={nodes} onClose={() => setAdding(false)} onSaved={added}/>}
         </div>

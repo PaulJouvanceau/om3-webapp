@@ -258,6 +258,44 @@ describe('Pools Component', () => {
         mockGrants.value = {};
     });
 
+    test('the object defining one, linked; one of a section of the cluster configuration, none', async () => {
+        mockGet.mockResolvedValue({data: {items: [{...mockPools[0], path: 'system/pool/pool1'}, mockPools[1]]}});
+        render(<Pools/>, {wrapper: MemoryRouter});
+        const link = await screen.findByRole('button', {name: 'system/pool/pool1'});
+        expect(link.closest('tr')).toHaveTextContent('pool1');
+        const other = screen.getAllByRole('row').find((r) => r !== link.closest('tr') && within(r).queryAllByRole('cell').length > 1);
+        // After the box selecting an object, none of a section.
+        expect(within(other).getAllByRole('cell')[2]).toHaveTextContent(/^–$/);
+        expect(within(other).getAllByRole('cell')[2].querySelector('span')).toHaveAttribute('title', 'A section of the cluster configuration');
+    });
+
+    test('a pool an object defines, a row of the object: selected, acted on as on the Objects page; opened, the object', async () => {
+        mockGet.mockResolvedValue({data: {items: [{...mockPools[0], path: 'system/pool/pool1'}, mockPools[1]]}});
+        const Where = () => <output data-testid="where">{decodeURIComponent(useLocation().search)}</output>;
+        render(<MemoryRouter initialEntries={['/pools']}><Pools/><Where/></MemoryRouter>);
+        const link = await screen.findByRole('button', {name: 'system/pool/pool1'});
+        const objectRow = link.closest('tr');
+        const sectionRow = screen.getByText('pool2').closest('tr');
+        // A box for the object alone; how to select said.
+        expect(within(sectionRow).queryByRole('checkbox')).toBeNull();
+        expect(screen.getByText('Select objects to act on them')).toBeInTheDocument();
+        fireEvent.click(within(objectRow).getByRole('checkbox', {name: 'Select object system/pool/pool1'}));
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Actions'}));
+        const enabled = screen.getAllByRole('menuitem').filter((i) => !i.disabled).map((i) => i.textContent);
+        expect(enabled.some((text) => /Delete/.test(text))).toBe(true);
+        expect(enabled.some((text) => /Purge/.test(text))).toBe(true);
+        expect(enabled.some((text) => /^Start/.test(text))).toBe(false);
+        fireEvent.keyDown(document.activeElement, {key: 'Escape'});
+        // The box ticked, the row not opened; the row clicked, its object.
+        expect(screen.getByTestId('where')).not.toHaveTextContent('peek=');
+        fireEvent.click(within(objectRow).getAllByRole('cell')[1]);
+        expect(screen.getByTestId('where')).toHaveTextContent('peek=object:system/pool/pool1');
+        // A pool of a section, its own panel.
+        fireEvent.click(within(sectionRow).getAllByRole('cell')[1]);
+        expect(screen.getByTestId('where')).toHaveTextContent('sel=pool2');
+    });
+
     test('renders table headers correctly', async () => {
         mockGet.mockResolvedValueOnce({data: {items: []}});
 
@@ -265,7 +303,7 @@ describe('Pools Component', () => {
 
         await waitFor(() => {
             const headers = screen.getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
-            expect(headers).toEqual(['Name', 'Type', 'Volume count', 'Usage', 'Head']);
+            expect(headers).toEqual(['Name', 'Object', 'Type', 'Volume count', 'Usage', 'Head']);
         });
         // Default sort: name ascending, the other columns unsorted
         expect(header('Name')).toHaveAttribute('aria-sort', 'ascending');
@@ -833,9 +871,9 @@ describe('Pools, the columns chosen', () => {
     test('every column at first, each ticked; the name not to untick', async () => {
         render(<Pools/>, {wrapper: MemoryRouter});
         await screen.findByText('pool1');
-        expect(headers()).toEqual(['Name', 'Type', 'Volume count', 'Usage', 'Head']);
+        expect(headers()).toEqual(['Name', 'Object', 'Type', 'Volume count', 'Usage', 'Head']);
         expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
-            .toEqual([['Name', true, true], ['Type', true, false], ['Volume count', true, false], ['Usage', true, false], ['Head', true, false]]);
+            .toEqual([['Name', true, true], ['Object', true, false], ['Type', true, false], ['Volume count', true, false], ['Usage', true, false], ['Head', true, false]]);
         expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
     });
 
@@ -844,17 +882,17 @@ describe('Pools, the columns chosen', () => {
         await screen.findByText('pool1');
         fireEvent.click(box('Usage'));
         fireEvent.click(box('Type'));
-        expect(headers()).toEqual(['Name', 'Volume count', 'Head']);
-        expect(rows()[0]).toEqual(['pool1', '5', 'node1']);
-        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns3 of 5');
+        expect(headers()).toEqual(['Name', 'Object', 'Volume count', 'Head']);
+        expect(rows()[0]).toEqual(['pool1', '–', '5', 'node1']);
+        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns4 of 6');
         expect(JSON.parse(kept['om3.columns'])).toEqual({pools: ['usage', 'type']});
         unmount();
         reloadHiddenColumns();
         render(<Pools/>, {wrapper: MemoryRouter});
         await screen.findByText('pool1');
-        expect(headers()).toEqual(['Name', 'Volume count', 'Head']);
+        expect(headers()).toEqual(['Name', 'Object', 'Volume count', 'Head']);
         fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
-        expect(headers()).toEqual(['Name', 'Type', 'Volume count', 'Usage', 'Head']);
+        expect(headers()).toEqual(['Name', 'Object', 'Type', 'Volume count', 'Usage', 'Head']);
         expect(kept['om3.columns']).toBeUndefined();
     });
 
@@ -864,7 +902,7 @@ describe('Pools, the columns chosen', () => {
         mockGet.mockResolvedValue({data: {items: []}});
         render(<Pools/>, {wrapper: MemoryRouter});
         const empty = await screen.findByText('No pools available.');
-        expect(empty.closest('td')).toHaveAttribute('colspan', '4');
+        expect(empty.closest('td')).toHaveAttribute('colspan', '5');
     });
 
     test('the column sorted on hidden: sorted on the name again', async () => {

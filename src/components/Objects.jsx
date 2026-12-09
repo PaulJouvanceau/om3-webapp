@@ -21,9 +21,10 @@ import {useMediaQuery} from "../ui/lib/media";
 import {REVERSED_PARAM, STATE_FIELDS, VALIDATION_KEY, configsCounted, countKept, fieldValues, fieldsOf, objectFacets, parseCount, reversedOf, stateKept, statesOf} from "../app/object-facets";
 import {useConfigValidations} from "../hooks/useConfigValidations";
 import {FilterRail, FilterToolbar} from "./FilterRail";
-import {BADGE, DatastoreCells, NotProvisionedMark, datastoreColumnsOf, OrchestrateBadge, PropertyCells, SideText, StatusMarks, volumeUsage} from "./ObjectCells";
+import {BADGE, CONFIG_KINDS, DatastoreCells, NotProvisionedMark, datastoreColumnsOf, OrchestrateBadge, PropertyCells, SideText, StatusMarks, volumeUsage} from "./ObjectCells";
 import {MoreRows, useRowsOnDemand} from "../ui/components/RowsOnDemand";
 import {VolumeSizesContext, useVolumeSizes} from "../hooks/useVolumeSizes";
+import {CONFIG_LISTS, ConfigFiguresContext, ConfigObjectCells, configColumnLabel, configColumnsOf, useConfigFigures} from "./ConfigObjectCells";
 import {ALL_LIST, OBJECT_LISTS, OBJECTS_TABS, listOfKind} from "../utils/objectLists";
 import {AlertTriangleIcon, BoltIcon, CheckIcon, InfoIcon, PlusIcon} from "../ui/icons";
 import {cachedReason, needsReason} from "../app/object-reason";
@@ -69,14 +70,23 @@ const parseObjectName = (objectName) => {
 /** The tab an object is listed in (objectLists). */
 const listOf = (objectName) => listOfKind(parseObjectName(objectName).kind);
 /** The kind a new object takes by default, from the tab it is created from. */
-const LIST_KIND = {services: "svc", volumes: "vol", configs: "cfg", secrets: "sec", users: "usr", registries: "registry", [ALL_LIST]: "svc"};
+const LIST_KIND = {services: "svc", volumes: "vol", configs: "cfg", secrets: "sec", users: "usr", registries: "registry", stores: "store", [ALL_LIST]: "svc"};
 /**
  * The lists of objects held on all the nodes, with no status nor placement: their
  * names and what holding keys they are (datastoreColumnsOf: their keys, how many,
  * how big, their share; the server of a registry, the url of a store), the status,
  * orchestrate, topology and node columns telling nothing, and no global state filter.
+ * The objects defining a pool, a network or an array too, their columns those of the
+ * pools, the networks and the arrays (ConfigObjectCells): none creatable from here.
  */
-const NAMES_ONLY_LISTS = ["configs", "secrets", "users", "registries"];
+const NAMES_ONLY_LISTS = ["configs", "secrets", "users", "registries", "stores", ...CONFIG_LISTS];
+
+/** The columns of a list of names only, past the object: its keys, or what its pools, networks or arrays are. */
+const namesOnlyColumnsOf = (list) => (CONFIG_LISTS.includes(list) ? configColumnsOf(list) : datastoreColumnsOf(list));
+/** The title of a column of a list of names only. */
+const namesOnlyColumnLabel = (t, list, column) => (CONFIG_LISTS.includes(list)
+    ? configColumnLabel(t, list, column)
+    : t(`objects.columns.${column}`));
 
 const selectObjectStatus = (state) => state.objectStatus;
 const selectObjectInstanceStatus = (state) => state.objectInstanceStatus;
@@ -179,10 +189,15 @@ const NARROW_PROPERTY_COLUMNS = [
  * The name the columns chosen of a list are kept by (useColumnChoice): one a set of
  * columns, the lists of the same set sharing it. The services and All, orchestrate and
  * topology; the volumes, their sizes; the configs, secrets and users, their keys; the
- * registries, their server too.
+ * registries, their server too; the stores, their type and url; the pools, the
+ * networks and the arrays, their own.
  */
 const choiceListOf = (list) => (list === "volumes" ? "objects.volumes"
     : list === "registries" ? "objects.registries"
+    : list === "stores" ? "objects.stores"
+    : list === "pools" ? "objects.pools"
+    : list === "networks" ? "objects.networks"
+    : list === "arrays" ? "objects.arrays"
     : NAMES_ONLY_LISTS.includes(list) ? "objects.keys"
     : "objects.services");
 
@@ -194,7 +209,7 @@ const choiceListOf = (list) => (list === "volumes" ? "objects.volumes"
 const choosableColumnsOf = (list, t) => [
     {key: "object", label: t("objects.columns.object"), fixed: true},
     ...(NAMES_ONLY_LISTS.includes(list)
-        ? datastoreColumnsOf(list).map((key) => ({key, label: t(`objects.columns.${key}`)}))
+        ? namesOnlyColumnsOf(list).map((key) => ({key, label: namesOnlyColumnLabel(t, list, key)}))
         : [
             ...[...propertyColumnsOf(list, false), ...NARROW_PROPERTY_COLUMNS].map(({key, labelKey}) => ({key, label: t(labelKey)})),
             {key: "status", label: t("common.status")},
@@ -481,13 +496,16 @@ function ObjectReason({objectName}) {
 /**
  * The badge of the orchestrate and the topology by the path, narrow, of those chosen
  * only (`parts`): both, the badge as ever; one hidden, the other alone; neither, none,
- * the datastore one with it.
+ * the datastore one with it. A pool, a network or an array object, its kind, as long as one is.
  */
 const ChosenOrchestrateBadge = ({objectName, parts}) => {
     const {t} = useTranslation();
     const orchestrate = useEventStore((s) => s.objectStatus?.[objectName]?.orchestrate);
     const topology = useEventStore((s) => s.objectStatus?.[objectName]?.topology);
-    if (parts.length === BADGE_PARTS.length) return <OrchestrateBadge objectName={objectName}/>;
+    // A pool, a network or an array object, its kind in their place, one of them chosen.
+    if (parts.length === BADGE_PARTS.length || (parts.length > 0 && CONFIG_KINDS.includes(parseObjectName(objectName).kind))) {
+        return <OrchestrateBadge objectName={objectName}/>;
+    }
     const shown = [
         parts.includes("orchestrate") && (orchestrate === "ha" || orchestrate === "start") && [t("objects.columns.orchestrate"), orchestrate],
         parts.includes("topology") && topology && [t("objects.columns.topology"), topology],
@@ -512,6 +530,7 @@ const TableRowComponent = React.memo(({
                                           badgeParts = BADGE_PARTS,
                                           isNarrow = false,
                                           namesOnly = false,
+                                          configList = null,
                                           columns,
                                           datastoreColumns,
                                       }) => {
@@ -557,7 +576,9 @@ const TableRowComponent = React.memo(({
                         </span>
                     )}
             </Cell>
-            {namesOnly && <DatastoreCells objectName={objectName} columns={datastoreColumns}/>}
+            {namesOnly && (configList
+                ? <ConfigObjectCells objectName={objectName} list={configList} columns={datastoreColumns}/>
+                : <DatastoreCells objectName={objectName} columns={datastoreColumns}/>)}
             {!namesOnly && columns.length > 0 && <PropertyCells objectName={objectName} narrow={isNarrow} columns={columns}/>}
             {!namesOnly && showStatus && (
                 <Cell className="whitespace-nowrap">
@@ -591,6 +612,7 @@ const TableRowComponent = React.memo(({
         prevProps.isNarrow === nextProps.isNarrow &&
         prevProps.columns === nextProps.columns &&
         prevProps.namesOnly === nextProps.namesOnly &&
+        prevProps.configList === nextProps.configList &&
         prevProps.datastoreColumns === nextProps.datastoreColumns &&
         prevProps.allNodes.length === nextProps.allNodes.length &&
         prevProps.allNodes.every((node, i) => node === nextProps.allNodes[i])
@@ -654,6 +676,11 @@ const Objects = () => {
     const rawSearchQuery = queryParams.get("name") || "";
     const list = OBJECTS_TABS.includes(queryParams.get("list")) ? queryParams.get("list") : OBJECT_LISTS[0];
     const namesOnly = NAMES_ONLY_LISTS.includes(list);
+    // The objects defining a pool, a network or an array: their figures read from the
+    // lists of the pools, the networks and the arrays while shown; created from their
+    // pages, not here.
+    const configList = CONFIG_LISTS.includes(list) ? list : null;
+    const {figures: configFigures, reader: configReader} = useConfigFigures(list);
     // Their objects have no status: no state to filter on. One the URL holds, from
     // another tab, is kept for it but filters nothing here.
     const hasState = !namesOnly;
@@ -1184,15 +1211,18 @@ const Objects = () => {
     // A new object, and the actions on the selection: over the table, or at the head of the rail.
     const listActions = (align) => (
         <>
-            {/* A link: a middle-click, or Ctrl, opens it in a new tab, beside the list. */}
-            <Link
-                to={createUrl(selectedNamespaces.length === 1 ? selectedNamespaces[0] : "root")}
-                state={{from: `${location.pathname}${location.search}`}}
-                className={cn(buttonClass("create", "sm"), selectionOnly)}
-            >
-                <PlusIcon className="h-4 w-4"/>
-                {t("createObject.open")}
-            </Link>
+            {/* A link: a middle-click, or Ctrl, opens it in a new tab, beside the list. None
+                for a pool, a network or an array, defined from their pages. */}
+            {configList === null && (
+                <Link
+                    to={createUrl(selectedNamespaces.length === 1 ? selectedNamespaces[0] : "root")}
+                    state={{from: `${location.pathname}${location.search}`}}
+                    className={cn(buttonClass("create", "sm"), selectionOnly)}
+                >
+                    <PlusIcon className="h-4 w-4"/>
+                    {t("createObject.open")}
+                </Link>
+            )}
             {/* Nothing selected, nothing to act on: how to select, in the place of the actions. */}
             {selectedObjects.length > 0 ? (
                 <>
@@ -1218,7 +1248,7 @@ const Objects = () => {
 
     // The nodes past a gap of their own: a column more.
     const nodeColumns = !namesOnly && showNodes ? allNodes.length : 0;
-    const datastoreColumns = useMemo(() => datastoreColumnsOf(list).filter(showsColumn), [list, showsColumn]);
+    const datastoreColumns = useMemo(() => namesOnlyColumnsOf(list).filter(showsColumn), [list, showsColumn]);
     const columnCount = namesOnly
         ? 2 + datastoreColumns.length
         : 2 + propertyColumns.length + (showStatus ? 1 : 0) + (nodeColumns > 0 ? nodeColumns + 1 : 0);
@@ -1230,6 +1260,8 @@ const Objects = () => {
     return (
         <NoteFixContext.Provider value={noteFix.ask}>
         <VolumeSizesContext.Provider value={volumeSizes}>
+        <ConfigFiguresContext.Provider value={configFigures}>
+            {configReader}
             <div ref={page} className={`flex h-full gap-6 p-4 ${LIST_PAGE}`}>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
                     {/* Wide, the actions and the pager at the head of the rail: their rows to the table. */}
@@ -1276,7 +1308,7 @@ const Objects = () => {
                                     onSort={() => sortBy("object")}
                                 />
                                 {namesOnly && datastoreColumns.map((column) => (
-                                    <HeaderCell key={column}>{t(`objects.columns.${column}`)}</HeaderCell>
+                                    <HeaderCell key={column}>{namesOnlyColumnLabel(t, list, column)}</HeaderCell>
                                 ))}
                                 {!namesOnly && propertyColumns.map(({key, labelKey, term}) => (
                                     <SortHeaderCell
@@ -1342,6 +1374,7 @@ const Objects = () => {
                                             badgeParts={badgeParts}
                                             isNarrow={isMobile}
                                             namesOnly={namesOnly}
+                                            configList={configList}
                                             columns={propertyColumnKeys}
                                             datastoreColumns={datastoreColumns}
                                         />}
@@ -1387,6 +1420,7 @@ const Objects = () => {
                     onClose={() => selectObject(undefined)}
                 />
             </div>
+        </ConfigFiguresContext.Provider>
         </VolumeSizesContext.Provider>
         </NoteFixContext.Provider>
     );

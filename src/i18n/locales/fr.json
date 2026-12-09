@@ -1421,7 +1421,8 @@
   "networks": {
     "columns": {
       "network": "Réseau",
-      "usage": "Utilisation"
+      "usage": "Utilisation",
+      "object": "Objet"
     },
     "caption": "Réseaux",
     "usageOf": "Utilisation de {{name}}",
@@ -1510,7 +1511,8 @@
       "used_one": "{{value}} utilisée",
       "used_other": "{{value}} utilisées",
       "free_one": "{{value}} libre",
-      "free_other": "{{value}} libres"
+      "free_other": "{{value}} libres",
+      "ofObject": "Configuré dans son objet réseau :"
     },
     "sketch": {
       "title": "Schéma",
@@ -1534,7 +1536,8 @@
       "routedLabel": "routé",
       "vxlanMesh": "maillage vxlan",
       "tunnelsAndRoutes": "tunnels et routes"
-    }
+    },
+    "sectionOnly": "Une section de la configuration du cluster"
   },
   "nodes": {
     "columns": {
@@ -1926,7 +1929,10 @@
       "namespaces": "Namespaces",
       "any": "Tous",
       "registries": "Registres",
-      "stores": "Dépôts"
+      "stores": "Dépôts",
+      "pools": "Pools",
+      "networks": "Réseaux",
+      "arrays": "Baies de stockage"
     },
     "columns": {
       "object": "Objet",
@@ -2022,7 +2028,8 @@
     "columns": {
       "volumeCount": "Nombre de volumes",
       "usage": "Utilisation",
-      "head": "Tête"
+      "head": "Tête",
+      "object": "Objet"
     },
     "caption": "Pools",
     "usageOf": "Utilisation de {{name}}",
@@ -2089,7 +2096,8 @@
       "inUse_one": "{{count}} de ses volumes subsiste : plus aucun pool ne le gère.",
       "inUse_other": "{{count}} de ses volumes subsistent : plus aucun pool ne les gère.",
       "deleteFailed": "Non supprimé : {{message}}",
-      "tray": "Supprimer le pool {{name}}"
+      "tray": "Supprimer le pool {{name}}",
+      "ofObject": "Configuré dans son objet pool :"
     },
     "sketch": {
       "title": "Schéma",
@@ -2114,7 +2122,8 @@
       "orphan": "orphelin",
       "unused": "aucun",
       "empty": "Aucun volume."
-    }
+    },
+    "sectionOnly": "Une section de la configuration du cluster"
   },
   "ui": {
     "policies": {
@@ -2256,7 +2265,10 @@
       "instance": "Instances",
       "resource": "Ressources",
       "registry": "Registres",
-      "store": "Dépôts"
+      "store": "Dépôts",
+      "pool": "Pools",
+      "array": "Baies de stockage",
+      "switch": "Commutateurs"
     }
   },
   "statusBoard": {
@@ -2456,7 +2468,10 @@
         "instance": "Instance",
         "resource": "Ressource",
         "registry": "Registre",
-        "store": "Dépôt"
+        "store": "Dépôt",
+        "pool": "Pool",
+        "array": "Baie de stockage",
+        "switch": "Commutateur"
       }
     },
     "moreOf": "Voir plus de {{kinds}}"
@@ -3503,7 +3518,8 @@
     "facts": {
       "endpoint": "Adresse",
       "user": "Utilisateur",
-      "pools": "Pools qui l'utilisent"
+      "pools": "Pools qui l'utilisent",
+      "definedIn": "Défini dans"
     },
     "panel": {
       "tabs": {
@@ -3527,7 +3543,8 @@
       "inUse_one": "{{count}} pool la nomme encore : ses volumes ne peuvent plus obtenir de disques.",
       "inUse_other": "{{count}} pools la nomment encore : leurs volumes ne peuvent plus obtenir de disques.",
       "deleteFailed": "Non supprimée : {{message}}",
-      "tray": "Supprimer la baie {{name}}"
+      "tray": "Supprimer la baie {{name}}",
+      "ofObject": "Configuré dans son objet baie :"
     },
     "wizard": {
       "title": "Nouvelle baie {{name}}",
@@ -3561,6 +3578,10 @@
       "trayEdit": "Modifier la baie {{name}}",
       "unchanged": "Rien n'a changé.",
       "rewrite": "Son type passe de {{from}} à {{to}} : sa section est réécrite et les clés de {{from}} supprimées."
+    },
+    "card": {
+      "cluster": "configuration du cluster",
+      "object": "objet {{path}}"
     }
   },
   "clusterView": {

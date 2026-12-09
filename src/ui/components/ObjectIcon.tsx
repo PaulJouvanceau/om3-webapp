@@ -162,6 +162,11 @@ const OM3_KINDS: Record<string, ObjectKind> = {
   store: "store",
   ccfg: "cluster",
   nscfg: "namespace",
+  // The objects of the system namespace defining what the cluster offers, as their records.
+  network: "network",
+  pool: "pool",
+  array: "array",
+  switch: "switch",
 };
 
 export function om3ObjectKind(kind: string | undefined): ObjectKind {

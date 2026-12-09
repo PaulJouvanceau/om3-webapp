@@ -97,7 +97,17 @@ describe('the network panel', () => {
     });
 
     afterEach(() => {
+        useMenuState.setState({objects: {}});
         vi.restoreAllMocks();
+    });
+
+    test('a network an object defines: its configuration there, linked, no section to edit', () => {
+        useMenuState.setState({objects: {'system/network/backend3': {avail: 'n/a'}}});
+        renderIn(<NetworkConfig name="backend3"/>);
+        expect(screen.getByText('Configured in its network object:')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'system/network/backend3'}));
+        expect(decodeURIComponent(screen.getByTestId('search').textContent)).toContain('peek=object:system/network/backend3');
+        expect(screen.queryByLabelText('Configuration of the network backend3')).toBeNull();
     });
 
     test('a count too large to be told exactly, as a power of two', () => {

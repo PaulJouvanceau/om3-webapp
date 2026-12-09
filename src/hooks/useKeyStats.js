@@ -5,7 +5,7 @@ import {parseObjectPath} from "../utils/objectUtils.jsx";
 import {authFetch} from "../services/auth-fetch.js";
 
 /** The kinds holding keys, whose keys are counted. */
-const KEYED_KINDS = ["cfg", "sec", "usr", "registry", "store"];
+const KEYED_KINDS = ["cfg", "sec", "usr", "registry", "store", "array", "switch"];
 
 /**
  * What the daemon publishes of the keys of an object holding keys, in its status

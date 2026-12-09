@@ -3,13 +3,13 @@ import {useTranslation} from "react-i18next";
 import {URL_POOL} from "../config/apiPath.js";
 import {authFetch} from "../services/auth-fetch.js";
 import logger from '../utils/logger.js';
-import {Table, HeaderRow, SortHeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
+import {Table, HeaderRow, HeaderCell, SortHeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
 import {Alert} from "../ui/components/Alert";
 import {Button} from "../ui/components/Button";
 import {Spinner} from "../ui/components/Spinner";
 import {UsageBar} from "../ui/components/UsageBar";
 import {PlusIcon} from "../ui/icons";
-import {usePanelSearch} from "../app/panel-search";
+import {usePanelSearch, usePeek} from "../app/panel-search";
 import {useGrants} from "../hooks/useGrants";
 import {usePoolChanges} from "../hooks/useLiveChanges";
 import {PoolDetailPanel} from "./RecordPanels";
@@ -17,6 +17,8 @@ import {PoolWizard} from "./PoolWizard";
 import {readNodes} from "./SectionConfig";
 import {useSettle} from "../hooks/useSettle";
 import {useColumnChoice} from "./ColumnPicker";
+import {CrossLink} from "../app/CrossLink";
+import {useObjectSelection} from "./ObjectSelection";
 
 /**
  * @typedef {Object} Pool
@@ -26,11 +28,14 @@ import {useColumnChoice} from "./ColumnPicker";
  * @property {number} [size]
  * @property {number} [used]
  * @property {string} [head]
+ * @property {string} [path] its object, system/pool/<name>, when one defines it rather than a section of the cluster configuration
  */
 
 // The name of a pool, fixed: a row is never left without what it is.
 const COLUMNS = [
     {key: "name", labelKey: "common.name", fixed: true},
+    // The object defining it, system/pool/<name>; none, a section of the cluster configuration.
+    {key: "object", labelKey: "pools.columns.object"},
     {key: "type", labelKey: "common.type"},
     {key: "volume_count", labelKey: "pools.columns.volumeCount"},
     {key: "usage", labelKey: "pools.columns.usage"},
@@ -148,6 +153,8 @@ const Pools = () => {
             let diff = 0;
             if (sortColumn === "name") {
                 diff = (a.name || '').localeCompare(b.name || '');
+            } else if (sortColumn === "object") {
+                diff = (a.path || '').localeCompare(b.path || '');
             } else if (sortColumn === "type") {
                 diff = (a.type || '').localeCompare(b.type || '');
             } else if (sortColumn === "volume_count") {
@@ -204,17 +211,27 @@ const Pools = () => {
 
     const notAvailable = t("common.notAvailable");
 
+    // The pools an object defines, as the Objects page lists them: selected, acted on
+    // together; opened, their object. Those of a section, their panel.
+    const peek = usePeek();
+    const objectPaths = useMemo(() => sortedPools.map((p) => p.path).filter(Boolean), [sortedPools]);
+    const objects = useObjectSelection(objectPaths);
+    const boxes = objects.selectAll !== null;
+    const open = (pool) => (pool.path ? () => peek("object", pool.path) : pool.name ? () => select(pool.name) : undefined);
+
     return (
         <div className="p-4 space-y-3">
-            {/* The columns chosen; for root, the new pool at the end of the line. */}
+            {/* The columns chosen, the objects selected and their actions; for root, the new pool at the end of the line. */}
             <div className="flex flex-wrap items-center gap-3">
                 {picker}
+                {objects.tools}
                 {isRoot && (
                     <Button className="ml-auto" size="sm" variant="create" icon={<PlusIcon className="h-4 w-4"/>} onClick={startAdding}>
                         {t("pools.add")}
                     </Button>
                 )}
             </div>
+            {objects.feedback}
             {loading ? (
                 <div className="flex justify-center py-8">
                     <Spinner label={t("pools.loading")}/>
@@ -234,6 +251,7 @@ const Pools = () => {
                     <caption className="sr-only">{t("pools.caption")}</caption>
                     <thead>
                         <HeaderRow>
+                            {boxes && <HeaderCell className="w-8">{objects.selectAll}</HeaderCell>}
                             {columns.map(({key, labelKey}) => (
                                 <SortHeaderCell
                                     key={key}
@@ -247,15 +265,19 @@ const Pools = () => {
                     </thead>
                     <tbody>
                         {sortedPools.length === 0 ? (
-                            <EmptyRow colSpan={columns.length}>{t("pools.empty")}</EmptyRow>
+                            <EmptyRow colSpan={columns.length + (boxes ? 1 : 0)}>{t("pools.empty")}</EmptyRow>
                         ) : (
                             sortedPools.map((pool) => (
                                 <Row
                                     key={pool.name || Math.random()}
-                                    onActivate={pool.name ? () => select(pool.name) : undefined}
-                                    selected={Boolean(pool.name) && sel === pool.name}
+                                    onActivate={open(pool)}
+                                    selected={pool.path ? objects.selected.includes(pool.path) : Boolean(pool.name) && sel === pool.name}
                                 >
+                                    {boxes && <Cell className="w-8">{pool.path && objects.checkbox(pool.path)}</Cell>}
                                     <Cell className="font-medium">{pool.name || notAvailable}</Cell>
+                                    {showsColumn("object") && <Cell className="whitespace-nowrap">{pool.path
+                                        ? <CrossLink kind="object" id={pool.path}>{pool.path}</CrossLink>
+                                        : <span className="text-ink-muted" title={t("pools.sectionOnly")}>–</span>}</Cell>}
                                     {showsColumn("type") && <Cell>{pool.type || notAvailable}</Cell>}
                                     {showsColumn("volume_count") && <Cell numeric>{pool.volume_count ?? notAvailable}</Cell>}
                                     {showsColumn("usage") && <Cell numeric><Usage pool={pool}/></Cell>}
@@ -266,6 +288,7 @@ const Pools = () => {
                     </tbody>
                 </Table>
             )}
+            {objects.dialog}
             <PoolDetailPanel name={sel} tab={tab} onTabChange={setTab} onClose={() => select(undefined)} onDeleted={deleted}/>
             {adding && <PoolWizard pools={pools} nodes={adding.nodes} onClose={() => setAdding(null)} onSaved={added}/>}
         </div>

@@ -1,7 +1,7 @@
 import React from 'react';
 import {render, screen, waitFor, fireEvent, within} from '@testing-library/react';
 import '@testing-library/jest-dom';
-import {MemoryRouter} from 'react-router-dom';
+import {MemoryRouter, useLocation} from 'react-router-dom';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
 import Network from '../Network';
 import {reloadHiddenColumns} from '../../ui/components/column-choice';
@@ -111,10 +111,43 @@ describe('Network Component', () => {
         expect(mockGet).toHaveBeenCalledTimes(4);
     });
 
+    test('the object defining one, linked; one of a section of the cluster configuration, none', async () => {
+        mockGet.mockResolvedValue({data: {items: [{...mockNetworks[1], path: 'system/network/default'}, mockNetworks[0]]}});
+        render(<Network/>, {wrapper: MemoryRouter});
+        const link = await screen.findByRole('button', {name: 'system/network/default'});
+        expect(link.closest('tr')).toHaveTextContent('default');
+        const other = screen.getAllByRole('row').find((r) => r !== link.closest('tr') && within(r).queryAllByRole('cell').length > 1);
+        // After the box selecting an object, none of a section.
+        expect(within(other).getAllByRole('cell')[2]).toHaveTextContent(/^–$/);
+        expect(within(other).getAllByRole('cell')[2].querySelector('span')).toHaveAttribute('title', 'A section of the cluster configuration');
+    });
+
+    test('a network an object defines, a row of the object: selected, acted on as on the Objects page; opened, the object', async () => {
+        mockGet.mockResolvedValue({data: {items: [{...mockNetworks[1], path: 'system/network/default'}, mockNetworks[0]]}});
+        const Where = () => <output data-testid="where">{decodeURIComponent(useLocation().search)}</output>;
+        render(<MemoryRouter initialEntries={['/network']}><Network/><Where/></MemoryRouter>);
+        const link = await screen.findByRole('button', {name: 'system/network/default'});
+        const objectRow = link.closest('tr');
+        const sectionRow = screen.getByText('lo').closest('tr');
+        expect(within(sectionRow).queryByRole('checkbox')).toBeNull();
+        fireEvent.click(within(objectRow).getByRole('checkbox', {name: 'Select object system/network/default'}));
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Actions'}));
+        const enabled = screen.getAllByRole('menuitem').filter((i) => !i.disabled).map((i) => i.textContent);
+        expect(enabled.some((text) => /Delete/.test(text))).toBe(true);
+        expect(enabled.some((text) => /^Start/.test(text))).toBe(false);
+        fireEvent.keyDown(document.activeElement, {key: 'Escape'});
+        expect(screen.getByTestId('where')).not.toHaveTextContent('peek=');
+        fireEvent.click(within(objectRow).getAllByRole('cell')[1]);
+        expect(screen.getByTestId('where')).toHaveTextContent('peek=object:system/network/default');
+        fireEvent.click(within(sectionRow).getAllByRole('cell')[1]);
+        expect(screen.getByTestId('where')).toHaveTextContent('sel=lo');
+    });
+
     test('renders table headers correctly', () => {
         render(<Network/>, {wrapper: MemoryRouter});
         const headers = screen.getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
-        expect(headers).toEqual(['Name', 'Type', 'Network', 'Usage']);
+        expect(headers).toEqual(['Name', 'Object', 'Type', 'Network', 'Usage']);
         ['Name', 'Type', 'Network', 'Usage'].forEach((name) => {
             expect(screen.getByRole('button', {name})).toBeInTheDocument();
         });
@@ -680,9 +713,9 @@ describe('Network, the columns chosen', () => {
     test('every column at first, each ticked; the name not to untick', async () => {
         render(<Network/>, {wrapper: MemoryRouter});
         await screen.findByText('lo');
-        expect(headers()).toEqual(['Name', 'Type', 'Network', 'Usage']);
+        expect(headers()).toEqual(['Name', 'Object', 'Type', 'Network', 'Usage']);
         expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
-            .toEqual([['Name', true, true], ['Type', true, false], ['Network', true, false], ['Usage', true, false]]);
+            .toEqual([['Name', true, true], ['Object', true, false], ['Type', true, false], ['Network', true, false], ['Usage', true, false]]);
         expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
     });
 
@@ -690,17 +723,17 @@ describe('Network, the columns chosen', () => {
         const {unmount} = render(<Network/>, {wrapper: MemoryRouter});
         await screen.findByText('lo');
         fireEvent.click(box('Usage'));
-        expect(headers()).toEqual(['Name', 'Type', 'Network']);
-        expect(rows()[0]).toEqual(['default', 'bridge', '192.168.1.0/24']);
-        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns3 of 4');
+        expect(headers()).toEqual(['Name', 'Object', 'Type', 'Network']);
+        expect(rows()[0]).toEqual(['default', '–', 'bridge', '192.168.1.0/24']);
+        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns4 of 5');
         expect(JSON.parse(kept['om3.columns'])).toEqual({networks: ['usage']});
         unmount();
         reloadHiddenColumns();
         render(<Network/>, {wrapper: MemoryRouter});
         await screen.findByText('lo');
-        expect(headers()).toEqual(['Name', 'Type', 'Network']);
+        expect(headers()).toEqual(['Name', 'Object', 'Type', 'Network']);
         fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
-        expect(headers()).toEqual(['Name', 'Type', 'Network', 'Usage']);
+        expect(headers()).toEqual(['Name', 'Object', 'Type', 'Network', 'Usage']);
         expect(kept['om3.columns']).toBeUndefined();
     });
 
@@ -709,7 +742,7 @@ describe('Network, the columns chosen', () => {
         reloadHiddenColumns();
         mockGet.mockResolvedValue({data: {items: []}});
         render(<Network/>, {wrapper: MemoryRouter});
-        expect(screen.getByText('No networks available.').closest('td')).toHaveAttribute('colspan', '2');
+        expect(screen.getByText('No networks available.').closest('td')).toHaveAttribute('colspan', '3');
         await waitFor(() => expect(mockGet).toHaveBeenCalled());
     });
 

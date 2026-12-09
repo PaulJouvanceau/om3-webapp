@@ -1421,7 +1421,8 @@
   "networks": {
     "columns": {
       "network": "Network",
-      "usage": "Usage"
+      "usage": "Usage",
+      "object": "Object"
     },
     "caption": "Networks",
     "usageOf": "Usage of {{name}}",
@@ -1510,7 +1511,8 @@
       "used_one": "{{value}} used",
       "used_other": "{{value}} used",
       "free_one": "{{value}} free",
-      "free_other": "{{value}} free"
+      "free_other": "{{value}} free",
+      "ofObject": "Configured in its network object:"
     },
     "sketch": {
       "title": "Sketch",
@@ -1534,7 +1536,8 @@
       "routedLabel": "routed",
       "vxlanMesh": "vxlan mesh",
       "tunnelsAndRoutes": "tunnels and routes"
-    }
+    },
+    "sectionOnly": "A section of the cluster configuration"
   },
   "nodes": {
     "columns": {
@@ -1926,7 +1929,10 @@
       "namespaces": "Namespaces",
       "any": "All",
       "registries": "Registries",
-      "stores": "Stores"
+      "stores": "Stores",
+      "pools": "Pools",
+      "networks": "Networks",
+      "arrays": "Arrays"
     },
     "columns": {
       "object": "Object",
@@ -2022,7 +2028,8 @@
     "columns": {
       "volumeCount": "Volume count",
       "usage": "Usage",
-      "head": "Head"
+      "head": "Head",
+      "object": "Object"
     },
     "caption": "Pools",
     "usageOf": "Usage of {{name}}",
@@ -2089,7 +2096,8 @@
       "inUse_one": "{{count}} volume of it remains: no pool makes it any more.",
       "inUse_other": "{{count}} volumes of it remain: no pool makes them any more.",
       "deleteFailed": "Not deleted: {{message}}",
-      "tray": "Delete the pool {{name}}"
+      "tray": "Delete the pool {{name}}",
+      "ofObject": "Configured in its pool object:"
     },
     "sketch": {
       "title": "Sketch",
@@ -2114,7 +2122,8 @@
       "orphan": "orphan",
       "unused": "none",
       "empty": "No volume."
-    }
+    },
+    "sectionOnly": "A section of the cluster configuration"
   },
   "ui": {
     "policies": {
@@ -2256,7 +2265,10 @@
       "instance": "Instances",
       "resource": "Resources",
       "registry": "Registries",
-      "store": "Stores"
+      "store": "Stores",
+      "pool": "Pools",
+      "array": "Arrays",
+      "switch": "Switches"
     }
   },
   "statusBoard": {
@@ -2456,7 +2468,10 @@
         "instance": "Instance",
         "resource": "Resource",
         "registry": "Registry",
-        "store": "Store"
+        "store": "Store",
+        "pool": "Pool",
+        "array": "Array",
+        "switch": "Switch"
       }
     },
     "moreOf": "Show more {{kinds}}"
@@ -3503,7 +3518,8 @@
     "facts": {
       "endpoint": "Reached at",
       "user": "As",
-      "pools": "Pools on it"
+      "pools": "Pools on it",
+      "definedIn": "Defined in"
     },
     "panel": {
       "tabs": {
@@ -3527,7 +3543,8 @@
       "inUse_one": "{{count}} pool still names it: its volumes can no longer get disks.",
       "inUse_other": "{{count}} pools still name it: their volumes can no longer get disks.",
       "deleteFailed": "Not deleted: {{message}}",
-      "tray": "Delete the array {{name}}"
+      "tray": "Delete the array {{name}}",
+      "ofObject": "Configured in its array object:"
     },
     "wizard": {
       "title": "New array {{name}}",
@@ -3561,6 +3578,10 @@
       "trayEdit": "Modify the array {{name}}",
       "unchanged": "Nothing changed.",
       "rewrite": "Its type changes from {{from}} to {{to}}: its section is written anew, the keys of {{from}} dropped."
+    },
+    "card": {
+      "cluster": "cluster configuration",
+      "object": "object {{path}}"
     }
   },
   "clusterView": {

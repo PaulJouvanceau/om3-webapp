@@ -38,7 +38,7 @@ const SHOWN = 5;
 const ZERO_TIME = "0001-01-01T00:00:00Z";
 const ACTORS = ["svc", "vol"];
 /** The kinds of objects in the order of the menu: those that run, then the data, then the configurations of the namespaces and the cluster. */
-const KIND_ORDER = ["svc", "vol", "cfg", "sec", "usr", "registry", "store", "nscfg", "ccfg"];
+const KIND_ORDER = ["svc", "vol", "cfg", "sec", "usr", "registry", "store", "pool", "network", "array", "switch", "nscfg", "ccfg"];
 const kindRank = (kind) => (KIND_ORDER.includes(kind) ? KIND_ORDER.indexOf(kind) : KIND_ORDER.length);
 
 /** The nodes by their state, the worst first: dropped, its status gone; overloaded; optimal. [state, arc, dot, ink] */

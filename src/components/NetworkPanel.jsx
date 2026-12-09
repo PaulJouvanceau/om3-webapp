@@ -10,16 +10,19 @@ import {retainEventReception} from "../eventSourceManager";
 import {addressesSignature} from "../app/network-addresses";
 import {NetworkSketch} from "./NetworkSketch";
 import {NetworkWizard} from "./NetworkWizard";
-import {SectionConfig, read, readNodes, useClusterSection} from "./SectionConfig";
+import {SectionConfig, read, readNodes, useDefinitionSection, useDefiningObject} from "./SectionConfig";
+import {CrossLink} from "../app/CrossLink";
 import {UsageRing as Ring, formatCount} from "./UsageRing";
 
 export {formatCount};
 
 /**
- * The section of a network in the cluster configuration, `[network#<name>]`: its text,
- * null for a network of none (the built-in `lo` and `default`), undefined while read.
+ * The section of a network in the cluster configuration, `[network#<name>]`, or the
+ * DEFAULT section of its object, system/network/<name>, its keywords the same: its
+ * text, null for a network of none (the built-in `lo` and `default`), undefined while
+ * read.
  */
-export const useNetworkSection = (name) => useClusterSection("network", name);
+export const useNetworkSection = (name) => useDefinitionSection("network", name);
 
 /** The usage of a network as a ring: the share of its addresses used, how many used and free. */
 export function UsageRing({used, size, free, label}) {
@@ -111,7 +114,7 @@ export function NetworkOverview({name}) {
     // What the setups made, read once: by node, null unread, and when.
     const [readSetups, setReadSetups] = useState({byNode: null, at: 0});
     const [error, setError] = useState(null);
-    // Read again by itself as the cluster configuration changes (useClusterSection).
+    // Read again by itself as the cluster configuration changes (useDefinitionSection), or its object.
     const {section} = useNetworkSection(name);
     const storeNodes = useClusterNodes();
     const [clusterNodes, setClusterNodes] = useState(null);
@@ -204,6 +207,17 @@ const addressesInUse = async (name) => (await read(`${URL_NETWORK}?name=${encode
  * it, modifies it in the network wizard, deletes it (`onDeleted`, then).
  */
 export function NetworkConfig({name, onDeleted}) {
+    const {t} = useTranslation();
+    const object = useDefiningObject("network", name);
+    // A network an object defines, system/network/<name>: its object, configured there.
+    if (object !== null) {
+        return (
+            <p className="text-ink-muted">
+                {t("networks.panel.ofObject")}{" "}
+                <CrossLink kind="object" id={object} tab="config">{object}</CrossLink>
+            </p>
+        );
+    }
     return (
         <SectionConfig
             section="network"

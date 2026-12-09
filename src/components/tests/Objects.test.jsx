@@ -2991,3 +2991,307 @@ describe('Objects, the columns chosen', () => {
         expect(headers()).toEqual(['Object', 'Orchestrate', 'Status', 'node1', 'node2']);
     });
 });
+
+describe('Objects, the pools and the networks', () => {
+    const WIDE = {isWideScreen: true, isMobile: false};
+    const NARROW = {isWideScreen: false, isMobile: true};
+    // A service, two pool objects (one the pools do not list), a network object; the
+    // pool and network objects of no status but their instances', as om3 publishes them.
+    const STATE = {
+        objectStatus: {
+            'test-ns/svc/web': {avail: 'up', frozen: 'unfrozen', provisioned: 'true', orchestrate: 'ha', topology: 'failover'},
+            'system/pool/webapp-demo': {scope: ['node1'], orchestrate: 'no', topology: 'failover'},
+            'system/pool/gone': {scope: ['node1']},
+            'system/network/webapp-demo': {scope: ['node1']},
+            'test-ns/cfg/conf1': {avail: 'n/a'},
+        },
+        objectInstanceStatus: {
+            'test-ns/svc/web': {node1: {avail: 'up'}},
+            'system/pool/webapp-demo': {node1: {avail: 'n/a'}},
+            'system/pool/gone': {node1: {avail: 'n/a'}},
+            'system/network/webapp-demo': {node1: {avail: 'n/a'}},
+        },
+        instanceMonitor: {},
+    };
+    // The lists of the pools and the networks: a pool of a section of the cluster
+    // configuration too, no object; the network naming no path, matched by its name.
+    const POOLS = {items: [
+        {name: 'webapp-demo', path: 'system/pool/webapp-demo', type: 'directory', volume_count: 3, size: 400, used: 100, free: 300, head: '/var/lib/opensvc/pool/webapp-demo'},
+        {name: 'default', type: 'loop', volume_count: 5, size: 100, used: 10, head: '/var/lib/opensvc/pool/loop'},
+    ]};
+    const NETWORKS = {items: [
+        {name: 'webapp-demo', type: 'bridge', network: '10.99.0.0/24', size: 256, used: 64, free: 192},
+        {name: 'default', type: 'bridge', network: '10.22.0.0/16', size: 65536, used: 2},
+    ]};
+    const listFetch = () => vi.fn((url) => Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(String(url).endsWith('/api/pool') ? POOLS : String(url).endsWith('/api/network') ? NETWORKS : {}),
+    }));
+    const reads = (path) => global.fetch.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+    const table = () => screen.getByRole('table', {name: 'Objects'});
+    const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+    const texts = (name) => rowCells(objectRow(name)).map((c) => c.textContent);
+    const columns = () => screen.getByRole('group', {name: 'Columns'});
+    const kept = () => localStorage.getItem('om3.columns');
+
+    beforeEach(() => {
+        Storage.prototype.getItem = function getItem(key) {
+            return key === 'authToken' ? 'mock-token' : originalGetItem.call(this, key);
+        };
+    });
+    afterEach(() => {
+        localStorage.removeItem('om3.columns');
+        reloadHiddenColumns();
+    });
+
+    test('list=pools: the pool objects only, their type, volumes, usage and head as the pools list says them; no status nor node', async () => {
+        setup(STATE, '?list=pools', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Volume count', 'Usage', 'Head']);
+        expect([...objectNamesInOrder()]).toEqual(['system/pool/gone', 'system/pool/webapp-demo']);
+        await waitFor(() => expect(texts('system/pool/webapp-demo').slice(2))
+            .toEqual(['directory', '3', '25.0%', '/var/lib/opensvc/pool/webapp-demo']));
+        expect(within(objectRow('system/pool/webapp-demo')).getByRole('progressbar', {name: 'Usage of webapp-demo'})).toBeInTheDocument();
+        // A pool the list does not hold: dashes, its usage not available.
+        expect(texts('system/pool/gone').slice(2)).toEqual(['–', '–', 'N/A', '–']);
+        // The pools read, not the networks; no orchestrate, topology nor status.
+        expect(reads('/api/pool')).toBeGreaterThan(0);
+        expect(reads('/api/network')).toBe(0);
+        expect(screen.queryByRole('columnheader', {name: /^Status/})).not.toBeInTheDocument();
+        // Defined from the Pools page: no new object here, no legend of the marks.
+        expect(screen.queryByRole('link', {name: 'New object'})).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Legend'})).not.toBeInTheDocument();
+    });
+
+    test('list=networks: the network objects only, their type, range and usage, matched by name without a path', async () => {
+        setup(STATE, '?list=networks', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Network', 'Usage']);
+        expect([...objectNamesInOrder()]).toEqual(['system/network/webapp-demo']);
+        await waitFor(() => expect(texts('system/network/webapp-demo').slice(2)).toEqual(['bridge', '10.99.0.0/24', '25.0%']));
+        expect(reads('/api/network')).toBeGreaterThan(0);
+        expect(reads('/api/pool')).toBe(0);
+        expect(screen.queryByRole('link', {name: 'New object'})).not.toBeInTheDocument();
+    });
+
+    test('the lists not read: nothing read, the cells empty; refused, dashes', async () => {
+        setup(STATE, '?list=pools', WIDE, {fetch: vi.fn(() => new Promise(() => {}))});
+        await waitForLoad();
+        expect(texts('system/pool/webapp-demo').slice(2)).toEqual(['', '', '', '']);
+        cleanup();
+        setup(STATE, '?list=pools', WIDE, {fetch: vi.fn(() => Promise.resolve({ok: false, status: 500, json: () => Promise.resolve({})}))});
+        await waitForLoad();
+        await waitFor(() => expect(texts('system/pool/webapp-demo').slice(2)).toEqual(['–', '–', 'N/A', '–']));
+    });
+
+    test('other lists read neither', async () => {
+        setup(STATE, '?list=any', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        await act(async () => {});
+        expect(reads('/api/pool')).toBe(0);
+        expect(reads('/api/network')).toBe(0);
+    });
+
+    test('a selection of pools, acted on: abort, delete, purge the actions it takes', async () => {
+        setup(STATE, '?list=pools', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        selectRow('system/pool/webapp-demo');
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        openActionsMenu();
+        const menu = await screen.findByRole('menu');
+        const enabled = within(menu).getAllByRole('menuitem').filter((item) => !item.disabled);
+        expect(enabled.map(entryName)).toEqual(['Abort', 'Delete', 'Purge']);
+        // All of them, from the header.
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select all objects'}));
+        expect(rowCheckboxes().every((c) => c.checked)).toBe(true);
+    });
+
+    test('the columns chosen: each list its own, the object fixed', async () => {
+        setup(STATE, '?list=pools', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.disabled]))
+            .toEqual([['Object', true], ['Type', false], ['Volume count', false], ['Usage', false], ['Head', false]]);
+        fireEvent.click(within(columns()).getByRole('checkbox', {name: 'Head'}));
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Volume count', 'Usage']);
+        expect(rowCells(objectRow('system/pool/webapp-demo'))).toHaveLength(5);
+        expect(JSON.parse(kept())).toEqual({'objects.pools': ['head']});
+        cleanup();
+        setup(STATE, '?list=networks', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+            .toEqual(['Object', 'Type', 'Network', 'Usage']);
+        fireEvent.click(within(columns()).getByRole('checkbox', {name: 'Usage'}));
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Network']);
+        expect(JSON.parse(kept())).toEqual({'objects.pools': ['head'], 'objects.networks': ['usage']});
+    });
+
+    test('All: a pool or a network object no orchestrate nor topology, whatever its status says; their kinds to filter on', async () => {
+        setup(STATE, '?list=any', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(propertyCell(objectRow('system/pool/webapp-demo'), 'Orchestrate')).toHaveTextContent(/^$/);
+        expect(propertyCell(objectRow('system/pool/webapp-demo'), 'Topology')).toHaveTextContent(/^$/);
+        expect(propertyCell(objectRow('test-ns/svc/web'), 'Orchestrate')).toHaveTextContent(/^ha$/);
+        expect(statusCell(objectRow('system/network/webapp-demo'))).toHaveTextContent(/^n\/a$/);
+        const kinds = within(filterGroup('Kind')).getAllByRole('checkbox').map(optionText);
+        expect(kinds).toEqual(expect.arrayContaining(['pool', 'network']));
+        // The New object of All still there.
+        expect(screen.getByRole('link', {name: 'New object'})).toBeInTheDocument();
+    });
+
+    test('All, narrow: the kind in the badge by the path, the up column empty', async () => {
+        setup(STATE, '?list=any', NARROW, {fetch: listFetch()});
+        await waitForLoad();
+        const cells = rowCells(objectRow('system/pool/webapp-demo'));
+        expect(cells[1].querySelector('[data-badge-line] [data-mark="kind"]')).toHaveTextContent(/^pool$/);
+        expect(cells[1].querySelector('[data-mark="orchestrate"]')).toBeNull();
+        expect(cells[2]).toHaveTextContent(/^$/);
+        expect(rowCells(objectRow('system/network/webapp-demo'))[1].querySelector('[data-mark="kind"]')).toHaveTextContent(/^network$/);
+    });
+});
+
+describe('Objects, the stores and the arrays', () => {
+    const WIDE = {isWideScreen: true, isMobile: false};
+    const NARROW = {isWideScreen: false, isMobile: true};
+    // A service, two store objects, two array objects (one the arrays do not list): the
+    // keys of each as their status publishes them.
+    const STATE = {
+        objectStatus: {
+            'test-ns/svc/web': {avail: 'up', frozen: 'unfrozen', provisioned: 'true', orchestrate: 'ha', topology: 'failover'},
+            'usecases/store/demo': {avail: 'n/a', store: {type: 's3', url: 's3://backups/demo'}, datastore: {keys: 2, size: 2048, share: ['*']}},
+            'system/store/local': {avail: 'n/a', store: {type: 'directory'}, datastore: {keys: 0, size: 0}},
+            'system/array/xt': {scope: ['node1'], orchestrate: 'no', topology: 'failover', datastore: {keys: 3, size: 300}},
+            'system/array/gone': {scope: ['node1'], datastore: {keys: 1, size: 10}},
+        },
+        objectInstanceStatus: {
+            'test-ns/svc/web': {node1: {avail: 'up'}},
+            'system/array/xt': {node1: {avail: 'n/a'}},
+            'system/array/gone': {node1: {avail: 'n/a'}},
+        },
+        instanceMonitor: {},
+    };
+    // The arrays: xt of an object, its keywords there; one of a section of the cluster
+    // configuration too, no object; two pools on xt.
+    const ARRAYS = {items: [
+        {name: 'xt', path: 'system/array/xt', type: 'pure'},
+        {name: 'old', type: 'hp3par'},
+    ]};
+    const CLUSTER = '[array#old]\ntype = hp3par\napi = https://old\n\n[pool#p2]\ntype = pure\narray = xt\n\n[pool#p1]\ntype = pure\narray@node1 = xt\n';
+    const XT = '[DEFAULT]\ntype = pure\napi = https://xt.example\nusername = ops\n';
+    const response = (body) => Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)),
+    });
+    const listFetch = () => vi.fn((url) => {
+        const u = String(url);
+        return response(u.endsWith('/api/array') ? ARRAYS
+            : u.startsWith('/api/cluster/config/file') ? CLUSTER
+            : u.includes('/system/array/xt/config/file') ? XT : {});
+    });
+    const reads = (path) => global.fetch.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+    const table = () => screen.getByRole('table', {name: 'Objects'});
+    const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+    const texts = (name) => rowCells(objectRow(name)).map((c) => c.textContent);
+    const columns = () => screen.getByRole('group', {name: 'Columns'});
+    const kept = () => localStorage.getItem('om3.columns');
+
+    beforeEach(() => {
+        Storage.prototype.getItem = function getItem(key) {
+            return key === 'authToken' ? 'mock-token' : originalGetItem.call(this, key);
+        };
+        mockGrants.value = {root: null};
+    });
+    afterEach(() => {
+        mockGrants.value = {};
+        localStorage.removeItem('om3.columns');
+        reloadHiddenColumns();
+    });
+
+    test('list=stores: the store objects of every namespace, their type, url, keys, size and share; a new store from here', async () => {
+        setup(STATE, '?list=stores', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(headers()).toEqual(['', 'Object', 'Type', 'URL', 'Keys', 'Size', 'Shared with']);
+        expect([...objectNamesInOrder()]).toEqual(['system/store/local', 'usecases/store/demo']);
+        expect(texts('usecases/store/demo').slice(2)).toEqual(['s3', 's3://backups/demo', '2', '2 KiB', 'All namespaces']);
+        expect(texts('system/store/local').slice(2)).toEqual(['directory', '–', '0', '0 B', '–']);
+        expect(screen.queryByRole('columnheader', {name: /^Status/})).not.toBeInTheDocument();
+        // Nothing of the arrays read.
+        expect(reads('/api/array')).toBe(0);
+        expect(screen.getByRole('link', {name: 'New object'}).getAttribute('href')).toMatch(/kind=store/);
+    });
+
+    test('list=arrays: the array objects only, their type, endpoint, user and pools as the arrays list says them, their keys', async () => {
+        setup(STATE, '?list=arrays', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Reached at', 'Username', 'Pools', 'Keys']);
+        expect([...objectNamesInOrder()]).toEqual(['system/array/gone', 'system/array/xt']);
+        await waitFor(() => expect(texts('system/array/xt').slice(2)).toEqual(['pure', 'https://xt.example', 'ops', 'p1, p2', '3']));
+        // An array the list does not hold: dashes, its keys still.
+        expect(texts('system/array/gone').slice(2)).toEqual(['–', '–', '–', '–', '1']);
+        expect(reads('/api/array')).toBeGreaterThan(0);
+        expect(reads('/api/pool')).toBe(0);
+        expect(screen.queryByRole('columnheader', {name: /^Status/})).not.toBeInTheDocument();
+        // Defined from the Arrays page: no new object here.
+        expect(screen.queryByRole('link', {name: 'New object'})).not.toBeInTheDocument();
+    });
+
+    test('list=arrays, not root: nothing asked of the arrays, dashes, the keys still', async () => {
+        mockGrants.value = {};
+        setup(STATE, '?list=arrays', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        await waitFor(() => expect(texts('system/array/xt').slice(2)).toEqual(['–', '–', '–', '–', '3']));
+        expect(reads('/api/array')).toBe(0);
+    });
+
+    test('list=arrays, refused: dashes', async () => {
+        setup(STATE, '?list=arrays', WIDE, {fetch: vi.fn(() => Promise.resolve({ok: false, status: 403, json: () => Promise.resolve({}), text: () => Promise.resolve('')}))});
+        await waitForLoad();
+        await waitFor(() => expect(texts('system/array/xt').slice(2, 6)).toEqual(['–', '–', '–', '–']));
+    });
+
+    test('other lists do not read the arrays', async () => {
+        setup(STATE, '?list=any', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        await act(async () => {});
+        expect(reads('/api/array')).toBe(0);
+    });
+
+    test('the columns chosen: the stores and the arrays each their own', async () => {
+        setup(STATE, '?list=stores', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+            .toEqual(['Object', 'Type', 'URL', 'Keys', 'Size', 'Shared with']);
+        fireEvent.click(within(columns()).getByRole('checkbox', {name: 'URL'}));
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Keys', 'Size', 'Shared with']);
+        expect(JSON.parse(kept())).toEqual({'objects.stores': ['url']});
+        cleanup();
+        setup(STATE, '?list=arrays', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.disabled]))
+            .toEqual([['Object', true], ['Type', false], ['Reached at', false], ['Username', false], ['Pools', false], ['Keys', false]]);
+        fireEvent.click(within(columns()).getByRole('checkbox', {name: 'Pools'}));
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Reached at', 'Username', 'Keys']);
+        expect(rowCells(objectRow('system/array/xt'))).toHaveLength(6);
+        expect(JSON.parse(kept())).toEqual({'objects.stores': ['url'], 'objects.arrays': ['pools']});
+    });
+
+    test('All: an array object no orchestrate nor topology, whatever its status says; a store its datastore badge', async () => {
+        setup(STATE, '?list=any', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(propertyCell(objectRow('system/array/xt'), 'Orchestrate')).toHaveTextContent(/^$/);
+        expect(propertyCell(objectRow('system/array/xt'), 'Topology')).toHaveTextContent(/^$/);
+        expect(propertyCell(objectRow('test-ns/svc/web'), 'Orchestrate')).toHaveTextContent(/^ha$/);
+        const kinds = within(filterGroup('Kind')).getAllByRole('checkbox').map(optionText);
+        expect(kinds).toEqual(expect.arrayContaining(['array', 'store']));
+    });
+
+    test('All, narrow: the kind of an array in the badge by the path, the up column empty; a store, datastore', async () => {
+        setup(STATE, '?list=any', NARROW, {fetch: listFetch()});
+        await waitForLoad();
+        const cells = rowCells(objectRow('system/array/xt'));
+        expect(cells[1].querySelector('[data-badge-line] [data-mark="kind"]')).toHaveTextContent(/^array$/);
+        expect(cells[1].querySelector('[data-mark="orchestrate"]')).toBeNull();
+        expect(cells[2]).toHaveTextContent(/^$/);
+        expect(rowCells(objectRow('usecases/store/demo'))[1].querySelector('[data-mark="datastore"]')).toBeInTheDocument();
+    });
+});

@@ -1,13 +1,14 @@
 import React, {useCallback, useEffect, useState} from "react";
 import {useTranslation} from "react-i18next";
-import {URL_CLUSTER, URL_NODES} from "../config/apiPath.js";
+import {URL_CLUSTER, URL_NODES, URL_OBJECT} from "../config/apiPath.js";
 import {getResponseErrorMessage} from "../services/api.jsx";
 import {extractSection} from "../utils/configSections.js";
 import {trackRefused, trackWrite} from "../app/action-tracker";
 import {opsQuery} from "../app/namespace-claims";
 import {bodyOps, parseBody, sectionBody} from "../app/section-config";
 import {useGrants} from "../hooks/useGrants";
-import {useClusterConfigChanges} from "../hooks/useLiveChanges";
+import {anyOf, useClusterConfigChanges, useInstanceConfigChanges} from "../hooks/useLiveChanges";
+import {useMenuState} from "../hooks/useSidebarAlerts";
 import {refusalReason} from "./objectActions";
 import {ConfigText} from "./ConfigText";
 import {Alert} from "../ui/components/Alert";
@@ -41,6 +42,8 @@ export function useClusterSection(section, name) {
     const [version, setVersion] = useState(0);
     const changes = useClusterConfigChanges();
     useEffect(() => {
+        // Of no name, the one an object defines (useDefinitionSection): none read.
+        if (name === null) return undefined;
         let live = true;
         const of = `${section}#${name}`;
         read(`${URL_CLUSTER}/config/file?redact-secrets=true`, "text").then(
@@ -54,6 +57,44 @@ export function useClusterSection(section, name) {
     }, [section, name, version, changes]);
     const reload = useCallback(() => setVersion((v) => v + 1), []);
     return {section: state.section, error: state.error, reload};
+}
+
+/**
+ * The object of the system namespace defining a network, a pool or an array of that
+ * name, `system/<kind>/<name>`, when there is one, else null: an object replaces the
+ * section of the cluster configuration of the same name. Of the objects the cluster
+ * status lists.
+ */
+export function useDefiningObject(kind, name) {
+    const path = name ? `system/${kind}/${name}` : null;
+    const exists = useMenuState((s) => path !== null && s.objects?.[path] !== undefined);
+    return exists ? path : null;
+}
+
+/**
+ * What defines a network, a pool or an array: the DEFAULT section of its object
+ * (useDefiningObject), its keywords those of a section, else its section of the
+ * cluster configuration (useClusterSection). Its text, null for none, undefined while
+ * read; `object`, the path of its object or null. Read again as either changes.
+ */
+export function useDefinitionSection(kind, name) {
+    const object = useDefiningObject(kind, name);
+    const cluster = useClusterSection(kind, object === null ? name : null);
+    const [state, setState] = useState({section: undefined, error: null, of: undefined});
+    const changes = anyOf(useInstanceConfigChanges(object ?? undefined), useClusterConfigChanges());
+    useEffect(() => {
+        if (object === null) return undefined;
+        let live = true;
+        read(`${URL_OBJECT}/${object}/config/file?redact-secrets=true`, "text").then(
+            (text) => live && setState({section: extractSection(text, "DEFAULT"), error: null, of: object}),
+            (err) => live && setState((s) => (s.of === object ? s : {section: null, error: err.message, of: undefined})),
+        );
+        return () => {
+            live = false;
+        };
+    }, [object, changes]);
+    if (object === null) return {...cluster, object: null};
+    return {section: state.of === object ? state.section : undefined, error: state.error, object};
 }
 
 /**

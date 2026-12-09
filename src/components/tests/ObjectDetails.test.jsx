@@ -603,6 +603,25 @@ describe('ObjectDetail Component', () => {
         expect(screen.queryByRole('heading', {name: 'root/svc/svc1'})).toBeNull();
     });
 
+    test('given the overview of what it defines (a pool object): shown in place of its instances', async () => {
+        // Without it, the instances of the object.
+        const {unmount} = render(
+            <MemoryRouter>
+                <ObjectDetail path="root/svc/svc1" embedded/>
+            </MemoryRouter>
+        );
+        expect(await screen.findByRole('group', {name: 'Instance on node node1'}, {timeout: 10000})).toBeInTheDocument();
+        unmount();
+        render(
+            <MemoryRouter>
+                <ObjectDetail path="root/svc/svc1" embedded overview={<p>the pool overview</p>}/>
+            </MemoryRouter>
+        );
+        expect(await screen.findByText('the pool overview')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: /^Instances/})).toBeNull();
+        expect(screen.queryByRole('group', {name: 'Instance on node node1'})).toBeNull();
+    });
+
     test('getObjectStatus handles missing global_expect (none)', async () => {
         setStoreState({
             objectStatus: {},

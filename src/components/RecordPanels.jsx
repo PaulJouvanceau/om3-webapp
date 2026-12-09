@@ -40,7 +40,7 @@ import {actionIcon, useActionRunner} from "./InstanceActions";
 import {useGrants} from "../hooks/useGrants";
 import {canWriteClaims} from "../app/namespace-claims";
 import {actionLabel} from "../constants/actions";
-import {KEY_KINDS} from "../constants/actions";
+import {KEY_KINDS, OFFERED_KINDS} from "../constants/actions";
 
 /*
  * The record panels, one per kind of record (`peek.ts`), as oc3 gives each object its
@@ -48,6 +48,34 @@ import {KEY_KINDS} from "../constants/actions";
  * opens any of them over itself (`peek`, see `PeekPanel`). Each takes the id of its
  * record (undefined: closed), the tab open and what changes it, and what closes it.
  */
+
+/** The words of the panels of what they define, by kind. */
+const OFFERED_WORDS = {pool: "pools", network: "networks", array: "arrays", switch: "switches", store: "stores"};
+
+/**
+ * The kinds of the objects whose panel opens on the overview of what they define, as
+ * its own panel shows it: those of OFFERED_KINDS, and a store, its snapshots too.
+ */
+const OVERVIEW_KINDS = [...OFFERED_KINDS, "store"];
+
+/**
+ * The overview of what an object of OVERVIEW_KINDS defines, as its own panel shows
+ * it, `path` the object: a store is named by it; of a switch, none.
+ */
+function OfferedOverview({kind, name, path}) {
+    switch (kind) {
+        case "store":
+            return <StoreOverview name={path}/>;
+        case "pool":
+            return <PoolOverview name={name}/>;
+        case "network":
+            return <NetworkOverview name={name}/>;
+        case "array":
+            return <ArrayOverview name={name}/>;
+        default:
+            return undefined;
+    }
+}
 
 /**
  * An object. A service or a volume shows its status as `om <path> status` does, with
@@ -59,14 +87,19 @@ import {KEY_KINDS} from "../constants/actions";
  * configuration (ObjectConfig). What its
  * resources report is in the panels of its instances and of its resources.
  * A configuration, a secret or a user, which om shows no status of, shows its keys
- * (ObjectDetail), then its logs and its configuration, as a service does. The
+ * (ObjectDetail), then its logs and its configuration, as a service does. A pool,
+ * a network, an array, a switch or a store object (OVERVIEW_KINDS): the overview of
+ * what it defines, its keys and its actions in the title bar (ObjectDetail); the
+ * volumes of a pool, the addresses of a network, the snapshots of a store; then its
+ * configuration, its logs and its events. The
  * badge of an orchestration in progress opens the logs of that orchestration.
  */
 export function ObjectDetailPanel({path, tab, onTabChange, onClose}) {
     const {t} = useTranslation();
     const open = path !== undefined;
-    const {kind} = parseObjectPath(path ?? "");
+    const {kind, name} = parseObjectPath(path ?? "");
     const keysOnly = KEY_KINDS.includes(kind);
+    const offered = OVERVIEW_KINDS.includes(kind);
     const instances = useEventStore((s) => (path === undefined ? undefined : s.objectInstanceStatus[path]));
     const nodes = useMemo(() => Object.keys(instances ?? {}).sort(), [instances]);
     // The nodes of the cluster, in its order: the logs of the cluster are those of their daemons.
@@ -113,7 +146,17 @@ export function ObjectDetailPanel({path, tab, onTabChange, onClose}) {
         }
     }, [known, onClose]);
 
-    const tabs = keysOnly
+    const tabs = offered
+        ? [
+            {key: "overview", label: t(`${OFFERED_WORDS[kind]}.panel.tabs.overview`, {defaultValue: t("pools.panel.tabs.overview")})},
+            ...(kind === "pool" ? [{key: "volumes", label: t("pools.panel.tabs.volumes")}] : []),
+            ...(kind === "network" ? [{key: "addresses", label: t("networks.panel.tabs.addresses")}] : []),
+            ...(kind === "store" ? [{key: "snapshots", label: t("stores.panel.tabs.snapshots")}] : []),
+            {key: "config", label: t("panel.tabs.config")},
+            {key: "logs", label: t("panel.tabs.logs")},
+            {key: "events", label: t("panel.tabs.events")},
+        ]
+        : keysOnly
         ? [
             {key: "keys", label: t("panel.tabs.keys")},
             {key: "config", label: t("panel.tabs.config")},
@@ -160,16 +203,22 @@ export function ObjectDetailPanel({path, tab, onTabChange, onClose}) {
                 <>
                     {/* Kept mounted under the other tabs: its stream and its state hold. */}
                     <div hidden={active !== tabs[0].key}>
-                        {keysOnly
+                        {offered
+                            ? <ObjectDetail key={path} path={path} embedded onOrchestrationLogs={showOrchestrationLogs}
+                                            overview={<OfferedOverview kind={kind} name={name} path={path}/>}/>
+                            : keysOnly
                             ? <ObjectDetail key={path} path={path} embedded onOrchestrationLogs={showOrchestrationLogs}/>
                             : <ObjectStatus key={path} path={path} onOrchestrationLogs={showOrchestrationLogs}
                                             linkNode={linkNode} linkResource={linkResource} openCell={openCell}/>}
                     </div>
+                    {active === "volumes" && <PoolVolumes key={path} name={name}/>}
+                    {active === "addresses" && <NetworkDetails key={path} name={name} embedded/>}
                     {active === "usage" && (kind === "ccfg" ? <ClusterUsage/> : <ObjectUsage key={path} path={path}/>)}
                     {active === "capacity" && <ObjectCapacity key={path} path={path} nodes={nodes}/>}
                     {active === "files" && <VolumeFiles key={path} path={path}/>}
                     {active === "schedules" && <ObjectSchedules key={path} path={path}/>}
-                    {active === "snapshots" && <StoreSnapshots key={path} path={path}/>}
+                    {/* Those of a store, the store's; those of a service, the ones its sync resources took. */}
+                    {active === "snapshots" && (kind === "store" ? <StoreSnapshots key={path} name={path}/> : <StoreSnapshots key={path} path={path}/>)}
                     {active === "restore" && <ObjectSnapshots key={path} path={path}/>}
                     {active === "locks" && <ClusterLocks/>}
                     {active === "tombstones" && <ClusterTombstones/>}

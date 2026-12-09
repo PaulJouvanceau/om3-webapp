@@ -11,7 +11,7 @@ import {Spinner} from "../ui/components/Spinner";
 import {TOUCH_QUERY, useMediaQuery} from "../ui/lib/media";
 import {Table, HeaderRow, HeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
 import {PoolWizard} from "./PoolWizard";
-import {SectionConfig, read, readNodes, useClusterSection} from "./SectionConfig";
+import {SectionConfig, read, readNodes, useDefinitionSection, useDefiningObject} from "./SectionConfig";
 import {Sketch} from "./Sketch";
 import {UsageRing} from "./UsageRing";
 import {anyOf, useClusterConfigChanges, usePoolChanges} from "../hooks/useLiveChanges";
@@ -92,7 +92,8 @@ export function PoolOverview({name}) {
     const [error, setError] = useState(null);
     const changes = anyOf(usePoolChanges(), useClusterConfigChanges());
     const {volumes} = usePoolVolumes(name, changes);
-    const {section} = useClusterSection("pool", name);
+    // Its keywords, of its object or of its section.
+    const {section} = useDefinitionSection("pool", name);
     const shown = useRef(false);
 
     useEffect(() => {
@@ -194,9 +195,20 @@ const volumesInUse = async (name) => (await read(`${URL_POOL}?name=${encodeURICo
 
 /**
  * The section of a pool in the cluster configuration (`SectionConfig`): root edits it,
- * modifies it in the pool wizard, deletes it (`onDeleted`, then).
+ * modifies it in the pool wizard, deletes it (`onDeleted`, then). A pool an object
+ * defines, system/pool/<name>: its object, configured there.
  */
 export function PoolConfig({name, onDeleted}) {
+    const {t} = useTranslation();
+    const object = useDefiningObject("pool", name);
+    if (object !== null) {
+        return (
+            <p className="text-ink-muted">
+                {t("pools.panel.ofObject")}{" "}
+                <CrossLink kind="object" id={object} tab="config">{object}</CrossLink>
+            </p>
+        );
+    }
     return (
         <SectionConfig
             section="pool"
