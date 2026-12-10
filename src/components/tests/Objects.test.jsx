@@ -1904,7 +1904,7 @@ describe('Objects Component', () => {
             expect(tray()).toContainEqual(['start', 'test-ns/vol/v1', 'refused', 'left out: a vol does not take this action']);
         });
 
-        test('the namespace configuration, selected with the objects of its namespace, left out of their action', async () => {
+        test('the namespace configuration, hidden behind the objects of its namespace, never selected with them', async () => {
             setup({
                 objectStatus: {
                     ...defaultState.objectStatus,
@@ -1914,9 +1914,10 @@ describe('Objects Component', () => {
             await waitForLoad();
             selectRow('test-ns/svc/test1');
             act(() => {
-                // Its row not shown: selected as the tick of its namespace selects it.
+                // Its row not shown: the tick of its namespace selects its rows alone.
                 fireEvent.click(screen.getByRole('checkbox', {name: 'Select the objects of test-ns'}));
             });
+            expect(screen.getByRole('checkbox', {name: 'Select the objects of test-ns'})).toBeChecked();
             openActionsMenu();
             await clickMenuItem('Freeze');
             await confirmDialog();
@@ -2298,6 +2299,53 @@ describe('Objects Component', () => {
             fireEvent.click(prod);
             expect(screen.getByText('1 selected')).toBeInTheDocument();
             expect(within(objectRow('dev/svc/x')).getByRole('checkbox')).toBeChecked();
+        });
+    });
+
+    describe('the configuration of a namespace in a selection', () => {
+        const wide = {isWideScreen: true, isMobile: false};
+        const box = (ns) => screen.getByRole('checkbox', {name: `Select the objects of ${ns}`});
+
+        test('hidden behind its objects: its line selects them alone, all of them unticked none left selected', async () => {
+            setup({objectStatus: {
+                'prod/nscfg/namespace': {avail: 'n/a'}, 'prod/svc/a': {avail: 'up'}, 'dev/svc/x': {avail: 'up'},
+            }, objectInstanceStatus: {}}, '?list=any', wide);
+            await waitForLoad();
+            fireEvent.click(box('prod'));
+            expect(screen.getByText('1 selected')).toBeInTheDocument();
+            expect(box('prod')).toBeChecked();
+            fireEvent.click(within(objectRow('prod/svc/a')).getByRole('checkbox'));
+            expect(screen.queryByText(/selected/)).toBeNull();
+            expect(box('prod')).not.toBeChecked();
+            expect(box('prod').indeterminate).toBe(false);
+        });
+
+        test('select all: every namespace line ticked, none mixed by a configuration it hides', async () => {
+            setup({objectStatus: {
+                'prod/nscfg/namespace': {avail: 'n/a'}, 'prod/svc/a': {avail: 'up'}, 'dev/svc/x': {avail: 'up'},
+            }, objectInstanceStatus: {}}, '?list=any', wide);
+            await waitForLoad();
+            fireEvent.click(screen.getByRole('checkbox', {name: 'Select all objects'}));
+            expect(screen.getByText('2 selected')).toBeInTheDocument();
+            for (const ns of ['prod', 'dev']) {
+                expect(box(ns)).toBeChecked();
+                expect(box(ns).indeterminate).toBe(false);
+            }
+        });
+
+        test('alone in its namespace: its line stands for it and selects it; objects appearing beside it, let go', async () => {
+            const alone = {objectStatus: {'prod/nscfg/namespace': {avail: 'n/a'}, 'dev/svc/x': {avail: 'up'}}, objectInstanceStatus: {}};
+            const {rerender} = setup(alone, '?list=any', wide);
+            await waitForLoad();
+            fireEvent.click(box('prod'));
+            expect(screen.getByText('1 selected')).toBeInTheDocument();
+            expect(box('prod')).toBeChecked();
+            const grown = {...defaultState, objectInstanceStatus: {}, objectStatus: {...alone.objectStatus, 'prod/svc/a': {avail: 'up'}}};
+            useEventStore.mockImplementation((sel) => sel(grown));
+            useEventStore.getState.mockReturnValue(grown);
+            rerender(<MemoryRouter><Objects/></MemoryRouter>);
+            await waitFor(() => expect(screen.queryByText(/selected/)).toBeNull());
+            expect(box('prod')).not.toBeChecked();
         });
     });
 

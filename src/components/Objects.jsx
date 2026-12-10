@@ -295,8 +295,8 @@ const isNscfg = (objectName) => parseObjectName(objectName).kind === "nscfg";
 
 /**
  * The line opening the objects of a namespace in the list: its name across the
- * row, and a checkbox selecting all its objects the filters keep, on every page;
- * mixed when some of them only are selected. It stands for the configuration of the
+ * row, and a checkbox selecting all its rows the filters keep, on every page, its
+ * configuration only when alone; mixed when some of them only are selected. It stands for the configuration of the
  * namespace, which has no line of its own: a click opens it, an empty one to start
  * from when there is none yet, created by its first change. No button of its own:
  * a separator, not drawing the eye from the objects. Narrow, a small badge over the
@@ -918,6 +918,13 @@ const Objects = () => {
     const rowObjectNames = useMemo(() => sortedObjectNames.filter((name) => !isNscfg(name)
         || (namespaceObjects.get(extractNamespace(name)) ?? []).every(isNscfg)), [sortedObjectNames, namespaceObjects]);
 
+    // What the line of each namespace selects, as All does: its rows; its configuration
+    // when alone, the line standing for it, never when hidden behind objects of its own.
+    const namespaceSelectable = useMemo(() => {
+        const rows = new Set(rowObjectNames);
+        return new Map([...namespaceObjects].map(([ns, members]) => [ns, members.filter((name) => rows.has(name))]));
+    }, [namespaceObjects, rowObjectNames]);
+
     // The rows drawn as the end of the table nears; the list or a filter changed, the first ones again.
     const drawn = useRowsOnDemand(rowObjectNames.length, [list, deferredSearchQuery, deferredSelectedNamespaces,
         deferredSelectedKinds, deferredSelectedStates, upComparison, sortColumn, sortDirection]);
@@ -953,11 +960,11 @@ const Objects = () => {
     }, []);
 
     const handleSelectNamespace = useCallback((namespace, checked) => {
-        const members = namespaceObjects.get(namespace) ?? [];
+        const members = namespaceSelectable.get(namespace) ?? [];
         setSelectedObjects((prev) => (checked
             ? [...new Set([...prev, ...members])]
             : prev.filter((name) => !members.includes(name))));
-    }, [namespaceObjects]);
+    }, [namespaceSelectable]);
 
     const handleSearchChange = useCallback((e) => {
         setSearchQuery(e.target.value);
@@ -1106,16 +1113,17 @@ const Objects = () => {
 
     // An object a filter hides, or gone, leaves the selection: an action on the
     // selection acts on none the list does not show. Checked again as the selection
-    // changes too: none ticked, by a range say, while hidden.
+    // changes too: none ticked, by a range say, while hidden. A namespace configuration
+    // ticked alone, then hidden behind objects of its own, leaves it too.
     useEffect(() => {
-        const shown = new Set(filteredObjectNames);
+        const shown = new Set(rowObjectNames);
         setSelectedObjects((prev) => (prev.every((name) => shown.has(name))
             ? prev
             : prev.filter((name) => shown.has(name))));
-    }, [filteredObjectNames, selectedObjects]);
+    }, [rowObjectNames, selectedObjects]);
 
     // All, every object the filters keep, drawn yet or not: not the configuration of a
-    // namespace its line stands for, unless that line is ticked. Unticked, none.
+    // namespace hidden behind objects of its own, as its line does not. Unticked, none.
     const handleSelectAll = useCallback((e) => {
         setSelectedObjects(e.target.checked ? rowObjectNames : []);
     }, [rowObjectNames]);
@@ -1359,7 +1367,7 @@ const Objects = () => {
                                 const ns = extractNamespace(objectName);
                                 // A line opens each namespace, and the page, which may start inside one.
                                 const opens = i === 0 || extractNamespace(visibleObjectNames[i - 1]) !== ns;
-                                const members = namespaceObjects.get(ns) ?? [];
+                                const members = namespaceSelectable.get(ns) ?? [];
                                 return (
                                     <React.Fragment key={objectName}>
                                         {opens && (
