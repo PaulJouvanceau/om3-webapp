@@ -73,6 +73,8 @@ export default function CreateObjectPage() {
 
     const kindParam = params.get("kind");
     const defaultKind = CREATABLE_KINDS.includes(kindParam) ? kindParam : "svc";
+    // Asked from the list of a kind alone (the services, the volumes, the configs, the secrets, the registries, the users): that kind, no other offered.
+    const fixedKind = params.get("only") === "kind" && CREATABLE_KINDS.includes(kindParam);
     const defaultNamespace = params.get("ns") || "root";
     const stepParam = params.get("step");
     const step = STEPS.includes(stepParam) ? stepParam : "what";
@@ -124,6 +126,7 @@ export default function CreateObjectPage() {
             key={draft}
             draftKey={createDraftKey(draft)}
             defaultKind={defaultKind}
+            fixedKind={fixedKind}
             defaultNamespace={defaultNamespace}
             namespaces={namespaces}
             paths={paths}

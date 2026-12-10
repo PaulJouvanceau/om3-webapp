@@ -1059,7 +1059,7 @@ describe('Objects Component', () => {
             setup({}, '?list=configs&namespace=test-ns');
             await waitForLoad();
             const link = screen.getByRole('link', {name: 'New object'});
-            expect(link).toHaveAttribute('href', '/create?kind=cfg&ns=test-ns');
+            expect(link).toHaveAttribute('href', '/create?kind=cfg&ns=test-ns&only=kind');
             // A plain link: a middle-click, or Ctrl, opens it in a new tab.
             expect(link.tagName).toBe('A');
         });
@@ -1068,6 +1068,18 @@ describe('Objects Component', () => {
             setup({}, '?list=any');
             await waitForLoad();
             expect(screen.getByRole('link', {name: 'New object'})).toHaveAttribute('href', '/create?kind=svc&ns=root');
+        });
+
+        test.each([['services', 'svc'], ['volumes', 'vol'], ['configs', 'cfg'], ['secrets', 'sec'], ['registries', 'registry']])('from the %s, a %s alone, in the namespace filtered on', async (tab, kind) => {
+            setup({}, `?list=${tab}&namespace=test-ns`);
+            await waitForLoad();
+            expect(screen.getByRole('link', {name: 'New object'})).toHaveAttribute('href', `/create?kind=${kind}&ns=test-ns&only=kind`);
+        });
+
+        test('from the users, a user of the system namespace alone, whatever namespace filtered on', async () => {
+            setup({}, '?list=users&namespace=test-ns');
+            await waitForLoad();
+            expect(screen.getByRole('link', {name: 'New object'})).toHaveAttribute('href', '/create?kind=usr&ns=system&only=kind');
         });
     });
 

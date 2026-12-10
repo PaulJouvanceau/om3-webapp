@@ -1842,6 +1842,9 @@
     "newNamespace": "Nouveau namespace",
     "newNamespaceName": "Nom du nouveau namespace",
     "noNamespace": "Vous n'administrez aucun namespace : demandez le droit admin sur l'un d'eux.",
+    "fixedNamespace": {
+      "usr": "Les utilisateurs sont créés dans le namespace {{namespace}}, où om les garde."
+    },
     "kinds": {
       "svc": {
         "name": "Service",

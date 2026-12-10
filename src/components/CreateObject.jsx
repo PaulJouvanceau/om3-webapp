@@ -23,6 +23,7 @@ import {designStart, designText, parseDesign, rootOnlyKind} from "../app/object-
 import {DraftValidation} from "./ConfigValidation";
 import {
     CREATABLE_KINDS,
+    FIXED_NAMESPACE,
     NSCFG_NAME,
     PROVISIONABLE_KINDS,
     knownPath,
@@ -271,7 +272,7 @@ const writeDraft = (key, value) => {
     }
 };
 
-const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", namespaces = [], paths = [], onCreated, draftKey, step: stepProp, onStepChange}) => {
+const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", fixedKind = false, namespaces = [], paths = [], onCreated, draftKey, step: stepProp, onStepChange}) => {
     const {t} = useTranslation();
     const ids = useId();
     // What a reload of the page finds again: the draft of the tab, once read.
@@ -282,7 +283,8 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     useEffect(() => onSessionEnd(() => {
         sessionEnded.current = true;
     }), []);
-    const [kind, setKind] = useState(draft?.kind ?? defaultKind);
+    // Asked for a kind alone (from the services, the volumes, the configs, the secrets, the registries, the users): that one, whatever the draft says.
+    const [kind, setKind] = useState(fixedKind ? defaultKind : (draft?.kind ?? defaultKind));
     // A cfg or a sec: created empty, its keys added in its panel. A registry, at the
     // first step too, from what it logs in to.
     const registry = kind === "registry";
@@ -292,7 +294,10 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     const [username, setUsername] = useState(draft?.username ?? "");
     const [share, setShare] = useState(draft?.share ?? "");
     const [password, setPassword] = useState("");
-    const [namespace, setNamespace] = useState(draft?.namespace ?? defaultNamespace);
+    // The namespace chosen; a kind made in one of its own (FIXED_NAMESPACE), that one.
+    const [chosenNamespace, setNamespace] = useState(draft?.namespace ?? defaultNamespace);
+    const fixedNamespace = FIXED_NAMESPACE[kind];
+    const namespace = fixedNamespace ?? chosenNamespace;
     const [name, setName] = useState(draft?.name ?? "");
     const [source, setSource] = useState(draft?.source ?? "empty");
     const [copyFrom, setCopyFrom] = useState(draft?.copyFrom ?? "");
@@ -515,8 +520,8 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     // The draft kept in the tab as it changes: a reload, or a way back, finds it again.
     useEffect(() => {
         if (sessionEnded.current) return;
-        writeDraft(draftKey, {kind, namespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, server, username, share, filledFrom: filledFrom.current});
-    }, [draftKey, kind, namespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, server, username, share]);
+        writeDraft(draftKey, {kind, namespace: chosenNamespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, server, username, share, filledFrom: filledFrom.current});
+    }, [draftKey, kind, chosenNamespace, name, source, copyFrom, fileName, fileText, config, copied, view, step, server, username, share]);
     // A step asked for by the address, back or forward, not reached yet: the one it takes
     // before. Reached forward, the configuration filled from its start, as Next does.
     useEffect(() => {
@@ -689,15 +694,22 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                 )}
                 {step === "what" ? (
                     <>
-                        <NamespacePicker
-                            namespaces={mine}
-                            value={namespace}
-                            onChange={setNamespace}
-                            canCreate={canCreateNamespace}
-                            error={touched.namespace || namespace !== "" ? namespaceError : null}
-                            onBlur={() => setTouched((v) => ({...v, namespace: true}))}
-                        />
-                        <KindPicker value={kind} onChange={pickKind}/>
+                        {fixedNamespace ? (
+                            // Made in its own namespace: said, nothing to choose.
+                            <p data-fixed-namespace="" className="text-ink-muted">
+                                {t(`createObject.fixedNamespace.${kind}`, {namespace: fixedNamespace})}
+                            </p>
+                        ) : (
+                            <NamespacePicker
+                                namespaces={mine}
+                                value={namespace}
+                                onChange={setNamespace}
+                                canCreate={canCreateNamespace}
+                                error={touched.namespace || namespace !== "" ? namespaceError : null}
+                                onBlur={() => setTouched((v) => ({...v, namespace: true}))}
+                            />
+                        )}
+                        {!fixedKind && <KindPicker value={kind} onChange={pickKind}/>}
                         <Field
                             label={t("common.name")}
                             hint={kind === "nscfg" ? t("createObject.nscfgName", {name: NSCFG_NAME}) : undefined}

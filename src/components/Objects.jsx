@@ -71,6 +71,9 @@ const parseObjectName = (objectName) => {
 const listOf = (objectName) => listOfKind(parseObjectName(objectName).kind);
 /** The kind a new object takes by default, from the tab it is created from. */
 const LIST_KIND = {services: "svc", volumes: "vol", configs: "cfg", secrets: "sec", users: "usr", registries: "registry", stores: "store", [ALL_LIST]: "svc"};
+
+/** The lists a new object of their kind alone is created from: no other kind offered. */
+const FIXED_KIND_LISTS = ["services", "volumes", "configs", "secrets", "registries", "users"];
 /**
  * The lists of objects held on all the nodes, with no status nor placement: their
  * names and what holding keys they are (datastoreColumnsOf: their keys, how many,
@@ -709,8 +712,14 @@ const Objects = () => {
     const [upInstances, setUpInstances] = useState(rawUpInstances);
     // A new object, on its page (/create): in the namespace filtered on, of the kind of
     // the list; Cancel comes back here.
+    // The services, the volumes, the configs, the secrets, the registries and the users:
+    // their kind alone, nothing else offered;
+    // a user, of the system namespace alone.
     const createUrl = useCallback((namespace) => {
-        const search = new URLSearchParams({kind: LIST_KIND[list] ?? "svc", ns: namespace});
+        const kind = LIST_KIND[list] ?? "svc";
+        const search = new URLSearchParams(FIXED_KIND_LISTS.includes(list)
+            ? {kind, ns: kind === "usr" ? "system" : namespace, only: "kind"}
+            : {kind, ns: namespace});
         return `/create?${search.toString()}`;
     }, [list]);
     const [searchQuery, setSearchQuery] = useState(rawSearchQuery);
