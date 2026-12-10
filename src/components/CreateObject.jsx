@@ -237,6 +237,26 @@ const waitForObject = (path) => new Promise((resolve, reject) => {
 });
 
 /**
+ * Resolves when the event stream reports the object `path`: created, its configuration
+ * committed, whatever the wait of its write for the other nodes. `cancel` stops it.
+ */
+const objectAppears = (path) => {
+    let unsubscribe = () => {};
+    const promise = new Promise((resolve) => {
+        if (useEventStore.getState().objectStatus?.[path] !== undefined) {
+            resolve();
+            return;
+        }
+        unsubscribe = useEventStore.subscribe((s) => {
+            if (s.objectStatus?.[path] === undefined) return;
+            unsubscribe();
+            resolve();
+        });
+    });
+    return {promise, cancel: () => unsubscribe()};
+};
+
+/**
  * Creates an object, as `ox <path> create` does through the daemon, in three steps,
  * named in a header leading back. Its name: its namespace, among those of the user
  * (admin of it, every one for root), or a new one for who may make one; its kind,
@@ -325,6 +345,8 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     // Root's choice of the keywords only root may set, offered to add: the lock of the steps line.
     const [showRoot, setShowRoot] = useState(false);
     const [submitting, setSubmitting] = useState(false);
+    // The path being created: its object, reported meanwhile, the one made here, not one that exists.
+    const [creating, setCreating] = useState(null);
     const [error, setError] = useState(null);
     // Refused, who may create it anyway (forceLifts): anyone over an object that
     // exists, which is then replaced; root past a value another object holds.
@@ -362,7 +384,7 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
     const errors = pathErrors(namespace.trim(), kind, name.trim());
     // A namespace configuration listed `<namespace>/`: known as the path it is made at.
     const known = useMemo(() => new Set(paths.map(knownPath)), [paths]);
-    const exists = known.has(path);
+    const exists = known.has(path) && path !== creating;
     const existsError = exists ? t("createObject.errors.exists", {path}) : null;
     // A namespace configuration's name is om's: one that exists said on its namespace, the one to change.
     const nameError = errors.name
@@ -555,11 +577,17 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
         if (draftErrors > 0 && !force) return;
         setDeploying(deploy);
         setSubmitting(true);
+        setCreating(path);
         setError(null);
         const {namespace: ns, kind: k, name: n} = parseObjectPath(path);
         const creation = {action: "create", label: t("actionTray.writes.objectCreate"), subject: path, path};
+        // The write waits for the configuration to reach every node: a node unreached, a
+        // wait of its whole length. The object reported by the event stream, created: the
+        // write ended meanwhile, said in the actions tray as it ends.
+        // One that exists already (forced past a refusal): its answer alone says how it went.
+        const appears = known.has(path) ? null : objectAppears(path);
         try {
-            const response = await authFetch(withWriteParams(`${URL_OBJECT}/${ns}/${k}/${n}/config/file`, {force}), {
+            const request = authFetch(withWriteParams(`${URL_OBJECT}/${ns}/${k}/${n}/config/file`, {force}), {
                 method: "POST",
                 headers: {"Content-Type": "application/octet-stream"},
                 // A datastore is created empty, as the dialog says: a text left from another
@@ -569,9 +597,17 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                     newId()
                 ),
             });
+            const first = appears ? await Promise.race([request, appears.promise.then(() => null)]) : await request;
+            if (first === null) {
+                request.then(
+                    (late) => trackWrite(late, creation, async (r) => refusalReason({status: r.status, detail: await getResponseErrorMessage(r)})),
+                    (err) => trackRefused({...creation, reason: err.message}),
+                );
+            }
+            const response = first;
             // What came of it, the actions tray says; refused, the dialog stays open and says why.
             // A wait for the nodes that expired (408) is a creation done, said so.
-            if (!response.ok && response.status !== 408) {
+            if (response !== null && !response.ok && response.status !== 408) {
                 const problem = await readProblem(response);
                 const detail = await getResponseErrorMessage(response);
                 trackRefused({...creation, reason: refusalReason({status: response.status, detail})});
@@ -582,9 +618,10 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                     : t("createObject.feedback.failed", {message: detail || `HTTP ${response.status}`}));
                 setLifts(forceLifts(problem, {creating: true}));
                 setHeld(isHeld);
+                setCreating(null);
                 return;
             }
-            await trackWrite(response, creation, async () => "");
+            if (response !== null) await trackWrite(response, creation, async () => "");
             // The password of a registry, its key once the daemons know the object: a refusal
             // said in the actions tray, the registry created all the same, its key added in its panel.
             if (registry && password !== "") {
@@ -616,7 +653,9 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
         } catch (err) {
             trackRefused({...creation, reason: err.message});
             setError(t("createObject.feedback.failed", {message: err.message}));
+            setCreating(null);
         } finally {
+            appears?.cancel();
             setSubmitting(false);
         }
     };
