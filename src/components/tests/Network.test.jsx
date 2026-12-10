@@ -732,7 +732,7 @@ describe('Network, the columns chosen', () => {
         expect(headers()).toEqual(['Name', 'Object', 'Type', 'Network', 'Usage']);
         expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
             .toEqual([['Name', true, true], ['Object', true, false], ['Type', true, false], ['Network', true, false], ['Usage', true, false]]);
-        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
+        expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (5/5)');
     });
 
     test('one unticked, gone, its cells with it; kept in the browser, read back; shown all again', async () => {
@@ -741,14 +741,14 @@ describe('Network, the columns chosen', () => {
         fireEvent.click(box('Usage'));
         expect(headers()).toEqual(['Name', 'Object', 'Type', 'Network']);
         expect(rows()[0]).toEqual(['default', '–', 'bridge', '192.168.1.0/24']);
-        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns4 of 5');
+        expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (4/5)');
         expect(JSON.parse(kept['om3.columns'])).toEqual({networks: ['usage']});
         unmount();
         reloadHiddenColumns();
         render(<Network/>, {wrapper: MemoryRouter});
         await screen.findByText('lo');
         expect(headers()).toEqual(['Name', 'Object', 'Type', 'Network']);
-        fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
         expect(headers()).toEqual(['Name', 'Object', 'Type', 'Network', 'Usage']);
         expect(kept['om3.columns']).toBeUndefined();
     });

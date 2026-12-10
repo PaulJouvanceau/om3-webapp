@@ -463,7 +463,7 @@ describe('Resources', () => {
             expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
                 .toEqual([['Object', true, true], ['Node', true, false], ['Resource', true, true], ['Type', true, false],
                     ['Status', true, false], ['Flags', true, false], ['Label', true, false]]);
-            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (7/7)');
         });
 
         test('one unticked, gone, its cells with it; the count said; kept for the page in the browser, shown all again', async () => {
@@ -473,7 +473,7 @@ describe('Resources', () => {
             fireEvent.click(box('Type'));
             expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Status', 'Label']);
             expect(rows()[0]).toEqual(['ns1/svc/web', 'n1', 'container#1', 'upup', '']);
-            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns5 of 7');
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (5/7)');
             expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({resources: ['flags', 'type']});
             unmount();
             // Opened again, read back from the browser.
@@ -481,7 +481,7 @@ describe('Resources', () => {
             renderView();
             await waitFor(() => expect(rows()).toHaveLength(4));
             expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Status', 'Label']);
-            fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+            fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
             expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Type', 'Status', 'Flags', 'Label']);
             expect(localStorage.getItem('om3.columns')).toBeNull();
         });
@@ -519,7 +519,7 @@ describe('Resources', () => {
             const {unmount} = renderView();
             await waitFor(() => expect(rows()).toHaveLength(4));
             expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Type', 'Status', 'Flags']);
-            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns6 of 7');
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (6/7)');
             unmount();
             localStorage.setItem('om3.columns', '{not json');
             reloadHiddenColumns();

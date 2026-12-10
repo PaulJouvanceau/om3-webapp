@@ -2870,7 +2870,7 @@ describe('Objects, the columns chosen', () => {
     const headers = () => within(table()).getAllByRole('columnheader').slice(1).map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
     const columns = () => screen.getByRole('group', {name: 'Columns'});
     const box = (name) => within(columns()).getByRole('checkbox', {name});
-    const summary = () => screen.getByText('Columns').closest('summary');
+    const summary = () => document.querySelector('[data-column-picker] summary');
     const kept = () => localStorage.getItem('om3.columns');
     // The cells of every row of the table, the namespace lines' spanned, as many as the header has.
     const widths = () => within(table()).getAllByRole('row').slice(1)
@@ -2889,20 +2889,22 @@ describe('Objects, the columns chosen', () => {
         reloadHiddenColumns();
     });
 
-    test('every column at first, each ticked; the object not to untick; the room lacking, still offered', async () => {
+    test('every column at first, each ticked; the object not to untick; those of the width alone offered', async () => {
         setup({}, '', WIDE);
         await waitForLoad();
         expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology', 'Status', 'node1', 'node2']);
         expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
             .toEqual([['Object', true, true], ['Orchestrate', true, false], ['Topology', true, false],
-                ['Up', true, false], ['Status', true, false], ['Nodes', true, false]]);
-        expect(summary()).toHaveTextContent('ColumnsAll');
+                ['Status', true, false], ['Nodes', true, false]]);
+        expect(summary()).toHaveTextContent('Columns (5/5)');
         cleanup();
-        // Narrow, no orchestrate nor nodes for want of room, yet to choose of.
+        // Narrow, the orchestrate and the topology the badge by the path, the instances up a
+        // column of its own, no nodes: those offered, the up there alone.
         setup({}, '', NARROW);
         await waitForLoad();
         expect(headers()).toEqual(['Object', 'Up', 'Status']);
-        expect(within(columns()).getAllByRole('checkbox')).toHaveLength(6);
+        expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+            .toEqual(['Object', 'Orchestrate', 'Topology', 'Up', 'Status']);
     });
 
     test('one unticked, gone, its cells with it; the count said; kept for the list in the browser, shown all again', async () => {
@@ -2913,7 +2915,7 @@ describe('Objects, the columns chosen', () => {
         expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology']);
         expect(rowCells(objectRow('test-ns/svc/test1'))).toHaveLength(4);
         expect(new Set(widths())).toEqual(new Set([4]));
-        expect(summary()).toHaveTextContent('Columns4 of 6');
+        expect(summary()).toHaveTextContent('Columns (3/5)');
         expect(JSON.parse(kept())).toEqual({'objects.services': ['status', 'nodes']});
         unmount();
         // Opened again, read back from the browser; All, of the same columns, the same choice.
@@ -2921,7 +2923,7 @@ describe('Objects, the columns chosen', () => {
         setup({}, '?list=any', WIDE);
         await waitForLoad();
         expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology']);
-        fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
         expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology', 'Status', 'node1', 'node2']);
         // The gap before the nodes a cell of its own.
         expect(new Set(widths())).toEqual(new Set([8]));
@@ -2932,7 +2934,7 @@ describe('Objects, the columns chosen', () => {
         setup({objectStatus: {'ns/vol/v': {avail: 'up', topology: 'failover'}}, objectInstanceStatus: {}}, '?list=volumes', WIDE);
         await waitForLoad();
         expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
-            .toEqual(['Object', 'Topology', 'Size', 'Used', 'Up', 'Status', 'Nodes']);
+            .toEqual(['Object', 'Topology', 'Size', 'Used', 'Status', 'Nodes']);
         fireEvent.click(box('Used'));
         expect(headers()).toEqual(['Object', 'Topology', 'Size', 'Status']);
         expect(JSON.parse(kept())).toEqual({'objects.volumes': ['used']});

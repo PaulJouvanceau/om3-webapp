@@ -463,7 +463,7 @@ describe('Namespaces, the columns chosen', () => {
         expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
             .toEqual([['Name', true, true], ['Objects', true, false], ['Pools', true, false], ['Networks', true, false],
                 ['CPU', true, false], ['Memory', true, false]]);
-        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
+        expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (6/6)');
     });
 
     test('one unticked, gone, its cells with it; kept in the browser, read back; shown all again', async () => {
@@ -474,14 +474,14 @@ describe('Namespaces, the columns chosen', () => {
         expect(headers()).toEqual(['Name', 'Objects', 'Pools', 'Memory']);
         expect(within(row('prod')).getAllByRole('cell')).toHaveLength(4);
         expect(cell('prod', 'Memory')).toHaveTextContent(/^1 GiB/);
-        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns4 of 6');
+        expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (4/6)');
         expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({namespaces: ['nets', 'cpu']});
         unmount();
         reloadHiddenColumns();
         renderNamespaces();
         await loaded();
         expect(headers()).toEqual(['Name', 'Objects', 'Pools', 'Memory']);
-        fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
         expect(headers()).toEqual(['Name', 'Objects', 'Pools', 'Networks', 'CPU', 'Memory']);
         expect(localStorage.getItem('om3.columns')).toBeNull();
     });

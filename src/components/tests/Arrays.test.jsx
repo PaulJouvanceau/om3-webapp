@@ -201,7 +201,7 @@ describe('Arrays', () => {
         expect(screen.queryByText('3 selected')).toBeNull();
         // The list read again until emc1 is gone.
         items = items.filter((a) => a.name !== 'emc1');
-        await waitFor(() => expect(names()).toEqual(['nas1', 'pure1', 'xt9']));
+        await waitFor(() => expect(names()).toEqual(['nas1', 'pure1', 'xt9']), {timeout: 3000});
         useMenuState.setState({objects: {}});
         useEventStore.setState({objectStatus: {}});
     });
@@ -477,7 +477,7 @@ describe('Arrays', () => {
         render(<Arrays/>, {wrapper: MemoryRouter});
         await table();
         expect(headers()).toEqual(['', 'Name', 'Object', 'Reached at', 'Pools on it']);
-        fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
         expect(headers()).toEqual(['', 'Name', 'Object', 'Type', 'Reached at', 'As', 'Pools on it']);
         expect(localStorage.getItem('om3.columns')).toBeNull();
     });

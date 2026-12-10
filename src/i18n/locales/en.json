@@ -385,8 +385,9 @@
     "copied": "Copied",
     "columns": {
       "label": "Columns",
-      "shown": "{{shown}} of {{total}}",
-      "reset": "Show all",
+      "shown": "Columns ({{shown}}/{{total}})",
+      "reset": "Reset to default columns",
+      "filter": "Filter columns",
       "fixed": "Always shown"
     }
   },

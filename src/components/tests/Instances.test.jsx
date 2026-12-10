@@ -287,7 +287,7 @@ describe('Instances', () => {
             expect(headers()).toEqual(ALL);
             expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
                 .toEqual(ALL.map((name) => [name, true, name === 'Object' || name === 'Node']));
-            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (9/9)');
         });
 
         test('one unticked, gone, its cells with it; kept in the browser, shown all again', () => {
@@ -302,13 +302,13 @@ describe('Instances', () => {
             expect(row('ns1/svc/web@n1')).not.toHaveTextContent('idle');
             // The second instance of web: its copies for its card, of the columns shown alone.
             expect(row('ns1/svc/web@n2').querySelectorAll('td')).toHaveLength(7);
-            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns6 of 9');
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (6/9)');
             expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({instances: ['topology', 'objectStatus', 'monitor']});
             unmount();
             reloadHiddenColumns();
             renderView();
             expect(headers()).toEqual(['Object', 'Orchestrate', 'Node', 'Status', 'Overall', 'Last started']);
-            fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+            fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
             expect(headers()).toEqual(ALL);
             expect(localStorage.getItem('om3.columns')).toBeNull();
         });

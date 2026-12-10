@@ -201,27 +201,31 @@ const choiceListOf = (list) => (list === "volumes" ? "objects.volumes"
     : NAMES_ONLY_LISTS.includes(list) ? "objects.keys"
     : "objects.services");
 
+/** The parts of the narrow badge standing for the orchestrate and the topology columns. */
+const BADGE_PARTS = ["orchestrate", "topology"];
+
 /**
- * Every column a list can show, to choose of, whatever the room: the object fixed;
- * the properties wide, the instances up narrow; the status; the nodes, wide, as one,
- * their names those of the cluster. A list of names only, its datastore columns.
+ * The columns a list shows at this width, to choose of: the object fixed; wide, the
+ * properties; narrow, the orchestrate and the topology as the badge by the path and
+ * the instances up; the status; the nodes, with room for them, as one, their names
+ * those of the cluster. A list of names only, its datastore columns. One of another
+ * width not offered, never seen here: its choice kept for that width.
  */
-const choosableColumnsOf = (list, t) => [
+const choosableColumnsOf = (list, t, narrow, nodes) => [
     {key: "object", label: t("objects.columns.object"), fixed: true},
     ...(NAMES_ONLY_LISTS.includes(list)
         ? namesOnlyColumnsOf(list).map((key) => ({key, label: namesOnlyColumnLabel(t, list, key)}))
         : [
-            ...[...propertyColumnsOf(list, false), ...NARROW_PROPERTY_COLUMNS].map(({key, labelKey}) => ({key, label: t(labelKey)})),
+            ...(narrow
+                ? [...propertyColumnsOf(list, false).filter((c) => BADGE_PARTS.includes(c.key)), ...NARROW_PROPERTY_COLUMNS]
+                : propertyColumnsOf(list, false)).map(({key, labelKey}) => ({key, label: t(labelKey)})),
             {key: "status", label: t("common.status")},
-            {key: "nodes", label: t("common.nodes")},
+            ...(nodes ? [{key: "nodes", label: t("common.nodes")}] : []),
         ]),
 ];
 
 /** The key a sort column is chosen by: an instance's, the nodes'. */
 const choiceKeyOf = (column) => (column.startsWith("node:") ? "nodes" : column);
-
-/** The parts of the narrow badge standing for the orchestrate and the topology columns. */
-const BADGE_PARTS = ["orchestrate", "topology"];
 
 /** The availabilities in the order a sort puts them, those worth a look first; another, or none, last. */
 const AVAIL_RANK = {down: 0, warn: 1, up: 2, "n/a": 3};
@@ -712,9 +716,9 @@ const Objects = () => {
     const [searchQuery, setSearchQuery] = useState(rawSearchQuery);
     const isWideScreen = useMediaQuery(WIDE_QUERY);
     const isMobile = useMediaQuery(MOBILE_QUERY);
-    // The columns chosen, of all the list's set has whatever the room: one hidden, gone
-    // at every width, the badge standing for it narrow too.
-    const choosableColumns = useMemo(() => choosableColumnsOf(list, t), [list, t]);
+    // The columns chosen, of those the list shows at this width: one hidden, gone at
+    // every width, the badge standing for it narrow too.
+    const choosableColumns = useMemo(() => choosableColumnsOf(list, t, isMobile, isWideScreen), [list, t, isMobile, isWideScreen]);
     const {hidden, shown: showsColumn, picker} = useColumnChoice(choiceListOf(list), choosableColumns);
     const showStatus = showsColumn("status");
     // The nodes, with room for them and chosen.

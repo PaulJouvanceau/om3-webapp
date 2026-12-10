@@ -74,11 +74,40 @@ describe("the column picker", () => {
     expect(box("Name")).toBeDisabled();
     fireEvent.click(box("Size"));
     expect(screen.getByTestId("shown")).toHaveTextContent("name,used");
-    expect(screen.getByText("Columns").closest("summary")).toHaveTextContent("2 of 3");
+    expect(document.querySelector("[data-column-picker] summary")).toHaveTextContent("Columns (2/3)");
     fireEvent.click(box("Used"));
     expect(screen.getByTestId("shown")).toHaveTextContent(/^name$/);
     fireEvent.click(box("Size"));
     expect(screen.getByTestId("shown")).toHaveTextContent("name,size");
+  });
+
+  test("its columns filtered by name, the reset off until one is hidden", () => {
+    render(<List />);
+    const reset = screen.getByRole("button", { name: "Reset to default columns" });
+    expect(reset).toBeDisabled();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter columns" }), { target: { value: "SI" } });
+    expect(within(screen.getByRole("group", { name: "Columns" })).getAllByRole("checkbox").map((c) => c.closest("label")?.textContent)).toEqual(["Size"]);
+    fireEvent.click(box("Size"));
+    expect(reset).toBeEnabled();
+    fireEvent.click(reset);
+    expect(screen.getByTestId("shown")).toHaveTextContent("name,size,used");
+    expect(reset).toBeDisabled();
+  });
+
+  test("the choice of a column not offered now kept as another is changed", () => {
+    function Narrow({ wide }: { wide: boolean }) {
+      const columns = wide ? COLUMNS : COLUMNS.filter((c) => c.key !== "used");
+      const { picker } = useColumnChoice("widths", columns);
+      return <>{picker}</>;
+    }
+    const { rerender } = render(<Narrow wide />);
+    fireEvent.click(box("Used"));
+    rerender(<Narrow wide={false} />);
+    expect(within(screen.getByRole("group", { name: "Columns" })).queryByRole("checkbox", { name: "Used" })).toBeNull();
+    fireEvent.click(box("Size"));
+    rerender(<Narrow wide />);
+    expect(box("Used")).not.toBeChecked();
+    expect(box("Size")).not.toBeChecked();
   });
 
   test("of a list of no fixed column, the last one shown kept", () => {

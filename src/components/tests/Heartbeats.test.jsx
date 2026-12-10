@@ -213,8 +213,8 @@ describe("Heartbeats Component", () => {
         expect(screen.queryByRole("region", {name: "Mesh"})).toBeNull();
         expect(mockNavigate).toHaveBeenCalledWith("/?view=data", {replace: true});
         expect(mesh.querySelector("[data-legend]").parentElement).toHaveClass("bg-surface-raised");
-        // Nothing folded but the popovers of the filters.
-        expect(document.querySelector("details:not([data-filter])")).toBeNull();
+        // Nothing folded but the popovers of the filters and of the columns.
+        expect(document.querySelector("details:not([data-filter]):not([data-column-picker])")).toBeNull();
     });
 
     test("the streams in the Data tab, their count in its name; the Logs tab named in the URL", () => {
@@ -1542,7 +1542,7 @@ describe("Heartbeats Component", () => {
             expect(headers()).toEqual(ALL);
             expect(within(columns()).getAllByRole("checkbox").map((c) => [c.closest("label").textContent, c.checked, c.disabled]))
                 .toEqual(ALL.map((name) => [name, true, name === "Heartbeat"]));
-            expect(screen.getByText("Columns").closest("summary")).toHaveTextContent("ColumnsAll");
+            expect(document.querySelector("[data-column-picker] summary")).toHaveTextContent("Columns (10/10)");
         });
 
         test("one unticked, gone, its cells with it; kept in the browser, read back; shown all again", () => {
@@ -1552,13 +1552,13 @@ describe("Heartbeats Component", () => {
             fireEvent.click(box("Last beat"));
             expect(headers()).toEqual(["Heartbeat", "Type", "Node", "Direction", "Peer", "Routine", "Beating"]);
             expect(cells()[0]).toEqual(["hb#1", "unicast", "n1", "sends to", "n2", "started", "Beating"]);
-            expect(screen.getByText("Columns").closest("summary")).toHaveTextContent("Columns7 of 10");
+            expect(document.querySelector("[data-column-picker] summary")).toHaveTextContent("Columns (7/10)");
             expect(JSON.parse(kept["om3.columns"])).toEqual({heartbeats: ["desc", "changed_at", "last_beating_at"]});
             unmount();
             reloadHiddenColumns();
             renderWithRouter(<Heartbeats/>);
             expect(headers()).toEqual(["Heartbeat", "Type", "Node", "Direction", "Peer", "Routine", "Beating"]);
-            fireEvent.click(within(columns()).getByRole("button", {name: "Show all"}));
+            fireEvent.click(within(columns()).getByRole("button", {name: "Reset to default columns"}));
             expect(headers()).toEqual(ALL);
             expect(kept["om3.columns"]).toBeUndefined();
         });

@@ -845,7 +845,7 @@ describe('NodesTable', () => {
             expect(headers()).toEqual(ALL);
             expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
                 .toEqual(ALL.map((name) => [name, true, name === 'Name']));
-            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (11/11)');
         });
 
         test('one unticked, gone, the rows told; kept in the browser, shown all again', async () => {
@@ -854,14 +854,14 @@ describe('NodesTable', () => {
             fireEvent.click(box('Labels'));
             fireEvent.click(box('Swap available'));
             expect(headers()).toEqual(['Name', 'State', 'Score', 'Load (15m)', 'Memory available', 'Version', 'Env', 'Booted at', 'Updated at']);
-            expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns9 of 11');
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (9/11)');
             expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({nodes: ['labels', 'swap_avail']});
             unmount();
             reloadHiddenColumns();
             renderWithRouter(<NodesTable/>);
             await screen.findByTestId('props-node-1');
             expect(headers()).toEqual(['Name', 'State', 'Score', 'Load (15m)', 'Memory available', 'Version', 'Env', 'Booted at', 'Updated at']);
-            fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+            fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
             expect(headers()).toEqual(ALL);
             expect(localStorage.getItem('om3.columns')).toBeNull();
         });

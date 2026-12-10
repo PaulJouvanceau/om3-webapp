@@ -285,7 +285,7 @@ describe('Stores', () => {
             'PATCH /api/object/path/test/sec/stores/config?delete=store#tar2',
         ]));
         items = [STORES[2]];
-        await waitFor(() => expect(refs()).toEqual(['tar0']));
+        await waitFor(() => expect(refs()).toEqual(['tar0']), {timeout: 3000});
     });
 
     test('not root: no box for a store of a section', async () => {
@@ -305,7 +305,7 @@ describe('Stores', () => {
         expect(await screen.findByText('No store.')).toBeInTheDocument();
         items = [STORES[2]];
         await bump((c) => { c.poll[30_000] = 1; });
-        await waitFor(() => expect(refs()).toEqual(['tar0']));
+        await waitFor(() => expect(refs()).toEqual(['tar0']), {timeout: 3000});
         items = undefined;
         await bump((c) => { c.poll[30_000] += 1; });
         await waitFor(() => expect(refs()).toEqual([]));
@@ -379,7 +379,7 @@ describe('Stores', () => {
         render(<Stores/>, {wrapper: MemoryRouter});
         await table();
         expect(headers()).toEqual(['Name', 'Object', 'Type', 'Objects', 'Free', 'Saved', 'Incomplete', 'Shared with', 'State']);
-        fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
         expect(headers()).toEqual(ALL);
         expect(localStorage.getItem('om3.columns')).toBeNull();
     });

@@ -891,7 +891,7 @@ describe('Pools, the columns chosen', () => {
         expect(headers()).toEqual(['Name', 'Object', 'Type', 'Volume count', 'Usage', 'Head']);
         expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
             .toEqual([['Name', true, true], ['Object', true, false], ['Type', true, false], ['Volume count', true, false], ['Usage', true, false], ['Head', true, false]]);
-        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('ColumnsAll');
+        expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (6/6)');
     });
 
     test('one unticked, gone, its cells with it; kept in the browser, read back; shown all again', async () => {
@@ -901,14 +901,14 @@ describe('Pools, the columns chosen', () => {
         fireEvent.click(box('Type'));
         expect(headers()).toEqual(['Name', 'Object', 'Volume count', 'Head']);
         expect(rows()[0]).toEqual(['pool1', '–', '5', 'node1']);
-        expect(screen.getByText('Columns').closest('summary')).toHaveTextContent('Columns4 of 6');
+        expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (4/6)');
         expect(JSON.parse(kept['om3.columns'])).toEqual({pools: ['usage', 'type']});
         unmount();
         reloadHiddenColumns();
         render(<Pools/>, {wrapper: MemoryRouter});
         await screen.findByText('pool1');
         expect(headers()).toEqual(['Name', 'Object', 'Volume count', 'Head']);
-        fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
         expect(headers()).toEqual(['Name', 'Object', 'Type', 'Volume count', 'Usage', 'Head']);
         expect(kept['om3.columns']).toBeUndefined();
     });
