@@ -33,8 +33,10 @@ vi.mock('../hooks/useEventLogStore.js', () => ({
 let mockNow = 0;
 const originalPerformance = global.performance;
 
+// The clock of the page: set by a test (mockNow), and moving as the fake timers run,
+// as a browser's does: a flush throttled is retried, time passing, never forever.
 beforeAll(() => {
-    global.performance = {now: () => mockNow};
+    global.performance = {now: () => mockNow + Date.now()};
 });
 
 afterAll(() => {
@@ -886,6 +888,27 @@ describe('eventSourceManager', () => {
             vi.runAllTimers();
             expect(mockStore.setNodeStatuses).toHaveBeenCalled();
             setTimeoutSpy.mockRestore();
+        });
+
+        test('a retry of a throttled flush firing early, throttled again: rescheduled, the events applied', () => {
+            const es = createES();
+            const handler = getHandler(es, 'NodeStatusUpdated');
+            fire(handler, {node: 'node1', node_status: {status: 'up'}});
+            eventSourceManager.forceFlush();
+            mockStore.setNodeStatuses.mockClear();
+            // 2ms later, within the 10ms interval: throttled, a retry set 8ms later.
+            mockNow += 2;
+            fire(handler, {node: 'node2', node_status: {status: 'down'}});
+            vi.clearAllTimers();
+            eventSourceManager.forceFlush();
+            expect(mockStore.setNodeStatuses).not.toHaveBeenCalled();
+            // The retry fires a millisecond early (a delay truncated), 9ms after the flush: throttled again.
+            mockNow -= 1;
+            vi.runOnlyPendingTimers();
+            expect(mockStore.setNodeStatuses).not.toHaveBeenCalled();
+            // Its own retry set: the events applied once the interval is over, no more events needed.
+            vi.runOnlyPendingTimers();
+            expect(mockStore.setNodeStatuses).toHaveBeenCalled();
         });
 
         test('should clear pending flushTimeoutId when flushBuffers starts', () => {

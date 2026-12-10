@@ -291,8 +291,13 @@ const flushBuffers = () => {
 
     const now = performance.now();
     if (now - lastFlushTime < MIN_FLUSH_INTERVAL) {
+        // Its id let go as it fires: throttled again (a timer may fire a millisecond
+        // early), it schedules the next one, no flush left waiting on one gone.
         if (!flushTimeoutId) {
-            flushTimeoutId = setTimeout(flushBuffers, MIN_FLUSH_INTERVAL - (now - lastFlushTime));
+            flushTimeoutId = setTimeout(() => {
+                flushTimeoutId = null;
+                flushBuffers();
+            }, MIN_FLUSH_INTERVAL - (now - lastFlushTime));
         }
         return;
     }
