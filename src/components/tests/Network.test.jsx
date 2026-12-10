@@ -122,6 +122,22 @@ describe('Network Component', () => {
         expect(within(other).getAllByRole('cell')[2].querySelector('span')).toHaveAttribute('title', 'A section of the cluster configuration');
     });
 
+    test('root: a network of a section has its box too, the menu deleting it', async () => {
+        mockGrants.value = {root: null};
+        try {
+            mockGet.mockResolvedValue({data: {items: [{...mockNetworks[1], path: 'system/network/default'}, mockNetworks[0]]}});
+            render(<MemoryRouter initialEntries={['/network']}><Network/></MemoryRouter>);
+            await screen.findByRole('button', {name: 'system/network/default'});
+            const sectionRow = screen.getByText('lo').closest('tr');
+            fireEvent.click(within(sectionRow).getByRole('checkbox', {name: 'Select lo'}));
+            expect(screen.getByText('1 selected')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', {name: 'Actions'}));
+            expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Delete']);
+        } finally {
+            mockGrants.value = {};
+        }
+    });
+
     test('a network an object defines, a row of the object: selected, acted on as on the Objects page; opened, the object', async () => {
         mockGet.mockResolvedValue({data: {items: [{...mockNetworks[1], path: 'system/network/default'}, mockNetworks[0]]}});
         const Where = () => <output data-testid="where">{decodeURIComponent(useLocation().search)}</output>;

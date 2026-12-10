@@ -1917,6 +1917,14 @@
     "tableLabel": "Objects",
     "selectAll": "Select all objects",
     "selectObject": "Select object {{name}}",
+    "selectSection": "Select {{name}}",
+    "deleteSelection": {
+      "title_one": "Delete {{count}} definition?",
+      "title_other": "Delete {{count}} definitions?",
+      "sections": "Their sections are removed from the configuration defining them, the cluster's or a sec's, which every node applies: {{names}}.",
+      "objects": "Their objects are deleted: {{names}}.",
+      "kept": "What they hand out stays where it is: the volumes of a pool, the snapshots of a store, the disks of an array."
+    },
     "empty": "No objects found matching the current filters.",
     "actionsMenu": "Actions",
     "lists": {
@@ -2730,6 +2738,7 @@
       "alreadyFrozen": "already frozen",
       "alreadyUnfrozen": "not frozen",
       "clusterInSelection": "left out: the cluster is acted on alone",
+      "builtIn": "built in: no section defines it",
       "notForKind": "left out: a {{kind}} does not take this action"
     },
     "monitor": "{{node}}: the monitor is {{state}}",

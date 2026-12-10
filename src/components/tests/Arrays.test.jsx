@@ -7,6 +7,8 @@ import Arrays from '../Arrays';
 import {ArrayConfig, ArrayOverview} from '../ArrayPanel';
 import {useMenuState} from '../../hooks/useSidebarAlerts';
 import {reloadHiddenColumns} from '../../ui/components/column-choice';
+import {useActionTracker} from '../../app/action-tracker';
+import useEventStore from '../../hooks/useEventStore';
 
 const mockGrants = vi.hoisted(() => ({value: {root: null}}));
 vi.mock('../../hooks/useGrants', () => ({
@@ -59,6 +61,8 @@ describe('Arrays', () => {
     let config;
     let fails;
     let nodesFail;
+    // The writes asked, a method and a URL each.
+    let writes;
 
     beforeEach(() => {
         mockGrants.value = {root: null};
@@ -66,9 +70,14 @@ describe('Arrays', () => {
         config = CONFIG;
         fails = false;
         nodesFail = false;
-        vi.spyOn(global, 'fetch').mockImplementation(async (url) => {
+        writes = [];
+        vi.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
             const u = String(url);
             const json = (body) => new Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}});
+            if (init?.method === 'PATCH' || init?.method === 'POST') {
+                writes.push(`${init.method} ${decodeURIComponent(u)}`);
+                return new Response(null, {status: 204});
+            }
             if (u === '/api/node' && nodesFail) return new Response('down', {status: 500});
             if (u === '/api/node') return json({items: [{meta: {node: 'n1'}}, {meta: {node: 'n2'}}]});
             if (fails) return new Response('down', {status: 500});
@@ -99,13 +108,14 @@ describe('Arrays', () => {
     test('a row an array: its name and type, where it is reached, as whom, the pools on it; opening its panel', async () => {
         render(<Arrays/>, {wrapper: MemoryRouter});
         await table();
-        expect(headers()).toEqual(['Name', 'Object', 'Type', 'Reached at', 'As', 'Pools on it']);
+        // A box first, a section's as an object's.
+        expect(headers()).toEqual(['', 'Name', 'Object', 'Type', 'Reached at', 'As', 'Pools on it']);
         expect(names()).toEqual(['emc1', 'pure1']);
-        expect(cells('emc1')).toEqual(['emc1', '–', 'symmetrix', 'emc1_conn', '–', 'No pool makes its disks on it.']);
+        expect(cells('emc1')).toEqual(['', 'emc1', '–', 'symmetrix', 'emc1_conn', '–', 'No pool makes its disks on it.']);
         // Of the cluster configuration: no object, said hovered.
         expect(cell('emc1', 'Object').firstChild).toHaveAttribute('title', 'cluster configuration');
         // A pool naming it on one node only, on it all the same.
-        expect(cells('pure1')).toEqual(['pure1', '–', 'pure', 'https://pure1.example.com/api', '1234', 'goldsilver']);
+        expect(cells('pure1')).toEqual(['', 'pure1', '–', 'pure', 'https://pure1.example.com/api', '1234', 'goldsilver']);
         // A pool opened, its own panel, not the row's.
         fireEvent.click(within(cell('pure1', 'Pools on it')).getByRole('button', {name: 'gold'}));
         expect(mockPeek).toHaveBeenCalledWith('pool', 'gold');
@@ -133,8 +143,8 @@ describe('Arrays', () => {
         await table();
         await waitFor(() => expect(row('nas1')).not.toBeNull());
         const objectRow = row('nas1');
-        // A box for the object alone; how to select said.
-        expect(within(row('pure1')).queryByRole('checkbox')).toBeNull();
+        // A box each, a section's too; how to select said.
+        expect(within(row('pure1')).getByRole('checkbox', {name: 'Select pure1'})).not.toBeChecked();
         expect(screen.getByText('Select objects to act on them')).toBeInTheDocument();
         fireEvent.click(within(objectRow).getByRole('checkbox', {name: 'Select object system/array/nas1'}));
         expect(screen.getByText('1 selected')).toBeInTheDocument();
@@ -156,11 +166,59 @@ describe('Arrays', () => {
         expect(screen.getByTestId('array-panel')).toHaveTextContent('pure1');
     });
 
-    test('no array an object defines: no box, nothing to select said', async () => {
+    test('arrays of sections selected: deleted together, an object selected with them, a built-in one refused; the list read again', async () => {
+        localStorage.setItem('authToken', 'token');
+        useActionTracker.setState({tracked: []});
+        items = [...items, {name: 'xt9', type: 'pure'}, {name: 'nas1', type: 'freenas', path: 'system/array/nas1'}];
+        useMenuState.setState({objects: {'system/array/nas1': {avail: 'n/a'}}});
+        useEventStore.setState({objectStatus: {'system/array/nas1': {avail: 'n/a'}}});
         render(<Arrays/>, {wrapper: MemoryRouter});
-        expect(within(await table()).queryByRole('checkbox')).toBeNull();
-        expect(headers()[0]).toBe('Name');
-        expect(screen.queryByText('Select objects to act on them')).toBeNull();
+        await table();
+        await waitFor(() => expect(names()).toEqual(['emc1', 'nas1', 'pure1', 'xt9']));
+        fireEvent.click(within(row('emc1')).getByRole('checkbox', {name: 'Select emc1'}));
+        // A section selected: no panel opened, the row selected; the menu deleting it alone.
+        expect(screen.queryByTestId('array-panel')).toBeNull();
+        expect(row('emc1')).toHaveAttribute('aria-current', 'true');
+        fireEvent.click(within(row('nas1')).getByRole('checkbox', {name: 'Select object system/array/nas1'}));
+        fireEvent.click(within(row('xt9')).getByRole('checkbox', {name: 'Select xt9'}));
+        expect(screen.getByText('3 selected')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Actions'}));
+        expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Delete']);
+        fireEvent.click(screen.getByRole('menuitem', {name: /Delete/}));
+        const dialog = screen.getByRole('dialog', {name: 'Delete 3 definitions?'});
+        expect(dialog).toHaveTextContent('emc1, xt9');
+        expect(dialog).toHaveTextContent('Their objects are deleted: system/array/nas1.');
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Delete'}));
+        // xt9 is no section of the configuration: built in, not asked.
+        await waitFor(() => expect(writes).toEqual([
+            'PATCH /api/cluster/config?delete=array#emc1',
+            'POST /api/object/path/system/array/nas1/action/delete',
+        ]));
+        await waitFor(() => expect(useActionTracker.getState().tracked.map((e) => [e.subject, e.state]).sort()).toEqual([
+            ['emc1', 'succeeded'], ['system/array/nas1', 'succeeded'], ['xt9', 'refused'],
+        ]));
+        expect(useActionTracker.getState().tracked.find((e) => e.subject === 'xt9').error).toBe('built in: no section defines it');
+        expect(screen.queryByText('3 selected')).toBeNull();
+        // The list read again until emc1 is gone.
+        items = items.filter((a) => a.name !== 'emc1');
+        await waitFor(() => expect(names()).toEqual(['nas1', 'pure1', 'xt9']));
+        useMenuState.setState({objects: {}});
+        useEventStore.setState({objectStatus: {}});
+    });
+
+    test('the delete of sections cancelled: nothing written, the selection kept', async () => {
+        render(<Arrays/>, {wrapper: MemoryRouter});
+        await table();
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select all objects'}));
+        expect(screen.getByText('2 selected')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Actions'}));
+        fireEvent.click(screen.getByRole('menuitem', {name: /Delete/}));
+        const dialog = screen.getByRole('dialog', {name: 'Delete 2 definitions?'});
+        expect(within(dialog).queryByText(/Their objects/)).toBeNull();
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'}));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(writes).toEqual([]);
+        expect(screen.getByText('2 selected')).toBeInTheDocument();
     });
 
     test('the overview of an array an object defines: its object linked, its keywords of it; its configuration there', async () => {
@@ -409,8 +467,8 @@ describe('Arrays', () => {
         expect(names()).toEqual(['pure1', 'emc1']);
         fireEvent.click(box('Type'));
         fireEvent.click(box('As'));
-        expect(headers()).toEqual(['Name', 'Object', 'Reached at', 'Pools on it']);
-        expect(cells('pure1')).toEqual(['pure1', '–', 'https://pure1.example.com/api', 'goldsilver']);
+        expect(headers()).toEqual(['', 'Name', 'Object', 'Reached at', 'Pools on it']);
+        expect(cells('pure1')).toEqual(['', 'pure1', '–', 'https://pure1.example.com/api', 'goldsilver']);
         expect(names()).toEqual(['emc1', 'pure1']);
         expect(sortOf('Name')).toBe('ascending');
         expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({arrays: ['type', 'user']});
@@ -418,9 +476,9 @@ describe('Arrays', () => {
         reloadHiddenColumns();
         render(<Arrays/>, {wrapper: MemoryRouter});
         await table();
-        expect(headers()).toEqual(['Name', 'Object', 'Reached at', 'Pools on it']);
+        expect(headers()).toEqual(['', 'Name', 'Object', 'Reached at', 'Pools on it']);
         fireEvent.click(within(columns()).getByRole('button', {name: 'Show all'}));
-        expect(headers()).toEqual(['Name', 'Object', 'Type', 'Reached at', 'As', 'Pools on it']);
+        expect(headers()).toEqual(['', 'Name', 'Object', 'Type', 'Reached at', 'As', 'Pools on it']);
         expect(localStorage.getItem('om3.columns')).toBeNull();
     });
 

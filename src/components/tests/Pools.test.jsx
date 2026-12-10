@@ -296,6 +296,23 @@ describe('Pools Component', () => {
         expect(screen.getByTestId('where')).toHaveTextContent('sel=pool2');
     });
 
+    test('root: a pool of a section has its box too, selected without its panel opened, the menu deleting it', async () => {
+        mockGrants.value = {root: null};
+        try {
+            mockGet.mockResolvedValue({data: {items: [{...mockPools[0], path: 'system/pool/pool1'}, mockPools[1]]}});
+            render(<MemoryRouter initialEntries={['/pools']}><Pools/></MemoryRouter>);
+            await screen.findByRole('button', {name: 'system/pool/pool1'});
+            const sectionRow = screen.getByText('pool2').closest('tr');
+            fireEvent.click(within(sectionRow).getByRole('checkbox', {name: 'Select pool2'}));
+            expect(screen.queryByTestId('pool-panel')).toBeNull();
+            expect(screen.getByText('1 selected')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', {name: 'Actions'}));
+            expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Delete']);
+        } finally {
+            mockGrants.value = {};
+        }
+    });
+
     test('renders table headers correctly', async () => {
         mockGet.mockResolvedValueOnce({data: {items: []}});
 

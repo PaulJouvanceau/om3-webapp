@@ -1917,6 +1917,14 @@
     "tableLabel": "Objets",
     "selectAll": "Sélectionner tous les objets",
     "selectObject": "Sélectionner l'objet {{name}}",
+    "selectSection": "Sélectionner {{name}}",
+    "deleteSelection": {
+      "title_one": "Supprimer {{count}} définition ?",
+      "title_other": "Supprimer {{count}} définitions ?",
+      "sections": "Leurs sections sont retirées de la configuration qui les définit, celle du cluster ou d'un sec, que chaque nœud applique : {{names}}.",
+      "objects": "Leurs objets sont supprimés : {{names}}.",
+      "kept": "Ce qu'elles distribuent reste en place : les volumes d'un pool, les instantanés d'un dépôt, les disques d'une baie."
+    },
     "empty": "Aucun objet ne correspond aux filtres actuels.",
     "actionsMenu": "Actions",
     "lists": {
@@ -2730,6 +2738,7 @@
       "alreadyFrozen": "déjà gelé",
       "alreadyUnfrozen": "pas gelé",
       "clusterInSelection": "écarté : le cluster ne peut être traité que seul",
+      "builtIn": "intégré : aucune section ne le définit",
       "notForKind": "écarté : cette action ne s'applique pas à un {{kind}}"
     },
     "monitor": "{{node}} : le moniteur est {{state}}",

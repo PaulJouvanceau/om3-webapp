@@ -16,7 +16,7 @@ import {useClusterNodes} from "../hooks/usePgUsage";
 import {useSettle} from "../hooks/useSettle";
 import {useColumnChoice} from "./ColumnPicker";
 import {CrossLink} from "../app/CrossLink";
-import {useObjectSelection} from "./ObjectSelection";
+import {clusterSection, useObjectSelection} from "./ObjectSelection";
 
 // The name of a network, fixed: a row is never left without what it is.
 const COLUMNS = [
@@ -90,6 +90,12 @@ const Network = () => {
         await settle(fetchNetworks, (items) => !items.some((n) => n.name === name));
     };
 
+    /** Those of the selection deleted: the panel of one closed, the list read until none is there. */
+    const sectionsDeleted = async (names) => {
+        if (names.includes(sel)) select(undefined);
+        await settle(fetchNetworks, (items) => !items.some((n) => names.includes(n.name)));
+    };
+
     /** A network written: the list read until it has it, then its panel opened. */
     const added = async (name) => {
         setAdding(false);
@@ -138,10 +144,13 @@ const Network = () => {
     };
 
     // The networks an object defines, as the Objects page lists them: selected, acted on
-    // together; opened, their object. Those of a section, their panel.
+    // together; opened, their object. Those of a section, root's, selected, deleted
+    // together; opened, their panel.
     const peek = usePeek();
     const objectPaths = useMemo(() => sortedNetworks.map((n) => n.path).filter(Boolean), [sortedNetworks]);
-    const objects = useObjectSelection(objectPaths);
+    const sections = useMemo(() => (isRoot ? sortedNetworks.filter((n) => !n.path).map((n) => clusterSection("network", n.name, "networks.panel")) : []), [sortedNetworks, isRoot]);
+    const objects = useObjectSelection(objectPaths, sections, {onSectionsDeleted: (gone) => sectionsDeleted(gone.map((g) => g.name))});
+    const sectionOf = (network) => (network.path ? undefined : sections.find((s) => s.name === network.name));
     const boxes = objects.selectAll !== null;
 
     return (
@@ -180,9 +189,10 @@ const Network = () => {
                         <Row
                             key={network.name}
                             onActivate={network.path ? () => peek("object", network.path) : () => select(network.name)}
-                            selected={network.path ? objects.selected.includes(network.path) : sel === network.name}
+                            selected={network.path ? objects.selected.includes(network.path)
+                                : sel === network.name || objects.selectedSections.some((s) => s.name === network.name)}
                         >
-                            {boxes && <Cell className="w-8">{network.path && objects.checkbox(network.path)}</Cell>}
+                            {boxes && <Cell className="w-8">{network.path ? objects.checkbox(network.path) : sectionOf(network) && objects.checkbox(sectionOf(network).id)}</Cell>}
                             <Cell className="font-medium">{network.name}</Cell>
                             {showsColumn("object") && <Cell className="whitespace-nowrap">{network.path
                                     ? <CrossLink kind="object" id={network.path}>{network.path}</CrossLink>

@@ -256,6 +256,43 @@ describe('Stores', () => {
         expect(screen.getByTestId('store-panel')).toHaveTextContent(TAR2);
     });
 
+    test('root: a store of a section selected, of the cluster or of a sec, deleted from the configuration holding it; the list read again', async () => {
+        mockGrants.value = {root: null};
+        const writes = [];
+        global.fetch.mockImplementation(async (url, init) => {
+            const u = String(url);
+            if (init?.method === 'PATCH') {
+                writes.push(`PATCH ${decodeURIComponent(u)}`);
+                return new Response(null, {status: 204});
+            }
+            if (u.startsWith('/api/cluster/config/file')) return new Response('[store#tar1]\ntype = tar\n\n[store#tar0]\ntype = tar\n', {status: 200});
+            return new Response(JSON.stringify({items}), {status: 200, headers: {'Content-Type': 'application/json'}});
+        });
+        render(<MemoryRouter initialEntries={['/stores']}><Stores/></MemoryRouter>);
+        const list = await table();
+        // A box each, the store of a sec named by its sec.
+        expect(within(list.tBodies[0]).getAllByRole('checkbox')).toHaveLength(3);
+        fireEvent.click(within(row('tar1')).getByRole('checkbox', {name: 'Select tar1'}));
+        fireEvent.click(within(row(TAR2)).getByRole('checkbox', {name: 'Select test/sec/stores store#tar2'}));
+        expect(screen.queryByTestId('store-panel')).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: 'Actions'}));
+        fireEvent.click(screen.getByRole('menuitem', {name: /Delete/}));
+        const dialog = screen.getByRole('dialog', {name: 'Delete 2 definitions?'});
+        expect(dialog).toHaveTextContent('tar1, test/sec/stores store#tar2');
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Delete'}));
+        await waitFor(() => expect(writes).toEqual([
+            'PATCH /api/cluster/config?delete=store#tar1',
+            'PATCH /api/object/path/test/sec/stores/config?delete=store#tar2',
+        ]));
+        items = [STORES[2]];
+        await waitFor(() => expect(refs()).toEqual(['tar0']));
+    });
+
+    test('not root: no box for a store of a section', async () => {
+        render(<Stores/>, {wrapper: MemoryRouter});
+        expect(within(await table()).queryByRole('checkbox')).toBeNull();
+    });
+
     test('no store an object defines: no box, nothing to select said', async () => {
         render(<Stores/>, {wrapper: MemoryRouter});
         expect(within(await table()).queryByRole('checkbox')).toBeNull();

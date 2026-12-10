@@ -17,7 +17,7 @@ import {StoreDetailPanel} from "./RecordPanels";
 import {StoreWizard} from "./StoreWizard";
 import {read, readNodes} from "./SectionConfig";
 import {useSettle} from "../hooks/useSettle";
-import {useObjectSelection} from "./ObjectSelection";
+import {clusterSection, secSection, useObjectSelection} from "./ObjectSelection";
 
 /**
  * The space a store has left: the backend's; on a store of each node's own, the least
@@ -29,6 +29,15 @@ function freeOf(store) {
         .filter(([, s]) => s.free_bytes !== undefined)
         .sort(([a, x], [b, y]) => x.free_bytes - y.free_bytes || a.localeCompare(b));
     return nodes.length > 0 ? {bytes: nodes[0][1].free_bytes, node: nodes[0][0]} : undefined;
+}
+
+/** The section defining a store, of the cluster configuration or of a sec, as a selection holds it; undefined, an object. */
+function sectionOf(store) {
+    const ref = storeRef(store);
+    const source = storeSource(ref);
+    if (source.kind === "cluster") return {...clusterSection("store", source.name, "stores.panel"), ref};
+    if (source.kind === "sec") return {...secSection(source.sec, "store", source.name, "stores.panel"), ref};
+    return undefined;
 }
 
 /** The path of the object defining a store, a store object; undefined, a section. */
@@ -87,7 +96,7 @@ const compare = (a, b) => (typeof a === "number" && typeof b === "number" ? a - 
  * chosen (COLUMNS). A store an object defines, a row of the object, as the Objects
  * page lists it: its box selecting it, the Actions menu acting on those selected;
  * opened, its object. The others, a section of the cluster configuration or of a sec,
- * opening their panel. Root adds one to the cluster configuration, its wizard.
+ * root's box selecting them, deleted with the others selected; opened, their panel. Root adds one to the cluster configuration, its wizard.
  */
 export default function Stores() {
     const {t} = useTranslation();
@@ -138,6 +147,12 @@ export default function Stores() {
         select(undefined);
         await settle(refresh, (items) => !items.some((s) => storeRef(s) === name));
     };
+    // Those of the selection deleted: the panel of one closed, the list read until none is there.
+    const sectionsDeleted = async (gone) => {
+        const refs = gone.map((g) => g.ref);
+        if (refs.includes(sel)) select(undefined);
+        await settle(refresh, (items) => !items.some((s) => refs.includes(storeRef(s))));
+    };
     const startAdding = async () => {
         let nodes = [];
         try {
@@ -182,7 +197,9 @@ export default function Stores() {
     // cluster configuration or of a sec, their panel.
     const peek = usePeek();
     const objectPaths = useMemo(() => sorted.map(objectPathOf).filter(Boolean), [sorted]);
-    const objects = useObjectSelection(objectPaths);
+    // Those of a section, root's, selected too, deleted together.
+    const sections = useMemo(() => (isRoot ? sorted.map(sectionOf).filter(Boolean) : []), [sorted, isRoot]);
+    const objects = useObjectSelection(objectPaths, sections, {onSectionsDeleted: sectionsDeleted});
     const boxes = objects.selectAll !== null;
     const bytes = useBytes();
     const dash = "–";
@@ -269,14 +286,16 @@ export default function Stores() {
                         {sorted.map((store) => {
                             const ref = storeRef(store);
                             const path = objectPathOf(store);
+                            const section = sectionOf(store);
                             return (
                                 <Row
                                     key={ref}
                                     data-store={ref}
                                     onActivate={path ? () => peek("object", path) : () => select(ref)}
-                                    selected={path ? objects.selected.includes(path) : sel === ref}
+                                    selected={path ? objects.selected.includes(path)
+                                        : sel === ref || objects.selectedSections.some((s) => s.id === section?.id)}
                                 >
-                                    {boxes && <Cell className="w-8">{path && objects.checkbox(path)}</Cell>}
+                                    {boxes && <Cell className="w-8">{path ? objects.checkbox(path) : section && sections.length > 0 && objects.checkbox(section.id)}</Cell>}
                                     <Cell className="font-medium whitespace-nowrap">{storeSource(ref).name}</Cell>
                                     {columns.slice(1).map(({key}) => (
                                         <Cell key={key} numeric={NUMERIC.includes(key)} className={key === "url" ? "break-all" : "whitespace-nowrap"}>

@@ -18,7 +18,7 @@ import {readNodes} from "./SectionConfig";
 import {useSettle} from "../hooks/useSettle";
 import {useColumnChoice} from "./ColumnPicker";
 import {CrossLink} from "../app/CrossLink";
-import {useObjectSelection} from "./ObjectSelection";
+import {clusterSection, useObjectSelection} from "./ObjectSelection";
 
 /**
  * @typedef {Object} Pool
@@ -98,6 +98,11 @@ const Pools = () => {
     const deleted = async (name) => {
         select(undefined);
         await settle(refresh, (items) => !items.some((p) => p.name === name));
+    };
+    // Those of the selection deleted: the panel of one closed, the list read until none is there.
+    const sectionsDeleted = async (names) => {
+        if (names.includes(sel)) select(undefined);
+        await settle(refresh, (items) => !items.some((p) => names.includes(p.name)));
     };
     const startAdding = async () => {
         let nodes = [];
@@ -212,10 +217,13 @@ const Pools = () => {
     const notAvailable = t("common.notAvailable");
 
     // The pools an object defines, as the Objects page lists them: selected, acted on
-    // together; opened, their object. Those of a section, their panel.
+    // together; opened, their object. Those of a section, root's, selected, deleted
+    // together; opened, their panel.
     const peek = usePeek();
     const objectPaths = useMemo(() => sortedPools.map((p) => p.path).filter(Boolean), [sortedPools]);
-    const objects = useObjectSelection(objectPaths);
+    const sections = useMemo(() => (isRoot ? sortedPools.filter((p) => !p.path && p.name).map((p) => clusterSection("pool", p.name, "pools.panel")) : []), [sortedPools, isRoot]);
+    const objects = useObjectSelection(objectPaths, sections, {onSectionsDeleted: (gone) => sectionsDeleted(gone.map((g) => g.name))});
+    const sectionOf = (pool) => (pool.path ? undefined : sections.find((s) => s.name === pool.name));
     const boxes = objects.selectAll !== null;
     const open = (pool) => (pool.path ? () => peek("object", pool.path) : pool.name ? () => select(pool.name) : undefined);
 
@@ -271,9 +279,10 @@ const Pools = () => {
                                 <Row
                                     key={pool.name || Math.random()}
                                     onActivate={open(pool)}
-                                    selected={pool.path ? objects.selected.includes(pool.path) : Boolean(pool.name) && sel === pool.name}
+                                    selected={pool.path ? objects.selected.includes(pool.path)
+                                        : Boolean(pool.name) && (sel === pool.name || objects.selectedSections.some((s) => s.name === pool.name))}
                                 >
-                                    {boxes && <Cell className="w-8">{pool.path && objects.checkbox(pool.path)}</Cell>}
+                                    {boxes && <Cell className="w-8">{pool.path ? objects.checkbox(pool.path) : sectionOf(pool) && objects.checkbox(sectionOf(pool).id)}</Cell>}
                                     <Cell className="font-medium">{pool.name || notAvailable}</Cell>
                                     {showsColumn("object") && <Cell className="whitespace-nowrap">{pool.path
                                         ? <CrossLink kind="object" id={pool.path}>{pool.path}</CrossLink>

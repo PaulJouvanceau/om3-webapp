@@ -14,7 +14,7 @@ import {ArrayDetailPanel} from "./RecordPanels";
 import {ArrayWizard, arrayFacts, useArrays} from "./ArrayPanel";
 import {read, readNodes} from "./SectionConfig";
 import {useSettle} from "../hooks/useSettle";
-import {useObjectSelection} from "./ObjectSelection";
+import {clusterSection, useObjectSelection} from "./ObjectSelection";
 
 /**
  * The columns of the list, the name fixed: a row is never left without what it is.
@@ -45,7 +45,8 @@ const SORT_VALUES = {
  * /api/array), root only: a row each, as the pools are listed, its columns chosen
  * (COLUMNS). An array an object defines, a row of the object, as the Objects page
  * lists it: its box selecting it, the Actions menu acting on those selected; opened,
- * its object. One of a section, its panel. One added, its wizard.
+ * its object. One of a section, its box selecting it, deleted with the others
+ * selected; opened, its panel. One added, its wizard.
  */
 export default function Arrays() {
     const {t} = useTranslation();
@@ -89,10 +90,12 @@ export default function Arrays() {
     }, [hidden, sortColumn]);
 
     // The arrays an object defines, as the Objects page lists them: a box each,
-    // selected, acted on together; opened, their object. Those of a section, their panel.
+    // selected, acted on together; opened, their object. Those of a section a box
+    // too, selected, deleted together; opened, their panel.
     const peek = usePeek();
     const objectPaths = useMemo(() => facts.map((f) => f.path).filter(Boolean), [facts]);
-    const objects = useObjectSelection(objectPaths);
+    const sections = useMemo(() => facts.filter((f) => !f.path).map((f) => clusterSection("array", f.name, "arrays.panel")), [facts]);
+    const objects = useObjectSelection(objectPaths, sections, {onSectionsDeleted: (gone) => sectionsDeleted(gone.map((s) => s.name))});
     const boxes = objects.selectAll !== null;
 
     /** The cell of a column of an array. */
@@ -139,6 +142,11 @@ export default function Arrays() {
     const deleted = async (name) => {
         select(undefined);
         await settle((now) => !now.some((a) => a.name === name));
+    };
+    // Those of the selection deleted: the panel of one closed, the list read until none is there.
+    const sectionsDeleted = async (names) => {
+        if (names.includes(sel)) select(undefined);
+        await settle((now) => !now.some((a) => names.includes(a.name)));
     };
     const startAdding = async () => {
         let nodes = [];
@@ -197,9 +205,10 @@ export default function Arrays() {
                                 key={f.name}
                                 data-array={f.name}
                                 onActivate={f.path ? () => peek("object", f.path) : () => select(f.name)}
-                                selected={f.path ? objects.selected.includes(f.path) : sel === f.name}
+                                selected={f.path ? objects.selected.includes(f.path)
+                                    : sel === f.name || objects.selectedSections.some((s) => s.name === f.name)}
                             >
-                                {boxes && <Cell className="w-8">{f.path && objects.checkbox(f.path)}</Cell>}
+                                {boxes && <Cell className="w-8">{objects.checkbox(f.path ?? clusterSection("array", f.name).id)}</Cell>}
                                 <Cell className="font-medium whitespace-nowrap">{f.name}</Cell>
                                 {columns.slice(1).map(({key}) => (
                                     <Cell key={key} numeric={false} className={key === "endpoint" ? "break-all" : "whitespace-nowrap"}>
