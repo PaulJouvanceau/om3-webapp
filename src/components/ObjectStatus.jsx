@@ -209,12 +209,14 @@ const ObjectStatus = ({path, onOrchestrationLogs, linkNode, linkResource, openCe
     /**
      * Asks for the action, confirmed first. `targets` are what it runs on: none for
      * the object, else one entry per node, with the resources it runs on there, if
-     * any, as a selector (`rid=a,b`); `subject` says it in words.
+     * any, as a selector (`rid=a,b`); `subject` says it in words; `variant`, the words
+     * of its resources (syncVariant), its dialog given them: a sync update of a store
+     * asks for no peer to sync to.
      */
-    const ask = useCallback((action, {targets = [], subject, fromSelection = false} = {}) => {
+    const ask = useCallback((action, {targets = [], subject, fromSelection = false, variant = ""} = {}) => {
         // The actions on the cluster object are the cluster's, on all its nodes (actionUrl).
         const object = parseObjectPath(path).kind === "ccfg" ? t("statusBoard.subjects.cluster") : path;
-        setPending({action, targets, subject: subject ?? object, fromSelection});
+        setPending({action, targets, subject: subject ?? object, fromSelection, variant});
     }, [path, t]);
 
     const run = useCallback(async (_action, options) => {
