@@ -29,7 +29,7 @@ import ObjectConfig from "./ObjectConfig";
 import {DatastoreLinks, RefreshStatusButton, actionIcon, datastoresOf, useActionRunner, volumesOf} from "./InstanceActions";
 import {CLEAR_ACTION, resourceActions, syncVariant} from "./objectActions";
 import {usePanelHeader} from "../app/panel-header";
-import {isMonitorFailure, resourceNotes} from "../app/statusboard";
+import {isMonitorFailure, resourceNotes, statusGroups} from "../app/statusboard";
 import {NotesList} from "../app/StatusBoard";
 import {MenuButton} from "../ui/components/MenuButton";
 import {Button} from "../ui/components/Button";
@@ -156,7 +156,8 @@ const StatusWord = ({status, notProvisioned = false}) => {
 
 /**
  * The status of an instance, as its node reports it: its object and its node, a
- * badge each, its availability, overall state, provisioning, freeze and monitor
+ * badge each, its availability, overall state, the status of each of its resource
+ * groups as its agent aggregates it, provisioning, freeze and monitor
  * state, the datastores its resources use, a badge each, then its resources, each
  * a badge opening its own panel. Its actions in the title bar of its panel; the
  * resources checked, the actions on them over their table.
@@ -166,6 +167,7 @@ export function InstanceStatus({path, node}) {
     const status = useEventStore((s) => s.objectInstanceStatus?.[path]?.[node]) ?? EMPTY;
     const monitor = useEventStore((s) => s.instanceMonitor?.[`${node}:${path}`]) ?? EMPTY;
     const resources = Object.entries(status.resource ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    const groups = statusGroups(status);
     const frozen = !!status.frozen_at && status.frozen_at !== ZERO_TIME;
     const notProvisioned = status.provisioned === "false" || status.provisioned === false;
     const datastores = datastoresOf(resources.map(([, r]) => r));
@@ -235,6 +237,18 @@ export function InstanceStatus({path, node}) {
                     <Fact label={<Term term="node">{t("instance.panel.node")}</Term>}><CrossLink kind="node" id={node}>{node}</CrossLink></Fact>
                     <Fact label={<Term term="avail">{t("instance.panel.avail")}</Term>}><StatusWord status={status.avail}/></Fact>
                     <Fact label={<Term term="overall">{t("instance.panel.overall")}</Term>}>{status.overall || "–"}</Fact>
+                    {groups.length > 0 && (
+                        <Fact label={<Term term="statusGroup">{t("instance.panel.groups")}</Term>}>
+                            <ul aria-label={t("instance.panel.groups")} className="flex flex-wrap gap-x-4 gap-y-1">
+                                {groups.map(([group, s]) => (
+                                    <li key={group} className="inline-flex items-center gap-1.5">
+                                        <span className="text-ink-muted">{group}</span>
+                                        <StatusWord status={s}/>
+                                    </li>
+                                ))}
+                            </ul>
+                        </Fact>
+                    )}
                     <Fact label={<Term term="provisioned">{t("instance.panel.provisioned")}</Term>}>
                         <span className="inline-flex items-center gap-1.5">
                             {String(status.provisioned ?? "–")}

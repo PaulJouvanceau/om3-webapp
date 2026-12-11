@@ -76,6 +76,7 @@ beforeEach(() => {
             'prod/svc/web': {
                 n1: {
                     avail: 'up', overall: 'warn', provisioned: 'true', frozen_at: '0001-01-01T00:00:00Z',
+                    status_group: {fs: 'up', app: 'down'},
                     resource: {
                         'fs#1': {status: 'up', type: 'fs.flag', label: 'flag', datastores: ['prod/sec/web', 'prod/cfg/web']},
                         'app#1': {status: 'down', type: 'app.simple', label: 'run', provisioned: {state: 'false'}, optional: true,
@@ -203,6 +204,12 @@ describe('InstanceUsage', () => {
 });
 
 describe('InstanceStatus', () => {
+    test('an agent that says no group status: no Groups line', () => {
+        inRouter(<InstanceStatus path="prod/svc/web" node="n2"/>);
+        expect(screen.queryByText('Groups', {selector: 'dt *, dt'})).toBeNull();
+        expect(screen.queryByRole('list', {name: 'Groups'})).toBeNull();
+    });
+
     test('the state of the instance as its node reports it, then its resources', () => {
         inRouter(<InstanceStatus path="prod/svc/web" node="n1"/>);
         const fact = (label) => termOf(label).nextElementSibling;
@@ -210,6 +217,8 @@ describe('InstanceStatus', () => {
         expect(fact('Overall')).toHaveTextContent('warn');
         expect(fact('Frozen')).toHaveTextContent('no');
         expect(fact('Monitor')).toHaveTextContent('idle');
+        const groups = within(screen.getByRole('list', {name: 'Groups'})).getAllByRole('listitem');
+        expect(groups.map((g) => [g.firstChild.textContent, g.lastChild.lastChild.textContent])).toEqual([['fs', 'up'], ['app', 'down']]);
         const rows = within(screen.getByRole('table', {name: 'Resources of the instance'})).getAllByRole('row').slice(1);
         expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['app#1', 'fs#1']);
         expect(within(rows[0]).getByRole('img', {name: 'Not provisioned'})).toBeInTheDocument();

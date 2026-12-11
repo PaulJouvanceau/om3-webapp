@@ -160,6 +160,7 @@ export interface InstanceStatus {
   resource?: Record<string, ResourceStatus>;
   encap?: Record<string, { resource?: Record<string, ResourceStatus>; running?: unknown[] }>;
   running?: { rid?: string }[];
+  status_group?: Record<string, string>;
 }
 
 /** The resource ids a mix lists, the others counted. */
@@ -303,6 +304,17 @@ function driverGroup(rid: string): string {
 function groupRank(group: string): number {
   const i = DRIVER_GROUPS.indexOf(group);
   return i < 0 ? -1 : i;
+}
+
+/**
+ * The status of each resource group of an instance, as its agent aggregates it
+ * (status_group): in the order the actions run the groups, a group this list does
+ * not know last, by name. Never judged here from the resources: the agent says it
+ * by the rules of the avail status.
+ */
+export function statusGroups(st: InstanceStatus | undefined): [string, string][] {
+  const rank = (g: string) => (groupRank(g) < 0 ? DRIVER_GROUPS.length : groupRank(g));
+  return Object.entries(st?.status_group ?? {}).sort(([a], [b]) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** The resources of an instance in the order the actions run them: group, subset, name. */

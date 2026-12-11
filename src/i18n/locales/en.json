@@ -918,6 +918,7 @@
       "title": "{{path}} @ {{node}}",
       "avail": "Avail",
       "overall": "Overall",
+      "groups": "Groups",
       "provisioned": "Provisioned",
       "frozen": "Frozen",
       "monitor": "Monitor",
@@ -4032,6 +4033,10 @@
       "overall": {
         "term": "Overall",
         "definition": "The full health check: like Avail, but every resource and every warning counts. Overall can be warn while Avail is up: it works, but something needs a look."
+      },
+      "statusGroup": {
+        "term": "Groups",
+        "definition": "The status of each group of resources of an instance (ip, disk, fs, app...), judged by the agent with the rules of Avail: optional resources count in their group, a sync up is n/a and a sync down warn, and a group of standby resources up is up when the instance is up."
       },
       "provisioned": {
         "term": "Provisioned",

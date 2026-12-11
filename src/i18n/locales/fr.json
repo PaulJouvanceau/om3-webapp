@@ -918,6 +918,7 @@
       "title": "{{path}} @ {{node}}",
       "avail": "Disponibilité",
       "overall": "État global",
+      "groups": "Groupes",
       "provisioned": "Provisionné",
       "frozen": "Gelé",
       "monitor": "Moniteur",
@@ -4032,6 +4033,10 @@
       "overall": {
         "term": "État global",
         "definition": "Le bilan de santé complet (overall) : comme la disponibilité, mais toutes les ressources et tous les avertissements comptent. L'état global peut être warn alors que la disponibilité est up : ça fonctionne, mais quelque chose mérite un coup d'œil."
+      },
+      "statusGroup": {
+        "term": "Groupes",
+        "definition": "Le statut de chaque groupe de ressources d'une instance (ip, disk, fs, app...), jugé par l'agent selon les règles de la disponibilité : les ressources optionnelles comptent dans leur groupe, une synchro up est n/a et une synchro down warn, et un groupe de ressources standby up est up quand l'instance est up."
       },
       "provisioned": {
         "term": "Provisionné",
