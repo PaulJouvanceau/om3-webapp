@@ -10,7 +10,7 @@ import {actionKeywords, impactBadges, keyOf} from "./action-menu";
 import {trackPending, trackRefused, trackResponse} from "./action-tracker";
 import {refusalReason} from "../components/objectActions";
 import {getResponseErrorMessage} from "../services/api.jsx";
-import {pacedFetch} from "../services/paced-fetch.js";
+import {isSessionEnded, pacedFetch} from "../services/paced-fetch.js";
 
 /** The definition of a node action, by its name. */
 export const nodeAction = (name) => NODE_ACTIONS.find((action) => action.name === name);
@@ -56,6 +56,8 @@ export async function postNodeAction(node, name, {names, subject = node} = {}) {
         if (pending) pending.ended();
         else await trackResponse(response, {action: name, subject, node});
     } catch (error) {
+        // Signed out meanwhile: not refused, the tray of the next session says nothing of it.
+        if (isSessionEnded(error)) return;
         refuse(error.message);
     }
 }

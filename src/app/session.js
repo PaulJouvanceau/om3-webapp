@@ -9,6 +9,7 @@ import {clearKeyStats} from "../hooks/useKeyStats.js";
 import {clearKeyUsers} from "../hooks/useKeyUsers.js";
 import useEventLogStore from "../hooks/useEventLogStore.js";
 import {endSession} from "./session-end";
+import {dropSessionRequests} from "../services/paced-fetch.js";
 
 /** The channel the tabs of the webapp tell each other of a session renewed or ended on. */
 export const AUTH_CHANNEL = "auth-channel";
@@ -18,8 +19,11 @@ export const AUTH_CHANNEL = "auth-channel";
  * expired, another tab logging out): nothing of it left to the next user of the
  * browser, nor to run on with their token.
  *
- * - The streams closed first, their buffered events dropped: nothing then writes
- *   the objects back to localStorage once forgotten.
+ * - The requests waiting their turn dropped, those sent aborted (paced-fetch): an
+ *   action on a selection sends no more, refused 401 without a token or run with the
+ *   next user's.
+ * - The streams closed, their buffered events dropped: nothing then writes the
+ *   objects back to localStorage once forgotten.
  * - The objects, in memory and in localStorage.
  * - The actions in the tray, their polling ending with them.
  * - The configuration edits in progress, holding the files in clear; the drafts of
@@ -31,6 +35,7 @@ export const AUTH_CHANNEL = "auth-channel";
  *   (onSessionEnd): the objects, nodes and pools the menu and the overview show.
  */
 export function forgetSession() {
+    dropSessionRequests();
     closeEventSource();
     closeLoggerEventSource();
     clearEventBuffers();

@@ -6,7 +6,7 @@ import {trackRefused, trackResponse} from "../app/action-tracker";
 import {optionsRequest} from "../app/action-options";
 import {configStamp} from "../app/config-stamps";
 import i18n from "../i18n";
-import {pacedFetch} from "../services/paced-fetch.js";
+import {isSessionEnded, pacedFetch} from "../services/paced-fetch.js";
 
 /*
  * The actions on an object, as om runs them: on the object (the orchestration
@@ -142,7 +142,8 @@ export async function postAction(target, {saysRefusal = false} = {}) {
             ...(body === undefined ? {} : {body}),
         });
     } catch (err) {
-        if (!saysRefusal) trackRefused({action: target.action, subject, reason: err.message});
+        // Signed out meanwhile: the tray of the next session says nothing of it.
+        if (!saysRefusal && !isSessionEnded(err)) trackRefused({action: target.action, subject, reason: err.message});
         return {detail: err.message};
     }
     if (response.ok) {

@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {MAX_ATTEMPTS, PACE, RESERVE, pacedFetch, resetPacing, retryAfterMs} from '../paced-fetch.js';
+import {MAX_ATTEMPTS, PACE, RESERVE, SessionEndedError, dropSessionRequests, isSessionEnded, pacedFetch, resetPacing, retryAfterMs} from '../paced-fetch.js';
 
 const answer = (status, retryAfter) => ({
     status,
@@ -106,5 +106,78 @@ describe('paced-fetch', () => {
         resetPacing();
         await vi.advanceTimersByTimeAsync(5000);
         expect(global.fetch).toHaveBeenCalledTimes(PACE.burst);
+    });
+
+    describe('the session ended', () => {
+        /** A fetch answering when told, or failing as its signal aborts, as a browser's does. */
+        const held = () => {
+            const replies = [];
+            global.fetch = vi.fn((url, init) => new Promise((resolve, reject) => {
+                replies.push(resolve);
+                init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+            }));
+            return replies;
+        };
+
+        test('the requests waiting their turn never sent, each failing SessionEndedError; the next session sends its own', async () => {
+            global.fetch = vi.fn(() => Promise.resolve(answer(200)));
+            const sent = Array.from({length: PACE.burst + 3}, (_, i) => pacedFetch(`/api/x${i}`, {method: 'POST'}));
+            const outcomes = sent.map((p) => p.then(() => 'ok', (e) => e));
+            await vi.advanceTimersByTimeAsync(0);
+            expect(global.fetch).toHaveBeenCalledTimes(PACE.burst);
+            dropSessionRequests();
+            await vi.advanceTimersByTimeAsync(5000);
+            expect(global.fetch).toHaveBeenCalledTimes(PACE.burst);
+            const dropped = (await Promise.all(outcomes)).slice(PACE.burst);
+            expect(dropped).toHaveLength(3);
+            dropped.forEach((e) => {
+                expect(e).toBeInstanceOf(SessionEndedError);
+                expect(isSessionEnded(e)).toBe(true);
+            });
+            await vi.advanceTimersByTimeAsync(1000);
+            await expect(pacedFetch('/api/next', {method: 'POST'})).resolves.toMatchObject({status: 200});
+            expect(urls().at(-1)).toBe('/api/next');
+        });
+
+        test('those sent aborted, their answers not waited for', async () => {
+            held();
+            const sent = pacedFetch('/api/a', {method: 'POST'});
+            await vi.advanceTimersByTimeAsync(0);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            dropSessionRequests();
+            await expect(sent).rejects.toBeInstanceOf(SessionEndedError);
+        });
+
+        test('answered after it ended, by a fetch that ignores the signal: the answer dropped all the same', async () => {
+            const replies = [];
+            global.fetch = vi.fn(() => new Promise((resolve) => replies.push(resolve)));
+            const sent = pacedFetch('/api/a', {method: 'POST'});
+            await vi.advanceTimersByTimeAsync(0);
+            dropSessionRequests();
+            replies[0](answer(200));
+            await expect(sent).rejects.toBeInstanceOf(SessionEndedError);
+        });
+
+        test('held by a 429 as it ended: not asked again', async () => {
+            global.fetch = vi.fn(() => Promise.resolve(answer(429, 2)));
+            const sent = pacedFetch('/api/a', {method: 'POST'}).catch((e) => e);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            dropSessionRequests();
+            await vi.advanceTimersByTimeAsync(5000);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            expect(await sent).toBeInstanceOf(SessionEndedError);
+        });
+
+        test('aborted by its caller, in a session going on: the AbortError of fetch, not SessionEndedError', async () => {
+            held();
+            const caller = new AbortController();
+            const sent = pacedFetch('/api/a', {signal: caller.signal});
+            await vi.advanceTimersByTimeAsync(0);
+            caller.abort();
+            const error = await sent.catch((e) => e);
+            expect(error.name).toBe('AbortError');
+            expect(isSessionEnded(error)).toBe(false);
+        });
     });
 });

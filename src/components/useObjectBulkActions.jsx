@@ -13,7 +13,7 @@ import {Alert} from "../ui/components/Alert";
 import {IconButton} from "../ui/components/Button";
 import {CloseIcon} from "../ui/icons";
 import {explainedItems} from "../app/action-menu";
-import {pacedFetch} from "../services/paced-fetch.js";
+import {isSessionEnded, pacedFetch} from "../services/paced-fetch.js";
 
 /** How long a feedback message stays, as the snackbar it replaces. */
 const FEEDBACK_DURATION_MS = 4000;
@@ -178,6 +178,8 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
                 else if (action === "unfreeze") changes.frozen(objectName, "unfrozen");
                 else if (action === "delete") changes.deleted(objectName);
             } catch (error) {
+                // Signed out meanwhile: the rest never sent, not refused, the tray of the next session says nothing of it.
+                if (isSessionEnded(error)) return;
                 logger.error(`Failed to execute ${action} on ${objectName}:`, error);
                 refuse(objectName, error.message);
             }
