@@ -165,4 +165,24 @@ describe('ObjectStatus, edges', () => {
             'POST /api/node/name/dev3n2/instance/path/system/svc/dns/action/start?rid=container%23janitor',
         ]));
     });
+
+    test('a backup into a store picked: its sync update asks for no peer to sync to, as the instance panel and the Resources page', async () => {
+        const stored = structuredClone(dns);
+        for (const instance of Object.values(stored.instance)) {
+            instance.status.resource['sync#bk'] = {status: 'n/a', type: 'sync.store', label: 'backup'};
+        }
+        answer(stored);
+        render(<ObjectStatus path="system/svc/dns"/>);
+        await screen.findByRole('table');
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select sync#bk on all its nodes'}));
+        fireEvent.click(screen.getByRole('button', {name: /^Actions on/}));
+        const update = screen.getByRole('menuitem', {name: /^Sync update/});
+        expect(update).not.toHaveTextContent('peers');
+        fireEvent.click(update);
+        const dialog = screen.getByRole('dialog', {name: /sync update/i});
+        // Its options, folded: those of a store's, no --target.
+        fireEvent.click(within(dialog).getByText('Options'));
+        expect(within(dialog).getByText('--force')).toBeInTheDocument();
+        expect(within(dialog).queryByText('--target')).toBeNull();
+    });
 });
