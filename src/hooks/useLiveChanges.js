@@ -3,6 +3,7 @@ import {useMenuState, kindOf} from "./useSidebarAlerts";
 import useEventStore from "./useEventStore.js";
 import {retainEventReception} from "../eventSourceManager";
 import {pageSeen} from "./usePagePoll";
+import {instanceResources} from "../app/instance-resource";
 
 /*
  * What a view read once is read again as it changes, the user doing nothing: each
@@ -128,7 +129,7 @@ export function useInstanceConfigChecksumChanges(path, node) {
 
 /**
  * The changes of the status of the instances of `path` (InstanceStatusUpdated), of its
- * resource `rid` only when given, compared by value: a status the daemon sends again
+ * resource `rid` only when given (its containers' too), compared by value: a status the daemon sends again
  * unchanged reads nothing.
  */
 export function useInstanceStatusChanges(path, rid) {
@@ -137,7 +138,7 @@ export function useInstanceStatusChanges(path, rid) {
         const byNode = path ? s.objectInstanceStatus?.[path] : undefined;
         if (!byNode) return "";
         if (!rid) return signature(byNode);
-        return signature(Object.fromEntries(Object.entries(byNode).map(([node, status]) => [node, status?.resource?.[rid]])));
+        return signature(Object.fromEntries(Object.entries(byNode).map(([node, status]) => [node, instanceResources(status, rid)])));
     });
     return useChangeCount(value);
 }

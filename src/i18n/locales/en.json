@@ -2661,6 +2661,7 @@
       "instance": "Instance",
       "nodes": "The resource on each node",
       "flags": "Flags",
+      "container": "Container",
       "none": "No node reports this resource.",
       "flag": {
         "disable": "disabled",

@@ -2661,6 +2661,7 @@
       "instance": "Instance",
       "nodes": "La ressource sur chaque nœud",
       "flags": "Indicateurs",
+      "container": "Conteneur",
       "none": "Aucun nœud ne signale cette ressource.",
       "flag": {
         "disable": "désactivée",

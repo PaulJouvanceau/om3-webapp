@@ -8,6 +8,7 @@ import {useGrants} from "../hooks/useGrants";
 import useEventStore from "../hooks/useEventStore.js";
 import {IconButton} from "../ui/components/Button";
 import {DisplayIcon, TerminalIcon} from "../ui/icons";
+import {instanceResource} from "../app/instance-resource";
 
 /**
  * The instance of an object on a node, as a badge opening its panel: "on <node>",
@@ -33,7 +34,7 @@ export const ResourceSessionLinks = ({path, rid, node, type}) => {
     const peek = usePeek();
     const grants = useGrants();
     const known = useEventStore((s) => Object.values(s.objectInstanceStatus?.[path] ?? {})
-        .map((instance) => instance?.resource?.[rid]?.type).find(Boolean));
+        .map((instance) => instanceResource(instance, rid)?.type).find(Boolean));
     if (!mayOpenSession(grants, path)) return null;
     return sessionKinds(rid, type ?? known).map((session) => {
         const Icon = SESSION_ICONS[session];
