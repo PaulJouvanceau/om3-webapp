@@ -51,7 +51,7 @@ describe("the state of an instance", () => {
 
   test("the leader of a placement not optimal: its mark in red", () => {
     const marks = instanceMarksOf({ monitor: { is_ha_leader: true } }, { quiet: false, placementNonOptimal: true });
-    expect(marks).toEqual([{ text: "^", tone: "error", mark: "^" }]);
+    expect(marks).toEqual([{ text: "^", tone: "warning", mark: "^" }]);
     expect(instanceMarksOf({ monitor: { is_ha_leader: true } }, loud)[0]?.tone).toBe("secondary");
   });
 

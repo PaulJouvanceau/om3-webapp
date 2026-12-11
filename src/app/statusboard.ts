@@ -551,7 +551,7 @@ export function childrenDown(
 /**
  * What the state of an instance reads by, as om mon draws it: `quiet`, a down being no
  * issue, the object running the instances it expects, or a vol down nothing uses;
- * `placementNonOptimal`, the leader mark in red.
+ * `placementNonOptimal`, the leader mark in orange: a warning, as its note.
  */
 export interface InstanceStateContext {
   quiet: boolean;
@@ -609,7 +609,7 @@ export function instanceMarksOf(s: InstanceStates, context: InstanceStateContext
   if (running) mark("R", "frozen");
   if (isPast(s.status?.rpo_breached_at)) mark("L", "error");
   if (s.config?.drp) mark("#", "secondary");
-  if (s.monitor?.is_ha_leader) mark("^", context.placementNonOptimal ? "error" : "secondary");
+  if (s.monitor?.is_ha_leader) mark("^", context.placementNonOptimal ? "warning" : "secondary");
   if (isFrozen(s)) mark("*", "frozen");
   if (isStopped(s)) mark("=", "secondary");
   if (isUnprovisioned(s)) mark("P", "error");

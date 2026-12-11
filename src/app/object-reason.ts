@@ -32,12 +32,17 @@ export interface ObjectEvents {
   configs: Record<string, Record<string, unknown> | undefined> | undefined;
 }
 
-/** An object worth a reason: its availability down or warn, its overall warn, or not provisioned, or partly. */
+/**
+ * An object worth a reason: its availability down or warn, its overall warn, not
+ * provisioned, or partly, or not running where its placement prefers. That one up and
+ * its overall up all the same: its leader marked a warning, it was said optimal.
+ */
 export const needsReason = (object: Record<string, unknown> | undefined): boolean => {
   const avail = object?.avail;
   const provisioned = object?.provisioned;
   return avail === "down" || avail === "warn" || object?.overall === "warn" ||
-    provisioned === "false" || provisioned === false || provisioned === "mixed";
+    provisioned === "false" || provisioned === false || provisioned === "mixed" ||
+    object?.placement_state === "non-optimal";
 };
 
 /** The notes of the object whose text says not what they are about: said with it. */
