@@ -356,6 +356,22 @@ describe('CreateObject', () => {
         await waitFor(() => expect(onCreated).toHaveBeenCalledWith('ns2/nscfg/namespace'));
     });
 
+    test('a namespace configuration, its write held: created once the daemon reports it as its namespace and a slash', async () => {
+        global.fetch = vi.fn((url, options = {}) => {
+            requests.push({method: options.method ?? 'GET', url, body: options.body});
+            if (options.method === 'POST' && url.includes('/config/file')) return new Promise(() => {});
+            return Promise.resolve({ok: false, status: 404, text: () => Promise.resolve(''), json: () => Promise.resolve({})});
+        });
+        open({defaultNamespace: 'ns1', paths: ['ns1/svc/web']});
+        fireEvent.click(card('[data-kind=nscfg]'));
+        next();
+        next();
+        create();
+        await waitFor(() => expect(posts()).toHaveLength(1));
+        act(() => useEventStore.setState({objectStatus: {'ns1/': {avail: 'n/a'}}}));
+        await waitFor(() => expect(onCreated).toHaveBeenCalledWith('ns1/nscfg/namespace'));
+    });
+
     const pickCopy = (path) => {
         fireEvent.click(screen.getByRole('combobox', {name: 'Object to copy'}));
         fireEvent.click(screen.getByRole('option', {name: path}));

@@ -119,6 +119,18 @@ export function knownPath(key: string): string {
   return objectPath(key === "/" ? "root" : key.slice(0, -1), "nscfg", "");
 }
 
+/**
+ * The key the daemon reports an object under, of the path made here: a namespace
+ * configuration `<namespace>/`, `/` the root one's (knownPath, the other way); any
+ * other, its path.
+ */
+export function storeKey(path: string): string {
+  const nscfg = /^(?:([^/]+)\/)?nscfg\/[^/]+$/.exec(path);
+  if (!nscfg) return path;
+  const ns = nscfg[1] ?? "root";
+  return ns === "root" ? "/" : `${ns}/`;
+}
+
 const ID_LINE = /^\s*id\s*=/;
 
 /**

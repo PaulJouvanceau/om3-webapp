@@ -138,6 +138,17 @@ describe('CreateObjectPage', () => {
         expect(sessionStorage.getItem('om3-webapp.create.d2.from')).toBeNull();
     });
 
+    test('a namespace configuration created: the panel of its namespace opened on its configuration', async () => {
+        sessionStorage.setItem('om3-webapp.create.n1.from', '/objects?list=any&sel=test-ns%2Fsvc%2Ftest1');
+        renderPage('/create?kind=nscfg&ns=prod&draft=n1');
+        fireEvent.click(screen.getByRole('button', {name: 'Next'}));
+        await waitFor(() => expect(where()).toContain('step=from'));
+        fireEvent.click(screen.getByRole('button', {name: 'Next'}));
+        await waitFor(() => expect(where()).toContain('step=configure'));
+        fireEvent.click(screen.getByRole('button', {name: 'Create'}));
+        await waitFor(() => expect(where()).toBe('/objects?list=any&peek=namespace%3Aprod&peektab=config'));
+    });
+
     test('created from a list of another kind, or from nowhere: over the list of its own', async () => {
         renderPage('/create?kind=sec&ns=test-ns&draft=d3');
         fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'tls'}});

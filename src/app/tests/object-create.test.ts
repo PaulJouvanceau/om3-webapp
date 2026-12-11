@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { knownPath, newId, objectPath, pathErrors, registryConfig, registryServerError, withId } from "../object-create";
+import { knownPath, newId, storeKey, objectPath, pathErrors, registryConfig, registryServerError, withId } from "../object-create";
 
 describe("a new registry, as om checks and writes it", () => {
   test.each([
@@ -83,6 +83,18 @@ describe("knownPath", () => {
     ["web", "web"],
   ])("%s is %s", (key, path) => {
     expect(knownPath(key)).toBe(path);
+  });
+});
+
+describe("storeKey", () => {
+  test.each([
+    ["ns1/nscfg/namespace", "ns1/"],
+    ["nscfg/namespace", "/"],
+    ["ns1/svc/web", "ns1/svc/web"],
+    ["web", "web"],
+    ["ns1/cfg/nscfg", "ns1/cfg/nscfg"],
+  ])("%s is reported as %s", (path, key) => {
+    expect(storeKey(path)).toBe(key);
   });
 });
 

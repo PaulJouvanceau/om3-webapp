@@ -27,6 +27,7 @@ import {
     NSCFG_NAME,
     PROVISIONABLE_KINDS,
     knownPath,
+    storeKey,
     objectPath,
     pathErrors,
     newId,
@@ -585,7 +586,7 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
         // wait of its whole length. The object reported by the event stream, created: the
         // write ended meanwhile, said in the actions tray as it ends.
         // One that exists already (forced past a refusal): its answer alone says how it went.
-        const appears = known.has(path) ? null : objectAppears(path);
+        const appears = known.has(path) ? null : objectAppears(storeKey(path));
         try {
             const request = authFetch(withWriteParams(`${URL_OBJECT}/${ns}/${k}/${n}/config/file`, {force}), {
                 method: "POST",

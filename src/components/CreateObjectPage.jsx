@@ -115,6 +115,14 @@ export default function CreateObjectPage() {
         if (list === OBJECT_LISTS[0]) search.delete("list");
         else search.set("list", list);
         ["tab", "peek", "peektab", "full"].forEach((key) => search.delete(key));
+        // A namespace configuration, edited in the panel of its namespace, as its line opens it.
+        if (kind === "nscfg") {
+            search.delete("sel");
+            search.set("peek", `namespace:${parseObjectPath(path).namespace}`);
+            search.set("peektab", "config");
+            navigate(`/objects?${search.toString()}`, {replace: true});
+            return;
+        }
         search.set("sel", path);
         if (kind === "cfg" || kind === "sec") search.set("tab", "keys");
         navigate(`/objects?${search.toString()}`, {replace: true});
