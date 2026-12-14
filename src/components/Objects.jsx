@@ -33,8 +33,7 @@ import {reasonText} from "../app/note-say";
 import {instanceState, instanceStateContext} from "../app/statusboard";
 import {menuColumns, menuFilter} from "../app/action-menu";
 import {Term} from "../app/Term";
-import {InstanceState, SymbolLegend} from "../app/StatusBoard";
-import {Dialog} from "../ui/components/Dialog";
+import {InstanceState} from "../app/StatusBoard";
 import ActionDialogManager from "./ActionDialogManager";
 import {CLEAR_ACTION, noteFixAction, postAction} from "./objectActions";
 import {INSTANCE_ACTIONS, OBJECT_ACTIONS, actionLabel} from "../constants/actions";
@@ -1241,15 +1240,9 @@ const Objects = () => {
 
     // What the marks of the objects and of their instances mean, the status board's
     // legend: none for a list of names only, with no marks.
-    const [legendOpen, setLegendOpen] = useState(false);
     // Objects selected on a phone, the tools of the selection alone on its line: none
     // other than its actions, its count and its clearing, on one line with the filters.
     const selectionOnly = selectedObjects.length > 0 ? "max-md:hidden" : undefined;
-    const legendButton = namesOnly ? null : (
-        <Button size="sm" className={selectionOnly} icon={<InfoIcon className="h-4 w-4"/>} onClick={() => setLegendOpen(true)}>
-            {t("legend.title")}
-        </Button>
-    );
 
     // A row an object, as the facets count them: the configuration of a namespace none,
     // its namespace's line standing for it, but once the kind nscfg is chosen.
@@ -1333,7 +1326,7 @@ const Objects = () => {
                                     fields={typedFields}
                                 />
                             )}
-                            actions={<>{legendButton}{createLink}</>}
+                            actions={createLink || null}
                             count={objectCount}
                             picker={picker}
                             selected={selectedObjects.length}
@@ -1375,7 +1368,7 @@ const Objects = () => {
                             )}
                             {/* The columns chosen against the symbols: both of how the table reads. */}
                             <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-                                <span className="flex items-center gap-1">{picker}{legendButton}</span>
+                                {picker}
                                 {createLink}
                             </div>
                         </div>
@@ -1492,7 +1485,7 @@ const Objects = () => {
                     <FilterRail
                         head={(
                             <>
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{listActions("start")}{legendButton}</div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{listActions("start")}</div>
                                 {countLine}
                             </>
                         )}
@@ -1507,9 +1500,6 @@ const Objects = () => {
 
                 {actionDialog}
                 {noteFix.dialog}
-                <Dialog open={legendOpen} title={t("legend.toggle")} size="lg" onClose={() => setLegendOpen(false)}>
-                    <SymbolLegend/>
-                </Dialog>
 
                 <ObjectDetailPanel
                     path={panel.sel}

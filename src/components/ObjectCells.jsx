@@ -10,6 +10,7 @@ import {formatBytes} from "../ui/lib/format";
 import {UsageBar} from "../ui/components/UsageBar";
 import {AlertTriangleIcon} from "../ui/icons";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
+import {SymbolHelp} from "../app/SymbolHelp";
 import {useVolumeSize} from "../hooks/useVolumeSizes";
 
 /*
@@ -53,13 +54,16 @@ const DegradedMark = () => {
  * its overall state is warn, then its frozen and not-provisioned marks and global expect.
  */
 export const StatusMarks = React.memo(({avail, isDegraded, isNotProvisioned, frozen, globalExpect}) => {
+    const {t} = useTranslation();
     const state = markState(avail);
+    // Each mark said on hover, or a long press on a touch screen, as the legend of the
+    // symbols says it; the click the row's.
     return (
         <span className="inline-flex items-center gap-1.5">
             <span data-state={state} className={`font-semibold ${AVAIL_INK[state]}`}>{avail || "n/a"}</span>
-            {isDegraded && <DegradedMark/>}
-            <FrozenMark frozen={frozen === "frozen"}/>
-            {isNotProvisioned && <NotProvisionedMark/>}
+            {isDegraded && <SymbolHelp inert meaning={t("legend.marks.overallWarn")}><DegradedMark/></SymbolHelp>}
+            {frozen === "frozen" && <SymbolHelp inert meaning={t("legend.marks.frozen")}><FrozenMark frozen/></SymbolHelp>}
+            {isNotProvisioned && <SymbolHelp inert meaning={t("legend.marks.notProvisioned")}><NotProvisionedMark/></SymbolHelp>}
             {globalExpect && <SideText>{globalExpect}</SideText>}
         </span>
     );

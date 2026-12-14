@@ -147,6 +147,36 @@ function Mark({ span }: { span: Span }) {
   );
 }
 
+/**
+ * What a status glyph means, as the legend says it (`legend.states`): a down of no
+ * issue apart; a status the glyph does not tell, "stdby up", named first.
+ */
+function statusMeaning(span: Span, t: (key: string, options?: Record<string, unknown>) => string): string {
+  const { state } = statusBadge(span.status);
+  const key = span.status === "undef" || state === "unknown"
+    ? "undef"
+    : state === "down"
+      ? (span.tone === "secondary" ? "downQuiet" : "down")
+      : state === "up" || state === "warn" ? state : "na";
+  const meaning = t(`legend.states.${key}`);
+  return span.status?.startsWith("stdby") ? `${span.status} — ${meaning}` : meaning;
+}
+
+/** What an instance mark means, as the legend says it. */
+function markMeaning(span: Span, t: (key: string) => string): string {
+  return t(`legend.marks.${markKey(span)}`);
+}
+
+/**
+ * What a resource flag means, as the legend says it; its restarts counted, the count
+ * said as the flag gives it.
+ */
+function flagLegend(span: Span, t: (key: string, options?: Record<string, unknown>) => string): string {
+  if (/^[1-9]$/.test(span.text)) return flagMeaning(span, t);
+  const key = span.text === "0" ? "noRestart" : span.text === "+" ? "manyRestarts" : span.text;
+  return t(`legend.flags.${key}`);
+}
+
 /** What a resource flag means, its restarts counted. */
 function flagMeaning(span: Span, t: (key: string, options?: Record<string, unknown>) => string): string {
   const key = /^[0-9+]$/.test(span.text) ? "restarts" : span.text;
@@ -239,6 +269,50 @@ export function SymbolLegend() {
 }
 
 /**
+ * What each symbol of a value means, a line each, its glyph before it, then its notes:
+ * the card of a long press on a value that opens a resource, a touch on what a
+ * button holds being the button's (HoverCard `pressOnly`). None, nothing.
+ */
+function SymbolMeanings({ text, notes = [] }: { text: Text; notes?: RowNote[] }) {
+  const { t } = useTranslation();
+  const lines = text.flatMap((s, i) => {
+    if (s.status !== undefined) return [{ key: i, glyph: <Status span={s} />, meaning: statusMeaning(s, t) }];
+    if (s.mark !== undefined) return [{ key: i, glyph: <Mark span={s} />, meaning: markMeaning(s, t) }];
+    if (s.flag) return [{ key: i, glyph: <Flag span={s} />, meaning: flagLegend(s, t) }];
+    return [];
+  });
+  return (
+      <div data-symbol-meanings="" className="max-w-sm space-y-1.5">
+        <ul className="space-y-1">
+          {lines.map((line) => (
+              <li key={line.key} className="flex items-start gap-2">
+                <span className="inline-flex w-4 shrink-0 justify-center">{line.glyph}</span>
+                <span className="min-w-0">{line.meaning}</span>
+              </li>
+          ))}
+        </ul>
+        {notes.length > 0 && <NotesList notes={notes} />}
+      </div>
+  );
+}
+
+/** Whether a value holds a symbol to say: a status, a mark, a flag. */
+const hasSymbols = (text: Text) => text.some((s) => s.status !== undefined || s.mark !== undefined || s.flag);
+
+/**
+ * A value that opens a resource, a button: a long press on it says what its symbols
+ * mean, a finger touching the button whole; the hover of each symbol as ever.
+ */
+function OpenValue({ text, notes, children }: { text: Text; notes: RowNote[]; children: ReactNode }) {
+  if (!hasSymbols(text)) return <>{children}</>;
+  return (
+      <HoverCard pressOnly className="max-w-full" card={<SymbolMeanings text={text} notes={notes} />}>
+        {children}
+      </HoverCard>
+  );
+}
+
+/**
  * Notes, by each its level, its marker, its text, the nodes it is about: in the card
  * of a resource, or in the panel of one (`className`, its width there).
  */
@@ -291,19 +365,19 @@ function Pieces({ text, kind, inert = false, notes = [] }: { text: Text; kind: B
       {text.map((s, i) => {
         if (s.status !== undefined)
           return (
-              <SymbolHelp key={i} inert={inert} meaning={t("statusBoard.details.status", { status: s.status === "n/a" ? "/" : s.status })}>
+              <SymbolHelp key={i} inert={inert} meaning={statusMeaning(s, t)}>
                 <Status span={s} />
               </SymbolHelp>
           );
         if (s.mark !== undefined)
           return (
-              <SymbolHelp key={i} inert={inert} meaning={t(`statusBoard.marks.${markKey(s)}`)}>
+              <SymbolHelp key={i} inert={inert} meaning={markMeaning(s, t)}>
                 <Mark span={s} />
               </SymbolHelp>
           );
         if (s.flag)
           return (
-              <SymbolHelp key={i} inert={inert} meaning={flagMeaning(s, t)}>
+              <SymbolHelp key={i} inert={inert} meaning={flagLegend(s, t)}>
                 <Flag span={s} />
               </SymbolHelp>
           );
@@ -631,6 +705,7 @@ function NodeBlocks({
                         </span>
                                 <span className="inline-flex">
                           {openCell ? (
+                              <OpenValue text={cell} notes={r.cellNotes[j] ?? []}>
                               <button
                                   type="button"
                                   aria-label={t("statusBoard.openCell", { rid: r.name, node: n.name })}
@@ -639,6 +714,7 @@ function NodeBlocks({
                               >
                                 <Pieces text={cell} kind="resource" inert notes={r.cellNotes[j] ?? []} />
                               </button>
+                              </OpenValue>
                           ) : (
                               <Pieces text={cell} kind="resource" notes={r.cellNotes[j] ?? []} />
                           )}
@@ -1003,6 +1079,7 @@ export function StatusBoard({
                           {openable ? (
                               // The value opens the resource on this instance; the checkbox, apart, selects it.
                               // A badge, as the names that open their records: seen as such before a hover.
+                              <OpenValue text={c} notes={r.cellNotes[j] ?? []}>
                               <button
                                   type="button"
                                   aria-label={t("statusBoard.openCell", { rid: r.name, node })}
@@ -1011,6 +1088,7 @@ export function StatusBoard({
                               >
                                 <Pieces text={c} kind={r.kind} inert notes={r.cellNotes[j] ?? []} />
                               </button>
+                              </OpenValue>
                           ) : (
                               <Pieces text={c} kind={r.kind} notes={r.cellNotes[j] ?? []} />
                           )}

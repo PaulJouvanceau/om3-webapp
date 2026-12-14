@@ -672,30 +672,28 @@ describe('Objects Component', () => {
         }
     });
 
-    test('the symbols legend opens from the toolbar: the marks of the node columns explained', async () => {
+    test('no Symbols button, on any list, nor in the rail: each symbol said on hover or a long press', async () => {
         setup({}, '', {isWideScreen: true, isMobile: false});
         await waitForLoad();
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', {name: 'Symbols'}));
-        const dialog = screen.getByRole('dialog', {name: 'What the symbols mean'});
-        expect(dialog.querySelector('[data-legend="marks-frozen"]')).not.toBeNull();
-        expect(within(dialog).getByText(/Stopped on purpose by an operator/)).toBeInTheDocument();
-        expect(within(dialog).getByText(/Not provisioned: its filesystems/)).toBeInTheDocument();
-        fireEvent.click(within(dialog).getByRole('button', {name: 'Close'}));
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-
-    test('the symbols legend at the head of the rail, on a wide screen', async () => {
+        expect(screen.queryByRole('button', {name: 'Symbols'})).not.toBeInTheDocument();
+        cleanup();
         setup({}, '', {isWideScreen: true, isMobile: false, hasRail: true});
         await waitForLoad();
-        const head = screen.getByRole('complementary', {name: 'Filters'}).querySelector('[data-rail-head]');
-        expect(within(head).getByRole('button', {name: 'Symbols'})).toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Symbols'})).not.toBeInTheDocument();
     });
 
-    test('no symbols legend for the configurations, which have no marks', async () => {
-        setup({}, '?list=configs', {isWideScreen: true, isMobile: false});
+    test('the marks of the status column said as the legend says them, on hover', async () => {
+        setup({
+            objectStatus: {'test-ns/svc/cold': {avail: 'down', overall: 'warn', frozen: 'frozen', provisioned: 'false'}},
+            objectInstanceStatus: {'test-ns/svc/cold': {node1: {avail: 'down'}}},
+        }, '', {isWideScreen: true, isMobile: false});
         await waitForLoad();
-        expect(screen.queryByRole('button', {name: 'Symbols'})).not.toBeInTheDocument();
+        const status = rowCells(objectRow('test-ns/svc/cold')).find((c) => c.querySelector('[data-state]') && c.textContent.startsWith('down'));
+        const helps = status.querySelectorAll('.cursor-help');
+        // Degraded, frozen, not provisioned: each a help of its own.
+        expect(helps).toHaveLength(3);
+        fireEvent.mouseEnter(helps[1].parentElement);
+        await waitFor(() => expect(document.querySelector('[data-symbol-card]')).toHaveTextContent(/^Frozen: the cluster will not start/), {timeout: 2000});
     });
 
     test('per-node cells say an instance in warn and one partly provisioned, as om mon does', async () => {

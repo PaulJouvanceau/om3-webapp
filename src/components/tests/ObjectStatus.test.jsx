@@ -116,7 +116,8 @@ describe('ObjectStatus', () => {
             expect(help.firstElementChild).toHaveClass('cursor-help');
             expect(cardText()).toBeUndefined();
             fireEvent.click(help);
-            expect(cardText()).toMatch(/^Status: /);
+            // What it means, as the legend of the symbols says it.
+            expect(cardText()).toMatch(/^(Up|Down|Warning|Not applicable|Unknown)/);
             fireEvent.click(help);
             expect(cardText()).toBeUndefined();
         });
@@ -138,7 +139,7 @@ describe('ObjectStatus', () => {
                 act(() => {
                     vi.advanceTimersByTime(HOVER_CARD_DELAY_MS);
                 });
-                expect(cardText()).toMatch(/^Status: /);
+                expect(cardText()).toMatch(/^(Up|Down|Warning|Not applicable|Unknown)/);
                 fireEvent.click(symbol);
             } finally {
                 vi.useRealTimers();
