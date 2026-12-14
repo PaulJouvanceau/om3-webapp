@@ -1,7 +1,7 @@
 import React from 'react';
 import {act, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, onTestFinished, test, vi} from 'vitest';
-import {FilterPopover, FilterToolbar} from '../FilterRail';
+import {FilterPopover, FilterRail, FilterToolbar} from '../FilterRail';
 
 // A phone: the filters folded under their button.
 vi.mock('../../ui/lib/media', async (importOriginal) => ({
@@ -217,5 +217,20 @@ describe('FilterPopover, taller than its room', () => {
         expect(frame.style.maxWidth).toBe('358px');
         unmount();
         expect(observers.size).toBe(0);
+    });
+});
+
+describe('FilterRail, the values', () => {
+    test('a mark against the left edge of its box, at the level of the words of a value of none', () => {
+        const values = (label, mark) => ({
+            label, options: [{value: 'a', text: 'a', mark}, {value: 'b', text: 'b', mark}],
+            selected: [], counts: {a: 1, b: 1}, onToggle: vi.fn(), onClear: vi.fn(),
+        });
+        render(<FilterRail label="Filters" facets={[values('Status', <span>■</span>), values('Node')]}/>);
+        const marks = document.querySelectorAll('[data-facet="Status"] button [data-mark]');
+        expect(marks).toHaveLength(2);
+        for (const mark of marks) expect(mark).toHaveClass('[&>*]:justify-start');
+        // A value of none: its words first, no room before them.
+        expect(document.querySelector('[data-facet="Node"] button [data-mark]')).toBeNull();
     });
 });

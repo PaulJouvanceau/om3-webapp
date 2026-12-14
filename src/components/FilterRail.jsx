@@ -116,7 +116,10 @@ function RailSection({label, ...values}) {
     );
 }
 
-/** The values of a facet of the rail, each a toggle with its mark and how many it keeps. */
+/**
+ * The values of a facet of the rail, each a toggle with its mark and how many it keeps;
+ * a mark at the level of the words of a value of none.
+ */
 function RailValues({options, selected, counts, onToggle, reversed}) {
     return (
         <ul className="space-y-0.5">
@@ -131,7 +134,9 @@ function RailValues({options, selected, counts, onToggle, reversed}) {
                             onClick={() => onToggle(option.value)}
                             className={`flex w-full items-center gap-1.5 rounded-(--radius-control) border border-transparent px-2 py-0.5 text-left hover:bg-surface-sunken aria-pressed:border-accent aria-pressed:bg-accent-soft ${n === 0 && !pressed ? "text-ink-muted" : ""}`}
                         >
-                            {option.mark && <span aria-hidden="true" className="inline-flex">{option.mark}</span>}
+                            {/* The mark against the left edge of its box, not centred in it: at the level
+                                of the words of a value of none. */}
+                            {option.mark && <span aria-hidden="true" data-mark="" className="inline-flex [&>*]:justify-start">{option.mark}</span>}
                             <span className={`min-w-0 flex-1 truncate ${struck(reversed, pressed)}`}>{option.text}</span>
                             <span className="text-data text-ink-muted tabular-nums">{n}</span>
                         </button>
