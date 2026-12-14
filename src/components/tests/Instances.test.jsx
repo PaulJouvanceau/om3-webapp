@@ -26,8 +26,8 @@ vi.mock('../ActionDialogManager', () => ({
 const ZERO = '0001-01-01T00:00:00Z';
 const STATUSES = {
     'ns1/svc/web': {
-        n1: {avail: 'up', overall: 'up', provisioned: 'true', frozen_at: ZERO, stopped_at: ZERO, last_started_at: '2026-12-07T10:00:00Z'},
-        n2: {avail: 'down', overall: 'down', provisioned: 'true', frozen_at: ZERO, stopped_at: ZERO},
+        n1: {avail: 'up', overall: 'up', provisioned: 'true', frozen_at: ZERO, stopped_at: ZERO, last_started_at: '2026-12-07T10:00:00Z', status_group: {fs: 'up', ip: 'up'}},
+        n2: {avail: 'down', overall: 'down', provisioned: 'true', frozen_at: ZERO, stopped_at: ZERO, status_group: {ip: 'down', fs: 'down'}},
     },
     'ns1/svc/db': {n1: {avail: 'down', overall: 'warn', provisioned: 'false', frozen_at: '2026-12-07T09:00:00Z', stopped_at: ZERO}},
     'ns1/cfg/conf': {n1: {avail: 'n/a', overall: 'n/a', provisioned: 'n/a'}},
@@ -217,6 +217,22 @@ describe('Instances', () => {
         expect(keys()).toEqual(['ns1/svc/db@n1']);
     });
 
+    test('the status of each resource group of an instance, as its agent says it, in a column of its own', () => {
+        renderView();
+        const groups = (key) => row(key).querySelector('td[data-groups]');
+        // In the order the actions run them: ip before fs.
+        const of = (key) => [...groups(key).querySelectorAll('[data-group]')].map((li) => [li.dataset.group, li.dataset.groupStatus]);
+        expect(of('ns1/svc/web@n1')).toEqual([['ip', 'up'], ['fs', 'up']]);
+        expect(of('ns1/svc/web@n2')).toEqual([['ip', 'down'], ['fs', 'down']]);
+        expect(groups('ns1/svc/web@n2').querySelector('[data-group="ip"]')).toHaveTextContent(/^ip\s*down$/);
+        expect(groups('ns1/svc/web@n2').querySelector('[data-group="ip"] [data-state]').dataset.state).toBe('down');
+        // None reported: a dash.
+        expect(groups('ns1/cfg/conf@n1')).toHaveTextContent(/^–$/);
+        fireEvent.click(screen.getByRole('button', {name: /^Groups/}));
+        // Those of none first; the instances of web among themselves by theirs.
+        expect(keys().slice(2)).toEqual(['ns1/svc/web@n2', 'ns1/svc/web@n1']);
+    });
+
     test('a line clicked opens its instance panel, for its details', () => {
         renderView();
         fireEvent.click(row('ns1/svc/web@n2').querySelectorAll('td')[3]);
@@ -271,7 +287,7 @@ describe('Instances', () => {
         const columns = () => screen.getByRole('group', {name: 'Columns'});
         const box = (name) => within(columns()).getByRole('checkbox', {name});
         const cells = (key) => [...row(key).querySelectorAll('td')].slice(1).map((td) => td.textContent);
-        const ALL = ['Object', 'Orchestrate', 'Topology', 'Object status', 'Node', 'Status', 'Overall', 'Monitor', 'Last started'];
+        const ALL = ['Object', 'Orchestrate', 'Topology', 'Object status', 'Node', 'Status', 'Overall', 'Groups', 'Monitor', 'Last started'];
         const folded = (fn) => {
             const original = window.matchMedia;
             window.matchMedia = (query) => ({matches: query === '(max-width:899.95px)', addEventListener() {}, removeEventListener() {}});
@@ -287,7 +303,7 @@ describe('Instances', () => {
             expect(headers()).toEqual(ALL);
             expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
                 .toEqual(ALL.map((name) => [name, true, name === 'Object' || name === 'Node']));
-            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (9/9)');
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (10/10)');
         });
 
         test('one unticked, gone, its cells with it; kept in the browser, shown all again', () => {
@@ -295,19 +311,19 @@ describe('Instances', () => {
             fireEvent.click(box('Topology'));
             fireEvent.click(box('Object status'));
             fireEvent.click(box('Monitor'));
-            expect(headers()).toEqual(['Object', 'Orchestrate', 'Node', 'Status', 'Overall', 'Last started']);
+            expect(headers()).toEqual(['Object', 'Orchestrate', 'Node', 'Status', 'Overall', 'Groups', 'Last started']);
             expect(row('ns1/svc/web@n1').querySelector('td[data-topology]')).toBeNull();
             expect(row('ns1/svc/web@n1').querySelector('td[data-object-status]')).toBeNull();
             expect(cells('ns1/svc/web@n1').slice(0, 3)).toEqual(['ns1/svc/web', 'ha', 'n1']);
             expect(row('ns1/svc/web@n1')).not.toHaveTextContent('idle');
             // The second instance of web: its copies for its card, of the columns shown alone.
-            expect(row('ns1/svc/web@n2').querySelectorAll('td')).toHaveLength(7);
-            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (6/9)');
+            expect(row('ns1/svc/web@n2').querySelectorAll('td')).toHaveLength(8);
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (7/10)');
             expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({instances: ['topology', 'objectStatus', 'monitor']});
             unmount();
             reloadHiddenColumns();
             renderView();
-            expect(headers()).toEqual(['Object', 'Orchestrate', 'Node', 'Status', 'Overall', 'Last started']);
+            expect(headers()).toEqual(['Object', 'Orchestrate', 'Node', 'Status', 'Overall', 'Groups', 'Last started']);
             fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
             expect(headers()).toEqual(ALL);
             expect(localStorage.getItem('om3.columns')).toBeNull();
@@ -318,7 +334,7 @@ describe('Instances', () => {
             localStorage.setItem('om3.columns', JSON.stringify({instances: ['started', 'overall']}));
             reloadHiddenColumns();
             renderView();
-            expect(screen.getByText('No instance reported.').closest('td').colSpan).toBe(8);
+            expect(screen.getByText('No instance reported.').closest('td').colSpan).toBe(9);
         });
 
         test('folded, the orchestrate or the topology hidden: the other alone in the column, named as itself; both, no column', () => {

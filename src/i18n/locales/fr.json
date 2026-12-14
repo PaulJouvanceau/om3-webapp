@@ -3249,6 +3249,7 @@
     "columns": {
       "object": "Objet",
       "objectStatus": "État de l'objet",
+      "groups": "Groupes",
       "monitor": "Moniteur",
       "orchestrate": "Orchestration",
       "started": "Dernier démarrage"

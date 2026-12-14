@@ -35,8 +35,8 @@ import {useColumnChoice} from "./ColumnPicker";
  * the line its instance panel, for the details of the instance (its resources, its
  * logs, its configuration as the node has it). The status of its object, as the
  * objects list draws it, once over its instances, as the object is. Its state as the objects list draws
- * one (availability, frozen, not provisioned, global expect), its overall state, its
- * monitor, its orchestration, when it last started. Filtered by words, by object
+ * one (availability, frozen, not provisioned, global expect), its overall state, the
+ * status of each of its resource groups as its agent aggregates them, its monitor, its orchestration, when it last started. Filtered by words, by object
  * status, status, overall state, node, kind, monitor state and marks, several values of each kept at once, each counted: facets
  * beside the table on a wide screen, popovers over it narrower (FilterRail); in the
  * address too, for a link to open the list filtered. Live, from the event stream the
@@ -69,6 +69,7 @@ const COLUMNS = [
     {key: "status", labelKey: "common.status"},
     // Named as the filter of the objects list names it.
     {key: "overall", labelKey: "objects.filters.fields.overall"},
+    {key: "groups", labelKey: "instances.columns.groups"},
     {key: "monitor", labelKey: "instances.columns.monitor"},
     {key: "started", labelKey: "instances.columns.started"},
 ];
@@ -94,6 +95,8 @@ const orchestrationOf = (lines) => {
     return new Map([...values].map(([path, {orchestrate, topology}]) => [path, {orchestrate: [...orchestrate].join(", "), topology: [...topology].join(", ")}]));
 };
 
+/** The groups of a line in a word, to sort by: "app:up fs:down". */
+const groupsText = (l) => l.groups.map(([group, status]) => `${group}:${status}`).join(" ");
 const byText = (key) => (a, b) => String(a[key]).localeCompare(String(b[key]));
 /** By the value of `key` of the object of each line (orchestrationOf), not of the instance. */
 const byObjectText = (key) => (a, b, perObject) =>
@@ -104,6 +107,7 @@ const SORTS = {
     objectStatus: (a, b) => byText("objectAvail")(a, b) || SORTS.object(a, b),
     status: (a, b) => byText("avail")(a, b) || SORTS.object(a, b),
     overall: (a, b) => byText("overall")(a, b) || SORTS.object(a, b),
+    groups: (a, b) => groupsText(a).localeCompare(groupsText(b)) || SORTS.object(a, b),
     monitor: (a, b) => byText("monitorState")(a, b) || SORTS.object(a, b),
     orchestrate: (a, b, perObject) => byObjectText("orchestrate")(a, b, perObject) || byObjectText("topology")(a, b, perObject) || SORTS.object(a, b),
     topology: (a, b, perObject) => byObjectText("topology")(a, b, perObject) || byObjectText("orchestrate")(a, b, perObject) || SORTS.object(a, b),
@@ -429,6 +433,20 @@ const Instances = () => {
                                     <StatusMark state={toObjectState(l.overall)} label={l.overall || t("instance.unknown")}/>
                                     <span className={l.overall === "n/a" || !l.overall ? "text-ink-muted" : undefined}>{l.overall || "–"}</span>
                                 </span>
+                            </Cell>}
+                            {/* The status of each of its resource groups, as its agent aggregates it: a cfg, a sec, none. */}
+                            {showsColumn("groups") && <Cell className="whitespace-nowrap" data-groups="">
+                                {l.groups.length > 0 ? (
+                                    <ul aria-label={t("instances.columns.groups")} className="inline-flex flex-wrap gap-x-3 gap-y-1">
+                                        {l.groups.map(([group, status]) => (
+                                            <li key={group} className="inline-flex items-center gap-1" data-group={group} data-group-status={status}>
+                                                {/* Its name, then its status, as the instance panel says them: "ip ✓" read "ip up". */}
+                                                <span className="text-ink-muted">{group}</span>
+                                                <StatusMark state={toObjectState(status)} label={status || t("instance.unknown")}/>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : <span className="text-ink-muted">–</span>}
                             </Cell>}
                             {showsColumn("monitor") && <Cell className="whitespace-nowrap">
                                 <span className={l.marks.includes("failed") ? "text-state-down" : l.monitorState === "idle" ? "text-ink-muted" : undefined}>

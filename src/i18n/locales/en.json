@@ -3249,6 +3249,7 @@
     "columns": {
       "object": "Object",
       "objectStatus": "Object status",
+      "groups": "Groups",
       "monitor": "Monitor",
       "orchestrate": "Orchestration",
       "started": "Last started"

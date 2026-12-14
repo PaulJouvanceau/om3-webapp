@@ -4,6 +4,7 @@
  * monitor, its configuration), and what makes one a problem (Problems only).
  */
 
+import { statusGroups } from "./statusboard";
 import { isQuietDown } from "../ui/components/status";
 import { parseObjectPath } from "../utils/objectUtils.jsx";
 
@@ -16,6 +17,7 @@ interface Status {
   stopped_at?: string;
   last_started_at?: string;
   updated_at?: string;
+  status_group?: Record<string, string>;
 }
 
 /** The monitor of an instance, as the store keeps it, keyed `node:path` (InstanceMonitorUpdated). */
@@ -51,6 +53,8 @@ export interface InstanceLine {
   topology: string;
   orchestrate: string;
   startedAt: string;
+  /** The status of each of its resource groups, as its agent aggregates it (statusGroups): in the order the actions run them. */
+  groups: [string, string][];
   /** The availability of its object, up, down or warn, else n/a, as the objects list says it. */
   objectAvail: string;
   /** Why it is down without it being an issue (quietReason), null when it is one, or not down. */
@@ -145,6 +149,7 @@ export function instanceLines(
         topology: config.topology ?? "",
         orchestrate: config.orchestrate ?? "",
         startedAt: isSet(status.last_started_at) ? (status.last_started_at as string) : "",
+        groups: statusGroups(status),
         objectAvail: objectAvailOf(objects?.[object]?.avail),
         quiet: quietReason(avail, stopped, objects?.[object]?.avail),
         marks,
