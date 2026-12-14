@@ -853,7 +853,8 @@ describe('Objects Component', () => {
                 'test-ns/vol/data': {avail: 'up', frozen: 'unfrozen', provisioned: 'true'},
             },
         };
-        const configs = ['test-ns/cfg/conf1', 'cluster'];
+        // The cluster object no configuration of keys: in All only, as a switch.
+        const configs = ['test-ns/cfg/conf1'];
 
         test('no tab bar: the menu opens each list, the services by default, the namespaces a view of their own', async () => {
             setup(mixed);
@@ -900,7 +901,7 @@ describe('Objects Component', () => {
             expect(global.fetch.mock.calls.filter(([url]) => String(url).endsWith('/data/keys'))).toHaveLength(0);
         });
 
-        test('the keys of each configuration shown: how many, and their size as stored; the cluster object has none', async () => {
+        test('the keys of each configuration shown: how many, and their size as stored', async () => {
             const state = {...mixed, instanceConfig: {'test-ns/cfg/conf1': {node1: {csum: 'a', updated_at: 't1'}}}};
             const {state: full} = setup(state, '?list=configs');
             await waitForLoad();
@@ -917,8 +918,6 @@ describe('Objects Component', () => {
             const cells = (name) => rowCells(objectRow(name)).map((c) => c.textContent);
             // From a daemon publishing no summary of the keys: read, one row at a time.
             await waitFor(() => expect(cells('test-ns/cfg/conf1').slice(2, 4)).toEqual(['2', '2 KiB']));
-            // The cluster object is no store of keys: a dash, after a refused read.
-            await waitFor(() => expect(cells('cluster').slice(2, 4)).toEqual(['–', '–']));
             // Read once per configuration of the object, whatever the renders.
             const reads = () => global.fetch.mock.calls.filter(([url]) => url.endsWith('/cfg/conf1/data/keys')).length;
             expect(reads()).toBe(1);
@@ -988,6 +987,20 @@ describe('Objects Component', () => {
             await waitForLoad();
             expect([...objectNamesInOrder()].sort()).toEqual([...configs].sort());
             expect(queryFilterGroup('Kind')).not.toBeInTheDocument();
+        });
+
+        test('the cluster object in All only, not with the configurations nor the services', async () => {
+            setup(mixed, '?list=configs');
+            await waitForLoad();
+            expect(objectNamesInOrder()).not.toContain('cluster');
+            cleanup();
+            setup(mixed);
+            await waitForLoad();
+            expect(objectNamesInOrder()).not.toContain('cluster');
+            cleanup();
+            setup(mixed, '?list=any');
+            await waitForLoad();
+            expect(objectNamesInOrder()).toContain('cluster');
         });
 
         test.each([
@@ -2646,11 +2659,11 @@ describe('Objects Component', () => {
     });
 
     test('the cluster object is frozen as the cluster, on all the nodes', async () => {
-        // The cluster object is listed with the configurations.
+        // The cluster object is listed in All.
         setup({
             objectStatus: {cluster: {avail: 'up', frozen: 'unfrozen'}},
             objectInstanceStatus: {cluster: {node1: {avail: 'up'}}},
-        }, '?list=configs', {isWideScreen: true, isMobile: false});
+        }, '?list=any', {isWideScreen: true, isMobile: false});
         await waitForLoad();
         selectRow('cluster');
         openActionsMenu();
