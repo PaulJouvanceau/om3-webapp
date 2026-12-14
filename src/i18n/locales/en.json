@@ -3248,6 +3248,11 @@
     "empty": "No instance reported.",
     "noMatch": "No instance matches.",
     "problemsOnly": "Problems only",
+    "problem": {
+      "title": "Problems",
+      "yes": "with a problem",
+      "no": "no problem"
+    },
     "rail": "Filters",
     "columns": {
       "object": "Object",

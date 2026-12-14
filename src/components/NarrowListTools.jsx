@@ -19,7 +19,8 @@ export function NarrowListTools({filters, actions = null, count, picker, selecte
     const {t} = useTranslation();
     return (
         <>
-            <div data-list-line="" className="flex shrink-0 items-center gap-2">
+            {/* The filters opened under their button and the page's actions, across the line. */}
+            <div data-list-line="" className="flex shrink-0 flex-wrap items-center gap-2 [&>[data-filter-toolbar]]:order-last [&>[data-filter-toolbar]]:basis-full">
                 {filters}
                 {/* What the page does besides, not while rows are selected: the bar is theirs. */}
                 {actions !== null && selected === 0 && <div className="ml-auto flex items-center gap-2">{actions}</div>}

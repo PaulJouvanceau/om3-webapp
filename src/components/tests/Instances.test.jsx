@@ -264,11 +264,25 @@ describe('Instances', () => {
         expect(screen.getByTestId('search').textContent).toMatch(/peek=instance.*ns1\/svc\/web@n2/);
     });
 
-    test('Problems only: down for no reason, in warn or degraded, its monitor failed', () => {
+    test('Problems, a filter as the others: down for no reason, in warn or degraded, its monitor failed', () => {
         renderView();
-        fireEvent.click(screen.getAllByRole('checkbox', {name: 'Problems only'})[0]);
+        // A popover among those of the facets, its two values counted.
+        const problems = document.querySelector('[data-filter="Problems"]');
+        expect(problems.closest('[data-filter-toolbar]')).not.toBeNull();
+        expect(within(problems).getByText('All')).toBeInTheDocument();
+        fireEvent.click(within(problems).getByRole('checkbox', {name: /with a problem/}));
         expect(keys()).toEqual(['ns1/svc/db@n1']);
-        expect(screen.getByTestId('search')).toHaveTextContent('problems=1');
+        expect(screen.getByTestId('search')).toHaveTextContent('problem=yes');
+        cleanup();
+        // Those with none.
+        renderView('/instances?problem=no');
+        expect(keys()).not.toContain('ns1/svc/db@n1');
+        cleanup();
+        // An address of before: the instances with a problem.
+        renderView('/instances?problems=1');
+        expect(keys()).toEqual(['ns1/svc/db@n1']);
+        expect(screen.getByTestId('search')).toHaveTextContent('problem=yes');
+        expect(screen.getByTestId('search')).not.toHaveTextContent('problems=');
     });
 
     test('filtered from the address, by node and marks; by words; sorted', () => {

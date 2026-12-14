@@ -116,7 +116,7 @@ const SORTS = {
 };
 
 /** The filters of closed choices of the list, and the values of a line for each. */
-export const INSTANCE_FILTERS = ["objectStatus", "status", "overall", "node", "kind", "monitor", "marks"];
+export const INSTANCE_FILTERS = ["objectStatus", "status", "overall", "node", "kind", "monitor", "marks", "problem"];
 const INSTANCE_VALUES = {
     objectStatus: (l) => [l.objectAvail],
     status: (l) => (l.avail ? [l.avail] : []),
@@ -125,6 +125,8 @@ const INSTANCE_VALUES = {
     kind: (l) => [l.kind],
     monitor: (l) => (l.monitorState ? [l.monitorState] : []),
     marks: (l) => l.marks,
+    // A problem or not (isProblem): a filter as the others, its two values counted.
+    problem: (l) => [isProblem(l) ? "yes" : "no"],
 };
 
 /** The instance actions of a line: the cluster's freeze and unfreeze its node (instanceActionsFor); clear where its monitor failed. */
@@ -158,8 +160,9 @@ const Instances = () => {
     // The values kept of each filter, none keeping every line: from the address first.
     const [params, setParams] = useSearchParams();
     const fromAddress = (key) => (params.get(key) ?? "").split(",").filter(Boolean);
-    const [chosen, setChosen] = useState(() => Object.fromEntries(INSTANCE_FILTERS.map((key) => [key, fromAddress(key)])));
-    const [problemsOnly, setProblemsOnly] = useState(() => params.get("problems") === "1");
+    // An address of before, "problems=1", the instances with a problem.
+    const [chosen, setChosen] = useState(() => Object.fromEntries(INSTANCE_FILTERS.map((key) => [key,
+        key === "problem" && params.get("problems") === "1" ? ["yes"] : fromAddress(key)])));
     // Then written back as they change, the other parameters kept: a panel open, say.
     useEffect(() => {
         setParams((prev) => {
@@ -168,11 +171,10 @@ const Instances = () => {
                 if (chosen[key].length > 0) next.set(key, chosen[key].join(","));
                 else next.delete(key);
             }
-            if (problemsOnly) next.set("problems", "1");
-            else next.delete("problems");
+            next.delete("problems");
             return next.toString() === prev.toString() ? prev : next;
         }, {replace: true});
-    }, [chosen, problemsOnly, setParams]);
+    }, [chosen, setParams]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
     // A phone's width: the tools on two lines, the selection in a bar (NarrowListTools).
     const narrowTools = useMediaQuery(NARROW_QUERY);
@@ -219,7 +221,9 @@ const Instances = () => {
     // The values of each filter the lines have, and those kept still to untick.
     const options = useMemo(() => Object.fromEntries(INSTANCE_FILTERS.map((key) => {
         const values = new Set([...lines.flatMap(INSTANCE_VALUES[key]), ...chosen[key]]);
-        return [key, key === "marks" ? MARKS.filter((m) => values.has(m)) : [...values].sort()];
+        // The marks in the order om mon draws them; a problem before none.
+        const order = key === "marks" ? MARKS : key === "problem" ? ["yes", "no"] : null;
+        return [key, order ? order.filter((m) => values.has(m)) : [...values].sort()];
     })), [lines, chosen]);
     const searched = useCallback(
         (l) => matches(filter, l.object, l.node, l.monitorState, l.globalExpect, l.orchestrate, l.topology),
@@ -230,14 +234,14 @@ const Instances = () => {
         const keeps = (key, l) => chosen[key].length === 0 || INSTANCE_VALUES[key](l).some((v) => chosen[key].includes(v));
         // Sorted, then the instances of each object together, where its first one is.
         return groupedByObject(lines
-            .filter((l) => INSTANCE_FILTERS.every((key) => keeps(key, l)) && (!problemsOnly || isProblem(l)) && searched(l))
+            .filter((l) => INSTANCE_FILTERS.every((key) => keeps(key, l)) && searched(l))
             .sort((a, b) => (sortDirection === "asc" ? sort(a, b, perObject) : -sort(a, b, perObject))));
-    }, [lines, perObject, chosen, problemsOnly, searched, sortColumn, sortDirection]);
+    }, [lines, perObject, chosen, searched, sortColumn, sortDirection]);
     const counts = useMemo(() => facetCounts(lines, {
-        match: (l) => (!problemsOnly || isProblem(l)) && searched(l),
+        match: searched,
         facets: Object.fromEntries(INSTANCE_FILTERS.map((key) => [key, {selected: chosen[key], valuesOf: INSTANCE_VALUES[key]}])),
-    }), [lines, searched, problemsOnly, chosen]);
-    const drawn = useRowsOnDemand(shown.length, [chosen, problemsOnly, filter, sortColumn, sortDirection]);
+    }), [lines, searched, chosen]);
+    const drawn = useRowsOnDemand(shown.length, [chosen, filter, sortColumn, sortDirection]);
 
     // The instances selected, by their line; one a filter hides, or gone, leaves the selection.
     const [selected, setSelected] = useState(() => new Set());
@@ -298,10 +302,8 @@ const Instances = () => {
         facet("kind", t("instances.kind")),
         facet("monitor", t("instances.columns.monitor")),
         facet("marks", t("instances.marks.title"), undefined, (value) => t(`instances.marks.${value}`)),
+        facet("problem", t("instances.problem.title"), undefined, (value) => t(`instances.problem.${value}`)),
     ];
-    const problems = (
-        <Checkbox label={t("instances.problemsOnly")} checked={problemsOnly} onChange={(e) => setProblemsOnly(e.target.checked)}/>
-    );
     const count = <span className="text-ink-muted tabular-nums">{t("instances.count", {shown: shown.length, total: lines.length})}</span>;
     // The count, and beside it the columns chosen.
     const countLine = <div className="flex flex-wrap items-center gap-3">{count}{picker}</div>;
@@ -329,10 +331,7 @@ const Instances = () => {
             search={filter}
             onSearch={(e) => setFilter(e.target.value)}
             searchLabel={t("instances.filter")}
-            active={problemsOnly ? 1 : 0}
-        >
-            {problems}
-        </FilterToolbar>
+        />
     );
 
     return (
@@ -499,7 +498,6 @@ const Instances = () => {
                     head={(
                         <>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{count}</div>
-                            {problems}
                             <div>{picker}</div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{actions}</div>
                         </>
