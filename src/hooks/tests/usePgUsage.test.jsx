@@ -90,10 +90,10 @@ describe('usePgReadings', () => {
         answers = [page(100, 1000000)];
         const node = renderHook(() => usePgReadings(['n1']));
         await settle();
-        expect(urls()).toEqual(['/api/node/name/n1/metrics/pg']);
+        expect(urls()).toEqual(['/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks']);
         const object = renderHook(() => usePgReadings(['n1'], {paths: ['ns1/svc/web']}));
         await settle();
-        expect(urls()).toEqual(['/api/node/name/n1/metrics/pg', '/api/node/name/n1/metrics/pg?path=ns1%2Fsvc%2Fweb']);
+        expect(urls()).toEqual(['/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks', '/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks&path=ns1%2Fsvc%2Fweb']);
         object.unmount();
         node.unmount();
     });
@@ -109,7 +109,7 @@ describe('usePgReadings', () => {
             await vi.advanceTimersByTimeAsync(12000);
         });
         expect(reads).toBeGreaterThan(before);
-        expect(urls().at(-1)).toBe('/api/node/name/n1/metrics/pg?path=ns1%2Fsvc%2Fweb');
+        expect(urls().at(-1)).toBe('/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks&path=ns1%2Fsvc%2Fweb');
         second.unmount();
     });
 

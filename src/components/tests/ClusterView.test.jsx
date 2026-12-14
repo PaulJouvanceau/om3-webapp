@@ -102,7 +102,7 @@ describe('ClusterView', () => {
                 // Down on dev n2 of ns1/svc/web, up on n1: passive, no problem; down of ns1/svc/db, down: one.
                 return json({items: [r('ns1/svc/web', 'n1', 'up'), r('svc1', 'n1', 'up'), r('ns1/svc/web', 'n2', 'down'), r('ns1/svc/db', 'n1', 'down'), r('ns1/vol/data', 'n1', 'warn'), r('ns2/svc/api', 'n1'), ...moreResources.map(([object, node, status]) => r(object, node, status))]});
             }
-            const pg = u.match(/^\/api\/node\/name\/([^/]+)\/metrics\/pg$/);
+            const pg = u.match(/^\/api\/node\/name\/([^/]+)\/metrics\/pg(?:\?|$)/);
             if (pg) {
                 // n1 1 GiB, n2 2 GiB.
                 const gib = pg[1] === 'n1' ? 1 : 2;
@@ -136,8 +136,8 @@ describe('ClusterView', () => {
         render(<ClusterView/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(card('opensvc').querySelector('[data-opensvc-total]')).toBeInTheDocument());
         // n1 and n2 report, n3 not: the two of them read.
-        expect(global.fetch).toHaveBeenCalledWith('/api/node/name/n1/metrics/pg', expect.anything());
-        expect(global.fetch).not.toHaveBeenCalledWith('/api/node/name/n3/metrics/pg', expect.anything());
+        expect(global.fetch).toHaveBeenCalledWith('/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks', expect.anything());
+        expect(global.fetch).not.toHaveBeenCalledWith('/api/node/name/n3/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks', expect.anything());
         await waitFor(() => expect(card('opensvc').querySelector('[data-opensvc-total]')).toHaveTextContent(/^CPU…Memory3(\.0)? GiB$/));
         expect(card('opensvc')).toHaveTextContent('over 2 nodes of 2');
         // Node by node, a heatmap: a cell the darker the more of the busiest node's; its figure on hover.
@@ -159,7 +159,7 @@ describe('ClusterView', () => {
             'opensvc_pg_cgroup_io_read_bytes{namespace="",path="",scope="opensvc"} 100',
         ].join('\n');
         const answer = global.fetch.getMockImplementation();
-        global.fetch.mockImplementation(async (url) => (/\/metrics\/pg$/.test(String(url)) ? new Response(io, {status: 200}) : answer(url)));
+        global.fetch.mockImplementation(async (url) => (/\/metrics\/pg(?:\?|$)/.test(String(url)) ? new Response(io, {status: 200}) : answer(url)));
         render(<ClusterView/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(card('opensvc').querySelector('[data-figure=tasks]')).toHaveTextContent('Tasks42'));
         expect(card('opensvc').querySelector('[data-figure=read]')).toHaveTextContent('Read/s…');
@@ -174,7 +174,7 @@ describe('ClusterView', () => {
             'opensvc_pg_cgroup_memory_max_bytes{namespace="",path="",scope="host"} 8589934592',
         ].join('\n');
         const answer = global.fetch.getMockImplementation();
-        global.fetch.mockImplementation(async (url) => (/\/metrics\/pg$/.test(String(url)) ? new Response(host, {status: 200}) : answer(url)));
+        global.fetch.mockImplementation(async (url) => (/\/metrics\/pg(?:\?|$)/.test(String(url)) ? new Response(host, {status: 200}) : answer(url)));
         render(<ClusterView/>, {wrapper: MemoryRouter});
         // Two nodes: 2 GiB of the 8 GiB they use, of 16 GiB.
         await waitFor(() => expect(card('opensvc').querySelector('[data-share=memory]')).toHaveTextContent('25% of the 8 GiB the hosts use, of 16 GiB'));
@@ -199,7 +199,7 @@ describe('ClusterView', () => {
             ].join('\n');
         };
         const answer = global.fetch.getMockImplementation();
-        global.fetch.mockImplementation(async (url) => (/\/metrics\/pg$/.test(String(url)) ? new Response(page(), {status: 200}) : answer(url)));
+        global.fetch.mockImplementation(async (url) => (/\/metrics\/pg(?:\?|$)/.test(String(url)) ? new Response(page(), {status: 200}) : answer(url)));
         render(<ClusterView/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(card('opensvc').querySelector('[data-share=cpu]')).not.toBeNull(), {timeout: 5000});
         expect(card('opensvc').querySelector('[data-share=cpu]')).toHaveTextContent(/^\d+% of the .* the hosts use, on 8 CPUs$/);
@@ -207,7 +207,7 @@ describe('ClusterView', () => {
 
     test('a node whose usage could not be read: named under those that were', async () => {
         const answer = global.fetch.getMockImplementation();
-        global.fetch.mockImplementation(async (url) => (String(url) === '/api/node/name/n2/metrics/pg' ? new Response('', {status: 500}) : answer(url)));
+        global.fetch.mockImplementation(async (url) => (String(url) === '/api/node/name/n2/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks' ? new Response('', {status: 500}) : answer(url)));
         render(<ClusterView/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(card('opensvc')).toHaveTextContent('Not read: n2'));
         expect(within(card('opensvc')).getByText(/over 1 node of 2$/)).toBeInTheDocument();
@@ -654,7 +654,7 @@ describe('ClusterView', () => {
             'opensvc_pg_cgroup_memory_current_bytes{namespace="",path="",scope="host"} 4294967296',
             'opensvc_pg_cgroup_memory_max_bytes{namespace="",path="",scope="host"} 8589934592',
         ].join('\n');
-        const pgAnswering = (page) => answering({'/api/node/name/': (u) => (/\/metrics\/pg$/.test(u) ? new Response(page, {status: 200}) : json({}))});
+        const pgAnswering = (page) => answering({'/api/node/name/': (u) => (/\/metrics\/pg(?:\?|$)/.test(u) ? new Response(page, {status: 200}) : json({}))});
 
         test('nothing used of a metric on any node: its cells empty, a dash, none of the busiest', async () => {
             pgAnswering(hostPage(0));
@@ -666,7 +666,7 @@ describe('ClusterView', () => {
         });
 
         test('a node using nothing beside one that does: its cell empty, the other\'s full', async () => {
-            answering({'/api/node/name/': (u) => (/\/metrics\/pg$/.test(u)
+            answering({'/api/node/name/': (u) => (/\/metrics\/pg(?:\?|$)/.test(u)
                 ? new Response(hostPage(u.includes('/n1/') ? 0 : 1024 ** 3), {status: 200})
                 : json({}))});
             render(<ClusterView/>, {wrapper: MemoryRouter});

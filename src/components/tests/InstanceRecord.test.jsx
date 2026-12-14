@@ -121,9 +121,9 @@ describe('ObjectUsage', () => {
         // Its instance nodes only are read.
         // Its instance nodes only are read, its subsets and resources asked for.
         expect(global.fetch.mock.calls.map(([url]) => url).sort()).toEqual([
-            '/api/node/name/n1/metrics/pg?path=prod%2Fsvc%2Fweb',
-            '/api/node/name/n2/metrics/pg?path=prod%2Fsvc%2Fweb',
-            '/api/node/name/n3/metrics/pg?path=prod%2Fsvc%2Fweb',
+            '/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks&path=prod%2Fsvc%2Fweb',
+            '/api/node/name/n2/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks&path=prod%2Fsvc%2Fweb',
+            '/api/node/name/n3/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks&path=prod%2Fsvc%2Fweb',
         ]);
         const rows = within(table).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').map((c) => c.textContent));
         // The opensvc slice and the namespace slice over its nodes; the object, its line marked; n3 has no cgroup for it: dashes.
@@ -180,7 +180,7 @@ describe('InstanceUsage', () => {
     test('the cgroup of the instance on its node alone, then the cgroups around it there', async () => {
         inRouter(<InstanceUsage path="prod/svc/web" node="n2"/>);
         await waitFor(() => expect(tile('Memory')).toHaveTextContent('2 MiB'));
-        expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/node/name/n2/metrics/pg?path=prod%2Fsvc%2Fweb']);
+        expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/node/name/n2/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks&path=prod%2Fsvc%2Fweb']);
         expect(tile('Limit')).toHaveTextContent('unlimited');
         const table = await screen.findByRole('table', {name: 'The cgroups of opensvc'});
         expect(within(table).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent))
@@ -423,7 +423,7 @@ describe('InstanceDetailPanel', () => {
         render(<MemoryRouter><InstanceDetailPanel id="prod/svc/web@n2" tab="usage" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
         const panel = screen.getByRole('dialog', {name: 'prod/svc/web @ n2'});
         expect(within(panel).getByRole('tab', {name: 'Usage'})).toHaveAttribute('aria-selected', 'true');
-        await waitFor(() => expect(global.fetch.mock.calls.map(([url]) => url)).toContain('/api/node/name/n2/metrics/pg?path=prod%2Fsvc%2Fweb'));
+        await waitFor(() => expect(global.fetch.mock.calls.map(([url]) => url)).toContain('/api/node/name/n2/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks&path=prod%2Fsvc%2Fweb'));
         expect(within(panel).queryByTestId('instance-status')).toBeNull();
     });
 

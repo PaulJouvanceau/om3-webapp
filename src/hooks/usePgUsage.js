@@ -13,6 +13,13 @@ import {authFetch} from "../services/auth-fetch.js";
 export const PG_POLL_MS = 12000;
 
 /**
+ * The collectors of /metrics/pg whose series the usage is read from (pg-usage.ts): the
+ * cpu_stat and memory_stat ones, most of the series, are not read, so not asked for.
+ * A daemon not knowing the parameter serves them all, which reads the same.
+ */
+export const PG_COLLECT = ["cpu", "io", "memory", "tasks"].map((name) => `collect[]=${name}`).join("&");
+
+/**
  * A node newly read, or an object newly asked for on it, is read again this soon
  * after: its rates, which take two readings, shown without waiting for the poll.
  */
@@ -48,7 +55,7 @@ function publish(next) {
 async function readNode(node) {
     try {
         const paths = [...(wantedPaths.get(node)?.keys() ?? [])].sort();
-        const query = paths.length === 0 ? "" : `?${paths.map((path) => `path=${encodeURIComponent(path)}`).join("&")}`;
+        const query = `?${[PG_COLLECT, ...paths.map((path) => `path=${encodeURIComponent(path)}`)].join("&")}`;
         const response = await authFetch(`${URL_NODE}/${encodeURIComponent(node)}/metrics/pg${query}`, {cache: "no-cache"});
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const current = {at: Date.now(), ...readPgScopes(await response.text())};
