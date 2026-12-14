@@ -146,7 +146,7 @@ describe("why an object is not up", () => {
     };
     expect(objectReason("kvm/svc/vm1", events)).toMatchObject({
       level: "warn",
-      text: "non-optimal: the placement policy prefers n1",
+      text: "the placement policy prefers n1",
     });
     // Placed where it prefers: nothing to say.
     expect(objectReason("kvm/svc/vm1", { ...events, object: { ...events.object, placement_state: "optimal" } })).toBeNull();
