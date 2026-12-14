@@ -34,7 +34,7 @@ export function PageIntro() {
         <aside
             aria-label={t("pageIntro.label")}
             data-page-intro={page}
-            className="mx-4 mt-3 flex items-start gap-2 rounded-(--radius-panel) border border-line bg-surface-raised px-3 py-2 text-ink max-md:mx-2 max-md:mt-2 max-md:py-1.5"
+            className="mx-4 mt-3 flex items-start gap-2 rounded-(--radius-panel) border border-line bg-surface-raised px-3 py-2 text-ink max-md:mt-2 max-md:py-1.5"
         >
             <InfoIcon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent"/>
             {narrow ? (

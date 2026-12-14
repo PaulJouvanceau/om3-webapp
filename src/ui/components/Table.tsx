@@ -8,7 +8,7 @@ import type {
 } from "react";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { cn } from "../cn";
-import { CARDS, CARDS_ALWAYS, labelCells, useTableCards } from "./table-cards";
+import { CARDS, CARDS_ALWAYS, NARROW_CHECKBOX, labelCells, useTableCards } from "./table-cards";
 
 /**
  * The list table of oc3 (`CollectorList`): a raised panel with a line border,
@@ -82,7 +82,7 @@ export function Table({
         className={cn(
           "w-full border-collapse text-data",
           sticky && "[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-surface-raised",
-          cards && (mode === "always" ? CARDS_ALWAYS : CARDS),
+          cards ? (mode === "always" ? CARDS_ALWAYS : CARDS) : NARROW_CHECKBOX,
           tableClassName,
         )}
       >

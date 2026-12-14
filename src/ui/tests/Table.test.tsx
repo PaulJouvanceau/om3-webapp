@@ -339,12 +339,24 @@ describe("Table cards", () => {
     expect(screen.getByRole("table", { name: "Board" })).not.toHaveAttribute("data-cards");
   });
 
-  test("narrow, a row's checkbox at the top left of its card, as in every list, not a line of its own; the lines after it", () => {
+  test("narrow, a row's checkbox at the top left of its card, before its name, the title of the card: no line nor column of its own", () => {
     render(<List rows={["sda"]} cards />);
     const table = screen.getByRole("table", { name: "Disks" });
     const check = "max-md:[&>tbody>tr>td:first-child:has(>input[type=checkbox]:only-child)]";
     expect(table).toHaveClass("max-md:[&>tbody>tr]:relative", `${check}:absolute`, `${check}:top-1.5`, `${check}:left-0`);
-    expect(table).toHaveClass("max-md:[&>tbody>tr:has(>td:first-child>input[type=checkbox]:only-child)]:pl-8");
+    // The line after it, the name of the row, beside it: the title of the card, no title of its column.
+    const next = "max-md:[&>tbody>tr>td:first-child:has(>input[type=checkbox]:only-child)+*]";
+    expect(table).toHaveClass(`${next}:pl-8`, `${next}:font-medium`, `${next}:before:hidden`);
+    // The other lines from the left of the card: no column of checkboxes down it.
+    expect(table.className).not.toMatch(/:has\(>td:first-child>input\[type=checkbox\]:only-child\)\]:pl-8/);
+  });
+
+  test("narrow, its columns kept: a row's checkbox against the name after it, no column of its own", () => {
+    render(<List rows={["sda"]} />);
+    const table = screen.getByRole("table", { name: "Disks" });
+    const check = "max-md:[&_tr>:first-child:has(>input[type=checkbox]:only-child)]";
+    expect(table).toHaveClass(`${check}:w-6`, `${check}:pr-0`);
+    expect(table).not.toHaveAttribute("data-cards");
   });
 });
 
