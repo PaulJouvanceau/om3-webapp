@@ -2139,6 +2139,9 @@
     "sectionOnly": "Une section de la configuration du cluster"
   },
   "ui": {
+    "table": {
+      "select": "Sélectionner"
+    },
     "policies": {
       "topology": "Topologie",
       "orchestrate": "Orchestration",

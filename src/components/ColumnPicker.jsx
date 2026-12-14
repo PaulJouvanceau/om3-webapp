@@ -1,6 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {Checkbox} from "../ui/components/Field";
+import {buttonClass} from "../ui/components/Button";
+import {cn} from "../ui/cn";
 import {ColumnsIcon, ResetIcon, SearchIcon} from "../ui/icons";
 import {setHiddenColumns, useHiddenColumns} from "../ui/components/column-choice";
 
@@ -38,7 +40,9 @@ export function useColumnChoice(list, columns) {
         if (hidden.includes(key)) setHiddenColumns(list, [...others, ...hidden.filter((k) => k !== key)]);
         else if (shownCount > 1) setHiddenColumns(list, [...others, ...hidden, key]);
     };
+    // Beside it, the place of the Select of its table, in a narrow window (Table).
     const picker = (
+        <>
         <ColumnPicker
             columns={columns}
             hidden={hidden}
@@ -50,6 +54,8 @@ export function useColumnChoice(list, columns) {
             fixedText={t("common.columns.fixed")}
             filterText={t("common.columns.filter")}
         />
+        <span data-select-slot="" className="contents"/>
+        </>
     );
     return {hidden, shown, picker};
 }
@@ -95,7 +101,9 @@ export function ColumnPicker({columns, hidden, onToggle, onReset, label, summary
 
     return (
         <details ref={ref} data-column-picker="" className="relative" onKeyDown={onKeyDown} onToggle={onOpen}>
-            <summary className={`flex h-7 cursor-pointer list-none items-center gap-1.5 rounded-(--radius-control) border bg-surface px-2 whitespace-nowrap text-ink-muted hover:text-ink [&::-webkit-details-marker]:hidden ${hidden.length > 0 ? "border-accent" : "border-line"}`}>
+            {/* A button of the tools of its list as the others, the filters', the symbols':
+                the accent border while columns are hidden. */}
+            <summary className={cn(buttonClass("secondary", "sm"), "cursor-pointer list-none [&::-webkit-details-marker]:hidden", hidden.length > 0 && "border-accent")}>
                 <ColumnsIcon className="h-4 w-4"/>
                 {summary}
             </summary>

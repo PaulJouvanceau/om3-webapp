@@ -21,7 +21,8 @@ import {CrossLink} from "../app/CrossLink";
 import {instanceId} from "../app/peek";
 import {usePeek} from "../app/panel-search";
 import {facetCounts, matches, toggled} from "../app/facets";
-import {useMediaQuery} from "../ui/lib/media";
+import {NARROW_QUERY, useMediaQuery} from "../ui/lib/media";
+import {NarrowListTools} from "./NarrowListTools";
 import {FilterRail, FilterToolbar} from "./FilterRail";
 import {InstanceLink} from "./RecordLinks";
 import {ObjectStatusMarks, SideText, StatusMarks} from "./ObjectCells";
@@ -173,6 +174,8 @@ const Instances = () => {
         }, {replace: true});
     }, [chosen, problemsOnly, setParams]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
+    // A phone's width: the tools on two lines, the selection in a bar (NarrowListTools).
+    const narrowTools = useMediaQuery(NARROW_QUERY);
     const orchestrationFolded = useMediaQuery(ORCHESTRATION_FOLDED_QUERY);
     const [sortColumn, setSortColumn] = useState("object");
     const [sortDirection, setSortDirection] = useState("asc");
@@ -302,41 +305,58 @@ const Instances = () => {
     const count = <span className="text-ink-muted tabular-nums">{t("instances.count", {shown: shown.length, total: lines.length})}</span>;
     // The count, and beside it the columns chosen.
     const countLine = <div className="flex flex-wrap items-center gap-3">{count}{picker}</div>;
+    const actionsMenu = (
+        <MenuButton
+            prominent
+            worded
+            text={t("common.actions")}
+            icon={<BoltIcon className="h-3.5 w-3.5"/>}
+            label={t("instances.selection.actions")}
+            disabled={running || actionItems.length === 0}
+            {...explainedMenu(t, "instance", actionItems)}
+        />
+    );
     const actions = selectedLines.length > 0 ? (
         <>
             <span className="whitespace-nowrap text-ink-muted">{t("common.selected", {count: selectedLines.length})}</span>
             <Button size="sm" onClick={clearSelection}>{t("instances.selection.clear")}</Button>
-            <MenuButton
-                prominent
-                worded
-                text={t("common.actions")}
-                icon={<BoltIcon className="h-3.5 w-3.5"/>}
-                label={t("instances.selection.actions")}
-                disabled={running || actionItems.length === 0}
-                {...explainedMenu(t, "instance", actionItems)}
-            />
+            {actionsMenu}
         </>
     ) : <span className="text-ink-muted">{t("instances.selection.hint")}</span>;
+    const toolbar = (
+        <FilterToolbar
+            facets={facets}
+            search={filter}
+            onSearch={(e) => setFilter(e.target.value)}
+            searchLabel={t("instances.filter")}
+            active={problemsOnly ? 1 : 0}
+        >
+            {problems}
+        </FilterToolbar>
+    );
 
     return (
         <div className={`flex h-full gap-6 p-4 ${LIST_PAGE}`}>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-                {!hasRail && (
+                {/* A phone: the filters on a line, the count, the columns and the Select on
+                    the next, a bar of the selection in its place. */}
+                {narrowTools && (
+                    <NarrowListTools
+                        filters={toolbar}
+                        count={count}
+                        picker={picker}
+                        selected={selectedLines.length}
+                        selectionActions={actionsMenu}
+                    />
+                )}
+                {!hasRail && !narrowTools && (
                     <div data-list-tools="" data-selecting={selectedLines.length > 0 ? "" : undefined}
                          className="flex shrink-0 flex-wrap items-center gap-3">
-                        <FilterToolbar
-                            facets={facets}
-                            search={filter}
-                            onSearch={(e) => setFilter(e.target.value)}
-                            searchLabel={t("instances.filter")}
-                            active={problemsOnly ? 1 : 0}
-                        >
-                            {problems}
-                        </FilterToolbar>
+                        {toolbar}
                         <span className="ml-auto flex items-center gap-3">{actions}</span>
                     </div>
                 )}
-                {!hasRail && countLine}
+                {!hasRail && !narrowTools && countLine}
                 <Table sticky cards aria-label={t("instances.caption")} className="min-h-0 flex-1" tableClassName={GROUP_HOVER}>
                     <thead>
                     <HeaderRow>

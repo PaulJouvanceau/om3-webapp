@@ -178,10 +178,13 @@ const setup = (customState = {}, locationSearch = '', mediaQuery = true, {fetch}
 
     // The rail of the filters beside the table, asked for alone (`hasRail`): the toolbar's popovers otherwise.
     const hasRail = typeof mediaQuery === 'object' && mediaQuery !== null && mediaQuery.hasRail === true;
+    // A phone's width (NARROW_QUERY), asked for alone (`isNarrow`): the tools on two lines, the selection in a bar.
+    const isNarrow = typeof mediaQuery === 'object' && mediaQuery !== null && mediaQuery.isNarrow === true;
     if (typeof mediaQuery === 'object' && mediaQuery !== null) {
         mockedUseMediaQuery.mockImplementation((query) => {
             if (typeof query === 'string') {
                 if (query.includes('1536px')) return hasRail;
+                if (query.includes('47.95rem')) return isNarrow;
                 if (query.includes('min-width')) {
                     return mediaQuery.isWideScreen;
                 }
@@ -192,7 +195,7 @@ const setup = (customState = {}, locationSearch = '', mediaQuery = true, {fetch}
             return false;
         });
     } else {
-        mockedUseMediaQuery.mockImplementation((query) => (typeof query === 'string' && query.includes('1536px') ? false : mediaQuery));
+        mockedUseMediaQuery.mockImplementation((query) => (typeof query === 'string' && (query.includes('1536px') || query.includes('47.95rem')) ? false : mediaQuery));
     }
 
     global.fetch = fetch ?? vi.fn(() => Promise.resolve({ok: true, json: () => Promise.resolve({})}));
@@ -556,9 +559,9 @@ describe('Objects Component', () => {
             expect(cells('test-ns/svc/fx')[2]).not.toHaveClass('text-state-warn');
             expect(cells('test-ns/usr/c')[2]).toHaveTextContent(/^$/);
             expect(cells('test-ns/svc/fo')).toHaveLength(4);
-            // The badge on its line over the path; kept empty without one, the rows as high.
+            // The badge on its line under the path; kept empty without one, the rows as high.
             const line = cells('test-ns/svc/fo')[1].querySelector('[data-badge-line]');
-            expect(line.nextSibling.textContent).toBe('test-ns/svc/fo');
+            expect(line.previousSibling.textContent).toBe('test-ns/svc/fo');
             expect(cells('test-ns/usr/c')[1].querySelector('[data-badge-line]')).toBeEmptyDOMElement();
         });
 
@@ -2124,6 +2127,27 @@ describe('Objects Component', () => {
 
 
 
+    test('a phone: the filters and the page\'s actions on a line, the count, the columns and Select on the next; selected, a bar of the selection', async () => {
+        setup({}, '', {isWideScreen: false, isMobile: true, isNarrow: true});
+        await waitForLoad();
+        const lines = () => [...document.querySelectorAll('[data-list-line], [data-list-tools]')];
+        expect(lines()).toHaveLength(2);
+        expect(within(lines()[0]).getByRole('link', {name: /New object/})).toBeInTheDocument();
+        expect(within(lines()[1]).getByText(/Columns/)).toBeInTheDocument();
+        // No hint: the Select says how.
+        expect(screen.queryByText('Select objects to act on them')).not.toBeInTheDocument();
+        selectRow('test-ns/svc/test1');
+        const bar = document.querySelector('[data-selection-bar]');
+        expect(bar).toHaveTextContent('1 selected');
+        expect(within(bar).getByRole('button', {name: 'Actions'})).toBeInTheDocument();
+        // Its Cancel the table's: the selection emptied, the bar gone.
+        fireEvent.click(within(bar).getByRole('button', {name: 'Cancel'}));
+        expect(document.querySelector('[data-selection-bar]')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Select'})).toBeInTheDocument();
+        // The page's actions back on the line of the filters.
+        expect(within(lines()[0]).getByRole('link', {name: /New object/})).toBeInTheDocument();
+    });
+
     test('no actions while none is selected: a hint says how to get them', async () => {
         setup();
         await waitForLoad();
@@ -2242,10 +2266,10 @@ describe('Objects Component', () => {
             }
         });
 
-        test('narrow, a small badge over the name of the namespace, its line as high as the others', async () => {
+        test('narrow, a small badge under the name of the namespace, as the objects have theirs, its line as high as the others', async () => {
             setup({objectStatus: {'prod/svc/web': {avail: 'up'}}, objectInstanceStatus: {}}, '', {isWideScreen: false, isMobile: true});
             await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
-            expect(namespaceRows()[0].querySelector('th')).toHaveTextContent(/^namespaceprod/);
+            expect(namespaceRows()[0].querySelector('th')).toHaveTextContent(/^prodnamespace$/);
         });
 
         test('the short paths of the root namespace kept together under it', async () => {
@@ -2623,7 +2647,8 @@ describe('Objects Component', () => {
         openActionsMenu();
         await clickMenuItem('Restart');
         await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
-        fireEvent.click(screen.getByRole('button', {name: /cancel/i}));
+        // The dialog's: a narrow table, a row checked, has a Cancel of its own, its selection's.
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: /cancel/i}));
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(global.fetch).not.toHaveBeenCalled();
     });

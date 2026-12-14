@@ -173,6 +173,31 @@ describe('Instances', () => {
         }
     });
 
+    test('a phone: the filters on a line, the count, the columns and Select on the next; selected, a bar of the selection', () => {
+        const original = window.matchMedia;
+        window.matchMedia = (query) => ({
+            matches: query.includes('max-width'),
+            addEventListener() {},
+            removeEventListener() {},
+        });
+        try {
+            renderView();
+            expect(screen.queryByText('Select instances to act on them')).not.toBeInTheDocument();
+            const tools = () => document.querySelector('[data-list-tools]');
+            expect(within(tools()).getByText('4 / 4')).toBeInTheDocument();
+            fireEvent.click(within(tools()).getByRole('button', {name: 'Select'}));
+            fireEvent.click(within(row('ns1/svc/web@n1')).getByRole('checkbox'));
+            const bar = document.querySelector('[data-selection-bar]');
+            expect(bar).toHaveTextContent('1 selected');
+            expect(within(bar).getByRole('button', {name: /Actions/})).toBeInTheDocument();
+            fireEvent.click(within(bar).getByRole('button', {name: 'Cancel'}));
+            expect(document.querySelector('[data-selection-bar]')).toBeNull();
+            expect(within(row('ns1/svc/web@n1')).getByRole('checkbox')).not.toBeChecked();
+        } finally {
+            window.matchMedia = original;
+        }
+    });
+
     test('the status of the object, as the objects list draws it, once over its instances', () => {
         renderView();
         const status = (key) => row(key).querySelector('td[data-object-status]');
