@@ -1,7 +1,7 @@
 import {parseObjectPath} from "../utils/objectUtils.jsx";
 
-/** The kinds of the datastores, what a key is read from: a registry and a store hold theirs. */
-const DATASTORE_KINDS = ["cfg", "sec", "usr", "registry", "store"];
+/** The kinds of the datastores, what a key is read from: a registry, a store, an array and a switch hold theirs. */
+const DATASTORE_KINDS = ["cfg", "sec", "usr", "registry", "store", "array", "switch"];
 /** What only the node resolves: a pattern, a reference. */
 const UNRESOLVED = /[*?[{]/;
 /** The references om resolves from the object alone, as the path of self says them. */

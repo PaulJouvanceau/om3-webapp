@@ -4,7 +4,7 @@ import useEventStore from "../hooks/useEventStore.js";
 import {forceFlush} from "../eventSourceManager";
 import logger from "../utils/logger.js";
 import {isActionAllowedForSelection, parseObjectPath} from "../utils/objectUtils";
-import {KEY_KINDS, OBJECT_ACTIONS, actionLabel, isKeyKindAction} from "../constants/actions";
+import {OBJECT_ACTIONS, STATUSLESS_KINDS, actionLabel, isKeyKindAction} from "../constants/actions";
 import {trackRefused, trackResponse} from "../app/action-tracker";
 import {actionRequest, refusalReason} from "./objectActions";
 import {getResponseErrorMessage} from "../services/api.jsx";
@@ -13,7 +13,7 @@ import {Alert} from "../ui/components/Alert";
 import {IconButton} from "../ui/components/Button";
 import {CloseIcon} from "../ui/icons";
 import {explainedItems} from "../app/action-menu";
-import {pacedFetch} from "../services/paced-fetch.js";
+import {isSessionEnded, pacedFetch} from "../services/paced-fetch.js";
 
 /** How long a feedback message stays, as the snackbar it replaces. */
 const FEEDBACK_DURATION_MS = 4000;
@@ -98,7 +98,8 @@ function pageChanges() {
  * the items of its Actions menu, the dialog confirming the one chosen, and the
  * feedback strip saying how it went. Shared by the Objects page and the object
  * lists of a namespace panel. `onDone` clears the selection once an action ran;
- * `notify` lets the list say something of its own in the same strip.
+ * `notify` lets the list say something of its own in the same strip; `run(action,
+ * objects)` sends an action confirmed elsewhere.
  */
 export function useObjectBulkActions({selectedObjects, onDone}) {
     const {t} = useTranslation();
@@ -125,17 +126,15 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
         setPendingAction({action, target: null});
     }, []);
 
-    const execute = useCallback(async (action, options) => {
+    /**
+     * The action `action` sent to `objectsToProcess`, confirmed already: what comes of
+     * each object, accepted, refused or left alone, the actions tray says.
+     */
+    const run = useCallback(async (action, objectsToProcess, options) => {
         if (!localStorage.getItem("authToken")) {
             notify(t("objects.feedback.authTokenNotFound"), "error");
             return;
         }
-        // What comes of each object, accepted, refused or left alone, the actions tray says.
-        const objectsToProcess = pendingAction?.target ? [pendingAction.target] : selectedObjects;
-        // The selection let go as the action is confirmed, its dialog closing (ActionDialogManager):
-        // not once the requests end, a burst on hundreds of objects lasting, the user meanwhile
-        // ticking others and opening another dialog, both then lost.
-        onDone?.();
         const refuse = (objectName, reason) => trackRefused({action, subject: objectName, reason});
         const selected = actedOn(objectsToProcess);
         objectsToProcess.filter((obj) => !selected.includes(obj))
@@ -179,6 +178,8 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
                 else if (action === "unfreeze") changes.frozen(objectName, "unfrozen");
                 else if (action === "delete") changes.deleted(objectName);
             } catch (error) {
+                // Signed out meanwhile: the rest never sent, not refused, the tray of the next session says nothing of it.
+                if (isSessionEnded(error)) return;
                 logger.error(`Failed to execute ${action} on ${objectName}:`, error);
                 refuse(objectName, error.message);
             }
@@ -187,14 +188,24 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
         changes.apply();
 
         forceFlush();
-    }, [pendingAction, selectedObjects, objectStatus, notify, onDone, t]);
+    }, [objectStatus, notify, t]);
+
+    const execute = useCallback((action, options) => {
+        if (!localStorage.getItem("authToken")) return run(action, [], options);
+        const objectsToProcess = pendingAction?.target ? [pendingAction.target] : selectedObjects;
+        // The selection let go as the action is confirmed, its dialog closing (ActionDialogManager):
+        // not once the requests end, a burst on hundreds of objects lasting, the user meanwhile
+        // ticking others and opening another dialog, both then lost.
+        onDone?.();
+        return run(action, objectsToProcess, options);
+    }, [pendingAction, selectedObjects, onDone, run]);
 
     // Kind-limited actions (svc-only enable / disable) are offered when the whole selection is of that kind.
     const items = useMemo(() => {
         const objects = actedOn(selectedObjects);
         const selectedKinds = new Set(objects.map((obj) => parseObjectPath(obj).kind));
-        // Keys held on all the nodes are deleted, or the orchestration on them aborted: nothing else.
-        const keysOnly = selectedKinds.size > 0 && [...selectedKinds].every((kind) => KEY_KINDS.includes(kind));
+        // Keys held on all the nodes, or what the cluster offers, are deleted, or the orchestration on them aborted: nothing else.
+        const keysOnly = selectedKinds.size > 0 && [...selectedKinds].every((kind) => STATUSLESS_KINDS.includes(kind));
         const built = OBJECT_ACTIONS
             .filter((action) => !keysOnly || action.name === "abort"
                 || [...selectedKinds].every((kind) => isKeyKindAction(kind, action.name)))
@@ -248,5 +259,5 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
         />
     );
 
-    return {items, feedback, dialog, notify};
+    return {items, feedback, dialog, notify, run};
 }

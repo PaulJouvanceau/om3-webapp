@@ -62,12 +62,13 @@ const withToken = (headers, token) => {
  * fetch, the token of the session added. Refused (401): sent again once, with the token
  * stored since if another renewed it meanwhile, else once the session renewed; not
  * renewed, the refusal as it came. `renew: false`, a refusal returned at once: a token
- * checked, not to be renewed for.
+ * checked, not to be renewed for; so is one of a request aborted (its session ended,
+ * paced-fetch), the page not taken to a renewal no one waits for.
  */
 export async function authFetch(url, {renew = true, ...init} = {}) {
     const sent = sessionToken();
     const response = await fetch(url, {...init, headers: withToken(init.headers, sent)});
-    if (response.status !== 401 || !renew) return response;
+    if (response.status !== 401 || !renew || init.signal?.aborted) return response;
 
     let token = sessionToken();
     if (!token || token === sent) {

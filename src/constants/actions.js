@@ -72,29 +72,52 @@ export const OBJECT_ACTIONS = [
     {name: "purge", group: "admin", icon: icon(TrashIcon), endpoint: "action/purge", color: "red", impacts: ["dataLoss", "downTime"]},
 ];
 
-/** Kinds holding keys, on all the nodes: no status, nothing to start or place. */
-export const KEY_KINDS = ["cfg", "sec", "usr", "registry", "store"];
+/**
+ * Kinds holding keys, on all the nodes: no status, nothing to start or place. An
+ * array or a switch object, the keys reaching it, encrypted as a sec's.
+ */
+export const KEY_KINDS = ["cfg", "sec", "usr", "registry", "store", "array", "switch"];
 
 /**
- * What `om sec`, `om cfg`, `om usr`, `om registry` and `om store` do to the object
- * as a whole, as the webapp offers it: a secret is deleted, not purged.
+ * Kinds of the objects of the system namespace defining what the cluster offers, as
+ * a section of the cluster configuration would: configurations on all the nodes, no
+ * status, no key, nothing to start or place.
+ */
+export const OFFERED_KINDS = ["pool", "network", "array", "switch"];
+
+/** Kinds of no status, their actions their kind's alone (isKeyKindAction): the key kinds and the offered ones. */
+export const STATUSLESS_KINDS = [...new Set([...KEY_KINDS, ...OFFERED_KINDS])];
+
+/**
+ * What `om sec`, `om cfg`, `om usr`, `om registry`, `om store`, `om pool`, `om
+ * network`, `om array` and `om switch` do to the object as a whole, as the webapp
+ * offers it: a secret is deleted, not purged.
  */
 const KEY_KIND_ACTIONS = {
     cfg: ["delete", "purge"], sec: ["delete"], usr: ["delete", "purge"],
     registry: ["delete", "purge"], store: ["delete", "purge"],
+    pool: ["delete", "purge"], network: ["delete", "purge"], array: ["delete", "purge"], switch: ["delete", "purge"],
 };
 
-/** Whether the action `name` is offered on an object of the key `kind`. */
+/** Whether the action `name` is offered on an object of the statusless `kind` (STATUSLESS_KINDS). */
 export const isKeyKindAction = (kind, name) => (KEY_KIND_ACTIONS[kind] ?? []).includes(name);
+
+/**
+ * The actions of the cluster object, the cluster's on all the nodes (`om cluster
+ * freeze`): no start, stop, provision nor delete of an object, none offered.
+ */
+export const CLUSTER_OBJECT_ACTIONS = ["freeze", "unfreeze"];
 
 /**
  * Of the object `actions`, the ones of the menu of an object of `kind`: the ones
  * of its kind, without abort, which the badge of the orchestration in progress
- * offers instead.
+ * offers instead. The cluster object's, the cluster's alone: those it cannot take
+ * left out of its menu, not shown and greyed.
  */
 export const objectActionsFor = (kind, actions = OBJECT_ACTIONS) => actions.filter((a) => a.name !== "abort"
     && (!a.kinds || a.kinds.includes(kind))
-    && (!KEY_KINDS.includes(kind) || isKeyKindAction(kind, a.name)));
+    && (!STATUSLESS_KINDS.includes(kind) || isKeyKindAction(kind, a.name))
+    && (kind !== "ccfg" || CLUSTER_OBJECT_ACTIONS.includes(a.name)));
 
 export const INSTANCE_ACTIONS = [
     // Operator, the instance: its state, its orchestration, what its volumes and
@@ -142,8 +165,18 @@ export const INSTANCE_ACTIONS = [
     {name: "key install", group: "operatorInstance", icon: icon(KeyIcon), endpoint: "key/install", kinds: ["cfg", "sec", "usr"]},
 ];
 
-/** Of the instance actions, those an instance of an object of `kind` takes. */
-export const instanceActionsFor = (kind, actions = INSTANCE_ACTIONS) => actions.filter((a) => !a.kinds || a.kinds.includes(kind));
+/**
+ * The actions of an instance of the cluster object: it stands for its node, its actions
+ * posted to the node's (`om node freeze`). Freeze and unfreeze alone: the others of the
+ * node, a shutdown, a reboot, are no instance's, and those of the instances of the
+ * other objects have no endpoint there.
+ */
+export const CLUSTER_INSTANCE_ACTIONS = ["freeze", "unfreeze"];
+
+/** Of the instance actions, those an instance of an object of `kind` takes: of the cluster object, freeze and unfreeze alone. */
+export const instanceActionsFor = (kind, actions = INSTANCE_ACTIONS) => (kind === "ccfg"
+    ? actions.filter((a) => CLUSTER_INSTANCE_ACTIONS.includes(a.name))
+    : actions.filter((a) => !a.kinds || a.kinds.includes(kind)));
 
 /** The driver group of a resource type, "sync.rsync" → "sync"; a type of no driver, its group. */
 const groupOf = (type) => String(type).split(".")[0];

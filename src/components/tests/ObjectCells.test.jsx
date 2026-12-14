@@ -2,7 +2,7 @@ import {act, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, test} from 'vitest';
 import '../../i18n';
 import useEventStore from '../../hooks/useEventStore.js';
-import {DatastoreCells, FlexBadge, StatusMarks, markState, volumeUsage} from '../ObjectCells';
+import {DatastoreCells, FlexBadge, OrchestrateBadge, PropertyCells, StatusMarks, markState, volumeUsage} from '../ObjectCells';
 
 describe('the cells of an object row', () => {
     afterEach(() => {
@@ -53,5 +53,27 @@ describe('the cells of an object row', () => {
         const store = cells('ns1/store/backup', ['storeType', 'url']);
         expect(store.querySelector('[data-column="storeType"]')).toHaveTextContent('–');
         expect(store.querySelector('[data-column="url"]')).toHaveTextContent('–');
+    });
+
+    test('a pool or a network object: its kind for a badge, no orchestrate nor topology whatever its status says', () => {
+        act(() => useEventStore.setState({objectStatus: {
+            'system/pool/p': {orchestrate: 'ha', topology: 'failover', up_instances_count: 1},
+            'system/network/n': {},
+        }}));
+        const {container} = render(<><OrchestrateBadge objectName="system/pool/p"/><OrchestrateBadge objectName="system/network/n"/></>);
+        expect([...container.querySelectorAll('[data-mark="kind"]')].map((b) => b.textContent)).toEqual(['pool', 'network']);
+        expect(container.querySelector('[data-mark="orchestrate"]')).toBeNull();
+        const row = (narrow) => render(<table><tbody><tr><PropertyCells objectName="system/pool/p" narrow={narrow}/></tr></tbody></table>).container;
+        expect([...row(false).querySelectorAll('td')].map((c) => c.textContent)).toEqual(['', '']);
+        expect([...row(true).querySelectorAll('td')].map((c) => c.textContent)).toEqual(['']);
+    });
+
+    test('an array object: its kind for a badge, no orchestrate, topology nor instances up', () => {
+        act(() => useEventStore.setState({objectStatus: {'system/array/xt': {orchestrate: 'ha', topology: 'failover', up_instances_count: 1}}}));
+        const {container} = render(<OrchestrateBadge objectName="system/array/xt"/>);
+        expect(container.querySelector('[data-mark="kind"]')).toHaveTextContent(/^array$/);
+        const row = (narrow) => render(<table><tbody><tr><PropertyCells objectName="system/array/xt" narrow={narrow}/></tr></tbody></table>).container;
+        expect([...row(false).querySelectorAll('td')].map((c) => c.textContent)).toEqual(['', '']);
+        expect([...row(true).querySelectorAll('td')].map((c) => c.textContent)).toEqual(['']);
     });
 });

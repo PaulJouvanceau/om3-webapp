@@ -14,17 +14,18 @@ import {BoltIcon} from "../ui/icons";
 import {useObjectBulkActions} from "./useObjectBulkActions";
 import {DatastoreCells, ObjectStatusCell, PropertyCells, datastoreColumnsOf} from "./ObjectCells";
 import {menuColumns, menuFilter} from "../app/action-menu";
+import {CONFIG_LISTS, ConfigFiguresContext, ConfigObjectCells, configColumnLabel, configColumnsOf, useConfigFigures} from "./ConfigObjectCells";
 
 /**
  * The kinds a namespace panel lists, a tab each, as the Objects page splits them:
  * the services, the volumes, the configurations, the secrets, the image registries
- * and the backup stores. No users: they are the cluster's, not a namespace's. The namespace configuration is the tab of
+ * and the backup stores; the pools, the networks and the arrays of the system namespace. No users: they are the cluster's, not a namespace's. The namespace configuration is the tab of
  * its own (NamespaceConfig), not a configuration of the list.
  */
-export const NAMESPACE_LISTS = ["services", "volumes", "configs", "secrets", "registries", "stores"];
+export const NAMESPACE_LISTS = ["services", "volumes", "configs", "secrets", "registries", "stores", "pools", "networks", "arrays"];
 
 /** The lists of the kinds few namespaces hold: their tab only once there is one. */
-const OPTIONAL_LISTS = ["registries", "stores"];
+const OPTIONAL_LISTS = ["registries", "stores", "pools", "networks", "arrays"];
 
 /** The lists of the objects that run, whose tabs raise an alert. */
 const ACTOR_LISTS = ["services", "volumes"];
@@ -83,7 +84,9 @@ const stopPropagation = (e) => e.stopPropagation();
 /**
  * The objects of one kind in a namespace, as the Objects page lists them: a
  * checkbox to select it, the services and volumes with their status, orchestrate
- * and topology, the configurations and secrets with their keys. The name of an
+ * and topology, the configurations and secrets with their keys, the pools, the
+ * networks and the arrays with what their lists say of them (type, usage, endpoint;
+ * ConfigObjectCells), read while shown. The name of an
  * object is a badge opening it; the Actions menu acts on the ones selected, as on
  * the Objects page.
  */
@@ -91,7 +94,10 @@ export function NamespaceObjects({namespace, list}) {
     const {t} = useTranslation();
     const {lists} = useNamespaceObjects(namespace);
     const paths = lists[list] ?? [];
-    const keys = !ACTOR_LISTS.includes(list);
+    // The objects defining a pool, a network or an array: no status, their figures (an array's keys among them).
+    const config = CONFIG_LISTS.includes(list);
+    const keys = !ACTOR_LISTS.includes(list) && !config;
+    const {figures, reader} = useConfigFigures(list);
     const [picked, setPicked] = useState([]);
     // An object gone, deleted say, is no longer selected.
     const selected = useMemo(() => picked.filter((path) => paths.includes(path)), [picked, paths]);
@@ -99,11 +105,15 @@ export function NamespaceObjects({namespace, list}) {
     const {items, feedback, dialog} = useObjectBulkActions({selectedObjects: selected, onDone: clearSelection});
     const toggle = (path) => (e) => setPicked((prev) => (e.target.checked ? [...prev, path] : prev.filter((p) => p !== path)));
     const allSelected = paths.length > 0 && selected.length === paths.length;
-    const columns = keys
+    const columns = config
+        ? [t("objects.columns.object"), ...configColumnsOf(list).map((column) => configColumnLabel(t, list, column))]
+        : keys
         ? [t("objects.columns.object"), ...datastoreColumnsOf(list).map((column) => t(`objects.columns.${column}`))]
         : [t("objects.columns.object"), t("objects.columns.orchestrate"), t("objects.columns.topology"), t("common.status")];
 
     return (
+        <ConfigFiguresContext.Provider value={figures}>
+        {reader}
         <div className="space-y-3">
             {/* Nothing selected, nothing to act on: how to select, in the place of the actions. */}
             <div className="flex min-h-7 items-center justify-end gap-3">
@@ -155,7 +165,8 @@ export function NamespaceObjects({namespace, list}) {
                             <Cell className="whitespace-nowrap">
                             <CrossLink kind="object" id={path}>{parseObjectPath(path).name}</CrossLink>
                         </Cell>
-                            {keys ? <DatastoreCells objectName={path} columns={datastoreColumnsOf(list)}/> : (
+                            {config ? <ConfigObjectCells objectName={path} list={list} columns={configColumnsOf(list)}/>
+                                : keys ? <DatastoreCells objectName={path} columns={datastoreColumnsOf(list)}/> : (
                                 <>
                                     <PropertyCells objectName={path}/>
                                     <ObjectStatusCell objectName={path}/>
@@ -172,5 +183,6 @@ export function NamespaceObjects({namespace, list}) {
             </Table>
             {dialog}
         </div>
+        </ConfigFiguresContext.Provider>
     );
 }

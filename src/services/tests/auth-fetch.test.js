@@ -144,4 +144,17 @@ describe('authFetch', () => {
         expect(first).not.toHaveBeenCalled();
         removeRenewer = () => setSessionRenewer(null);
     });
+
+    test('refused, its request aborted meanwhile (its session ended): the refusal as it came, nothing renewed', async () => {
+        const renew = renewTo('new');
+        const aborted = new AbortController();
+        fetch.mockImplementation(async () => {
+            aborted.abort();
+            return answer(401);
+        });
+        const response = await authFetch('/api/x', {method: 'POST', signal: aborted.signal});
+        expect(response.status).toBe(401);
+        expect(renew).not.toHaveBeenCalled();
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
 });

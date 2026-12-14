@@ -2,6 +2,8 @@ import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
 import {waitFor} from "@testing-library/react";
 import {nodeActionRequest, postNodeAction} from "../node-actions";
 import {useActionTracker} from "../action-tracker";
+import {forgetSession} from "../session";
+import {resetPacing} from "../../services/paced-fetch.js";
 
 const answer = (status, body) => ({
     ok: status >= 200 && status < 300,
@@ -69,3 +71,26 @@ describe("an action answered at once", () => {
         expect(tracked()[0]).toMatchObject({action: "freeze", state: "refused"});
     });
 });
+
+describe("signed out while an action waits its turn", () => {
+    afterEach(() => resetPacing());
+
+    test("never sent, nor said refused in the tray of the next session", async () => {
+        // Never answered; failing as aborted, as a browser fetch does.
+        globalThis.fetch = vi.fn((url, init) => new Promise((resolve, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }));
+        // The budget spent: the action waits its turn (paced-fetch).
+        const spent = Array.from({length: 40}, (_, i) => postNodeAction(`n${i}`, "freeze"));
+        await new Promise((r) => setTimeout(r, 0));
+        const sent = globalThis.fetch.mock.calls.length;
+        const posted = postNodeAction("dev2n1", "freeze");
+        forgetSession();
+        await posted;
+        await Promise.all(spent);
+        expect(globalThis.fetch.mock.calls.length).toBe(sent);
+        expect(globalThis.fetch.mock.calls.map(([u]) => u).join()).not.toContain("dev2n1");
+        expect(tracked()).toEqual([]);
+    });
+});
+

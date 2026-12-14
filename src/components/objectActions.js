@@ -1,12 +1,12 @@
 import {URL_CLUSTER, URL_NODE, URL_OBJECT} from "../config/apiPath.js";
-import {INSTANCE_ACTIONS, NODE_ACTIONS, OBJECT_ACTIONS, RESOURCE_ACTIONS, objectActionsFor} from "../constants/actions";
+import {CLUSTER_INSTANCE_ACTIONS, INSTANCE_ACTIONS, NODE_ACTIONS, OBJECT_ACTIONS, RESOURCE_ACTIONS, objectActionsFor} from "../constants/actions";
 import {getResponseErrorMessage} from "../services/api.jsx";
 import {isActionAllowedForSelection, parseObjectPath} from "../utils/objectUtils.jsx";
 import {trackRefused, trackResponse} from "../app/action-tracker";
 import {optionsRequest} from "../app/action-options";
 import {configStamp} from "../app/config-stamps";
 import i18n from "../i18n";
-import {pacedFetch} from "../services/paced-fetch.js";
+import {isSessionEnded, pacedFetch} from "../services/paced-fetch.js";
 
 /*
  * The actions on an object, as om runs them: on the object (the orchestration
@@ -36,7 +36,7 @@ export function noteFixAction(path, {action, nodes}) {
     if (nodes.length === 0) {
         return objectActionsFor(kind).find((a) => a.name === action && isActionAllowedForSelection(a.name, [path]));
     }
-    if (kind === "ccfg") return INSTANCE_ACTIONS.find((a) => a.name === action && (action === "freeze" || action === "unfreeze"));
+    if (kind === "ccfg") return INSTANCE_ACTIONS.find((a) => a.name === action && CLUSTER_INSTANCE_ACTIONS.includes(action));
     return [CLEAR_ACTION, ...INSTANCE_ACTIONS].find((a) => a.name === action);
 }
 
@@ -47,9 +47,13 @@ export function actionUrl({path, action, node, rid}) {
     // Its instance on a node stands for the node: `om node freeze`. The cluster
     // object's own instance freeze is no node freeze, nothing a user would see.
     if (parseObjectPath(path).kind === "ccfg" && rid === undefined) {
-        return node === undefined
-            ? `${URL_CLUSTER}/action/${encodeURIComponent(action)}`
-            : `${URL_NODE}/${encodeURIComponent(node)}/action/${encodeURIComponent(action)}`;
+        if (node === undefined) return `${URL_CLUSTER}/action/${encodeURIComponent(action)}`;
+        // The node's address takes its shutdown, its reboot: never posted as an action
+        // of the instance, whatever a menu offered (CLUSTER_INSTANCE_ACTIONS).
+        if (!CLUSTER_INSTANCE_ACTIONS.includes(action)) {
+            throw new Error(i18n.t("actionTray.notClusterInstanceAction", {action, node}));
+        }
+        return `${URL_NODE}/${encodeURIComponent(node)}/action/${encodeURIComponent(action)}`;
     }
     if (node === undefined) {
         const endpoint = OBJECT_ACTIONS.find((a) => a.name === action)?.endpoint ?? `action/${action}`;
@@ -128,16 +132,18 @@ export const refusalReason = ({status, detail}) => [status ? `HTTP ${status}` : 
 export async function postAction(target, {saysRefusal = false} = {}) {
     const tracked = !UNTRACKED.includes(target.action);
     const subject = actionSubject(target);
-    const {url, body} = actionRequest(target);
     let response;
     try {
+        // Built in the try: an action its target does not take (actionUrl) refused, not sent.
+        const {url, body} = actionRequest(target);
         response = await pacedFetch(url, {
             method: "POST",
             headers: body === undefined ? {} : {"Content-Type": "application/json"},
             ...(body === undefined ? {} : {body}),
         });
     } catch (err) {
-        if (!saysRefusal) trackRefused({action: target.action, subject, reason: err.message});
+        // Signed out meanwhile: the tray of the next session says nothing of it.
+        if (!saysRefusal && !isSessionEnded(err)) trackRefused({action: target.action, subject, reason: err.message});
         return {detail: err.message};
     }
     if (response.ok) {

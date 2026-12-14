@@ -7,6 +7,7 @@ import NodesTable from '../NodesTable.jsx';
 import i18n from '../../i18n';
 import {useActionTracker} from '../../app/action-tracker';
 import {checkedRows} from '../../app/checked-rows';
+import {reloadHiddenColumns} from '../../ui/components/column-choice';
 
 /** The actions posted, not the reads of the view (its node info). */
 const actionPosts = () => global.fetch.mock.calls.filter(([, options]) => options?.method === 'POST');
@@ -202,6 +203,9 @@ describe('NodesTable', () => {
         });
 
         localStorage.setItem('authToken', 'test-token');
+        // The columns chosen kept in memory too: none, the storage cleared after the test before.
+        // Read here, the rows of that test unmounted: none drawn again without its store.
+        reloadHiddenColumns();
         mockLive.counts = {node: 0, cluster: 0};
         useActionTracker.setState({tracked: [], revealed: 0});
         vi.clearAllMocks();
@@ -387,6 +391,21 @@ describe('NodesTable', () => {
         fireEvent.click(checkboxes[1]);
         fireEvent.click(checkboxes[2], {shiftKey: true});
         expect(screen.getByText('2 selected')).toBeInTheDocument();
+    });
+
+    test('a range after a filter hid a node ticked before: the hidden node not ticked again, nor acted on', async () => {
+        renderWithRouter(<NodesTable/>);
+        await tableCheckboxes();
+        fireEvent.click(screen.getByRole('checkbox', {name: 'select node-1'}));
+        // The anchor, the selection then both.
+        fireEvent.click(screen.getByRole('checkbox', {name: 'select node-3'}));
+        expect(screen.getByText('2 selected')).toBeInTheDocument();
+        fireEvent.change(screen.getByRole('searchbox', {name: 'Name'}), {target: {value: '3'}});
+        await waitFor(() => expect(screen.queryByRole('checkbox', {name: 'select node-1'})).toBeNull());
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        // A range from the anchor to itself: node-1, of the anchor's time but hidden since, not back.
+        fireEvent.click(screen.getByRole('checkbox', {name: 'select node-3'}), {shiftKey: true});
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
     });
 
     test('the nodes ticked go with a question to the assistant, none once the list leaves', async () => {
@@ -814,11 +833,85 @@ describe('NodesTable', () => {
         });
     });
 
+    describe('the columns chosen', () => {
+        const headers = () => within(screen.getByRole('table')).getAllByRole('columnheader').slice(1).map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+        const columns = () => screen.getByRole('group', {name: 'Columns'});
+        const box = (name) => within(columns()).getByRole('checkbox', {name});
+        const ALL = ['Name', 'State', 'Score', 'Load (15m)', 'Memory available', 'Swap available', 'Version', 'Env', 'Labels', 'Booted at', 'Updated at'];
+
+        test('every column at first, each ticked; the name not to untick', async () => {
+            renderWithRouter(<NodesTable/>);
+            await screen.findByTestId('props-node-1');
+            expect(headers()).toEqual(ALL);
+            expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
+                .toEqual(ALL.map((name) => [name, true, name === 'Name']));
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (11/11)');
+        });
+
+        test('one unticked, gone, the rows told; kept in the browser, shown all again', async () => {
+            const {unmount} = renderWithRouter(<NodesTable/>);
+            await screen.findByTestId('props-node-1');
+            fireEvent.click(box('Labels'));
+            fireEvent.click(box('Swap available'));
+            expect(headers()).toEqual(['Name', 'State', 'Score', 'Load (15m)', 'Memory available', 'Version', 'Env', 'Booted at', 'Updated at']);
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (9/11)');
+            expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({nodes: ['labels', 'swap_avail']});
+            unmount();
+            reloadHiddenColumns();
+            renderWithRouter(<NodesTable/>);
+            await screen.findByTestId('props-node-1');
+            expect(headers()).toEqual(['Name', 'State', 'Score', 'Load (15m)', 'Memory available', 'Version', 'Env', 'Booted at', 'Updated at']);
+            fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
+            expect(headers()).toEqual(ALL);
+            expect(localStorage.getItem('om3.columns')).toBeNull();
+        });
+
+        test('nothing matching: the empty line across the columns shown', async () => {
+            localStorage.setItem('om3.columns', JSON.stringify({nodes: ['labels', 'env', 'version']}));
+            reloadHiddenColumns();
+            renderWithRouter(<NodesTable/>);
+            await screen.findByTestId('props-node-1');
+            fireEvent.change(screen.getAllByRole('searchbox')[0], {target: {value: 'nothing'}});
+            expect(screen.getByText('No node matches.').closest('td').colSpan).toBe(9);
+        });
+
+        test('the column sorted on hidden: sorted on the name again', async () => {
+            renderWithRouter(<NodesTable/>);
+            fireEvent.click(screen.getByRole('button', {name: 'Version'}));
+            fireEvent.click(screen.getByRole('button', {name: 'Version'}));
+            await waitFor(() => expect(screen.getAllByTestId(/row-/)[0]).toHaveTextContent('node-3'));
+            fireEvent.click(box('Version'));
+            await waitFor(() => expect(screen.getAllByTestId(/row-/).map((r) => r.getAttribute('data-testid')))
+                .toEqual(['row-node-1', 'row-node-2', 'row-node-3']));
+            expect(screen.getByRole('columnheader', {name: 'Name'})).toHaveAttribute('aria-sort', 'ascending');
+        });
+
+        test('one hidden or shown again: laid out again from the whole table', async () => {
+            // A hundred pixels a column, a thousand of room: ten columns fit.
+            const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => document.querySelectorAll('th').length * 100);
+            const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+            try {
+                renderWithRouter(<NodesTable/>);
+                await screen.findByTestId('props-node-1');
+                // The labels and the version dropped for room.
+                expect(headers()).toEqual(['Name', 'State', 'Score', 'Load (15m)', 'Memory available', 'Swap available', 'Env', 'Booted at', 'Updated at']);
+                // Still offered, though not shown.
+                expect(box('Labels')).toBeChecked();
+                fireEvent.click(box('Booted at'));
+                fireEvent.click(box('Updated at'));
+                expect(headers()).toEqual(['Name', 'State', 'Score', 'Load (15m)', 'Memory available', 'Swap available', 'Version', 'Env', 'Labels']);
+            } finally {
+                scroll.mockRestore();
+                client.mockRestore();
+            }
+        });
+    });
+
     describe('menus', () => {
         test('passes each row its data and callbacks: no row actions, the panel holds them', async () => {
             renderWithRouter(<NodesTable/>);
             expect(await screen.findByTestId('props-node-1')).toHaveTextContent(
-                'agent,commonVersion,daemonNodename,info,isOpen,isSelected,layout,monitor,nodename,onOpen,onSelect,stats,status'
+                'agent,commonVersion,daemonNodename,hidden,info,isOpen,isSelected,layout,monitor,nodename,onOpen,onSelect,stats,status'
             );
         });
 

@@ -25,6 +25,12 @@ const ALLOWED_ACTIONS_BY_KIND = {
     vol: ["abort", "delete", "freeze", "provision", "purge", "unfreeze", "unprovision"],
     sec: ["abort", "delete"],
     usr: ["abort", "delete", "purge"],
+    // What the cluster offers, defined by an object of the system namespace: deleted
+    // or purged, nothing run (om pool, om network, om array, om switch).
+    pool: ["abort", "delete", "purge"],
+    network: ["abort", "delete", "purge"],
+    array: ["abort", "delete", "purge"],
+    switch: ["abort", "delete", "purge"],
     // svc-only actions enable / disable are mounted directly at the object
     // path (not under /action) and are declared with `kinds: ["svc"]` in
     // OBJECT_ACTIONS. They must be listed here too, otherwise

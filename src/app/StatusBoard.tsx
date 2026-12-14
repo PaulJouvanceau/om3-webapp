@@ -106,7 +106,7 @@ function markKey(span: Span): string {
     case "#":
       return "drp";
     case "^":
-      return span.tone === "error" ? "leaderNonOptimal" : "leader";
+      return span.tone === "warning" ? "leaderNonOptimal" : "leader";
     default:
       return "notProvisioned";
   }
@@ -132,7 +132,7 @@ function Mark({ span }: { span: Span }) {
       case "#":
         return [<DrpIcon className="h-3.5 w-3.5" />, "text-ink-muted"] as const;
       case "^":
-        return [<TargetIcon className="h-3.5 w-3.5" />, span.tone === "error" ? "text-state-down" : "text-ink-muted"] as const;
+        return [<TargetIcon className="h-3.5 w-3.5" />, span.tone === "warning" ? "text-state-warn" : "text-ink-muted"] as const;
       default:
         return null;
     }
@@ -186,7 +186,7 @@ const LEGEND_MARKS: { key: string; span: Span }[] = [
   { key: "rpoBreached", span: { text: "L", mark: "L", tone: "error" } },
   { key: "drp", span: { text: "#", mark: "#" } },
   { key: "leader", span: { text: "^", mark: "^" } },
-  { key: "leaderNonOptimal", span: { text: "^", mark: "^", tone: "error" } },
+  { key: "leaderNonOptimal", span: { text: "^", mark: "^", tone: "warning" } },
   { key: "frozen", span: { text: "*", mark: "*" } },
   { key: "stopped", span: { text: "=", mark: "=" } },
   { key: "notProvisioned", span: { text: "P", mark: "P", tone: "error" } },

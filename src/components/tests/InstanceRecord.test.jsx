@@ -76,6 +76,7 @@ beforeEach(() => {
             'prod/svc/web': {
                 n1: {
                     avail: 'up', overall: 'warn', provisioned: 'true', frozen_at: '0001-01-01T00:00:00Z',
+                    status_group: {fs: 'up', app: 'down'},
                     resource: {
                         'fs#1': {status: 'up', type: 'fs.flag', label: 'flag', datastores: ['prod/sec/web', 'prod/cfg/web']},
                         'app#1': {status: 'down', type: 'app.simple', label: 'run', provisioned: {state: 'false'}, optional: true,
@@ -203,6 +204,12 @@ describe('InstanceUsage', () => {
 });
 
 describe('InstanceStatus', () => {
+    test('an agent that says no group status: no Groups line', () => {
+        inRouter(<InstanceStatus path="prod/svc/web" node="n2"/>);
+        expect(screen.queryByText('Groups', {selector: 'dt *, dt'})).toBeNull();
+        expect(screen.queryByRole('list', {name: 'Groups'})).toBeNull();
+    });
+
     test('the state of the instance as its node reports it, then its resources', () => {
         inRouter(<InstanceStatus path="prod/svc/web" node="n1"/>);
         const fact = (label) => termOf(label).nextElementSibling;
@@ -210,6 +217,8 @@ describe('InstanceStatus', () => {
         expect(fact('Overall')).toHaveTextContent('warn');
         expect(fact('Frozen')).toHaveTextContent('no');
         expect(fact('Monitor')).toHaveTextContent('idle');
+        const groups = within(screen.getByRole('list', {name: 'Groups'})).getAllByRole('listitem');
+        expect(groups.map((g) => [g.firstChild.textContent, g.lastChild.lastChild.textContent])).toEqual([['fs', 'up'], ['app', 'down']]);
         const rows = within(screen.getByRole('table', {name: 'Resources of the instance'})).getAllByRole('row').slice(1);
         expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['app#1', 'fs#1']);
         expect(within(rows[0]).getByRole('img', {name: 'Not provisioned'})).toBeInTheDocument();
@@ -288,6 +297,21 @@ describe('InstanceStatus', () => {
             '/api/node/name/n1/instance/path/prod/svc/web/action/start',
             expect.objectContaining({method: 'POST'}),
         ));
+    });
+
+    test('the instance of the cluster object, its node: freeze and unfreeze alone, no clear, no status to refresh', () => {
+        useEventStore.setState({
+            objectInstanceStatus: {cluster: {n1: {avail: 'n/a', overall: 'n/a', frozen_at: '0001-01-01T00:00:00Z', resources: {}}}},
+            instanceMonitor: {'n1:cluster': {state: 'start failed'}},
+        });
+        inRouter(<InstanceStatus path="cluster" node="n1"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'Instance actions'}));
+        const menu = screen.getByRole('menu', {name: 'Instance actions'});
+        expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+            expect.stringMatching(/^Freeze/), expect.stringMatching(/^Unfreeze/),
+        ]);
+        expect(within(menu).queryByRole('menuitem', {name: /Shutdown|Start|Clear/})).toBeNull();
+        expect(screen.queryByRole('button', {name: /Refresh the status/})).toBeNull();
     });
 
     test('unstop, on the instance and on resources picked: the flags a stop raised lowered, at its path', async () => {
@@ -456,6 +480,33 @@ describe('ResourceStatus', () => {
         expect(screen.getByTestId('search')).toHaveTextContent('peek=object%3Aprod%2Fsvc%2Fweb');
     });
 
+    test('a resource the containers of its instances run: a line by node and container, the container a badge', () => {
+        useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {
+            n1: {avail: 'up', resource: {'container#1': {status: 'up'}, 'container#2': {status: 'up'}}, encap: {
+                'container#2': {resource: {'fs#9': {status: 'down', type: 'fs.flag', encap: true, label: 'c2'}}},
+                'container#1': {resource: {'fs#9': {status: 'up', type: 'fs.flag', encap: true, label: 'c1'}}},
+            }},
+            n2: {avail: 'down', resource: {}},
+        }}});
+        inRouter(<ResourceStatus path="prod/svc/web" rid="fs#9"/>);
+        expect(termOf('Type').nextElementSibling).toHaveTextContent('fs.flag');
+        const table = screen.getByRole('table', {name: 'The resource on each node'});
+        expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Container');
+        const rows = within(table).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').map((c) => c.textContent));
+        expect(rows).toEqual([
+            ['on n1', 'container#1', 'upup', 'encapsulated', 'c1'],
+            ['on n1', 'container#2', 'downdown', 'encapsulated', 'c2'],
+        ]);
+        fireEvent.click(within(table).getByRole('button', {name: 'container#2'}));
+        expect(screen.getByTestId('search')).toHaveTextContent('peek=resource%3Aprod%2Fsvc%2Fweb%3Acontainer%232');
+    });
+
+    test('a resource of the instances alone: no Container column', () => {
+        inRouter(<ResourceStatus path="prod/svc/web" rid="app#1"/>);
+        const table = screen.getByRole('table', {name: 'The resource on each node'});
+        expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Container');
+    });
+
     test('the instances holding the resource refreshed whole, each on its node', async () => {
         useEventStore.setState((state) => ({objectInstanceStatus: {'prod/svc/web': {
             ...state.objectInstanceStatus['prod/svc/web'],
@@ -498,6 +549,21 @@ describe('ResourceStatus', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Resource actions'}));
         fireEvent.click(within(screen.getByRole('menu', {name: 'Resource actions'})).getByRole('menuitem', {name: 'Stop'}));
         expect(screen.getByRole('alertdialog', {name: 'stop app#1 of prod/svc/web on n1'})).toBeInTheDocument();
+    });
+
+    test('a resource a container runs: its type, its nodes and its actions, as its own are', () => {
+        useEventStore.setState({objectInstanceStatus: {'prod/svc/web': {
+            n1: {avail: 'up', resource: {'container#1': {status: 'up', type: 'container.docker'}},
+                encap: {'container#1': {resource: {'app#9': {status: 'up', type: 'app.simple'}}}}},
+        }}});
+        render(<MemoryRouter><ResourceDetailPanel id="prod/svc/web:app#9" tab="status" onTabChange={vi.fn()} onClose={vi.fn()}/></MemoryRouter>);
+        expect(screen.getByText('Type', {selector: 'dt'}).nextElementSibling).toHaveTextContent('app.simple');
+        expect(screen.queryByText('No node reports this resource.')).toBeNull();
+        const actions = screen.getByRole('button', {name: 'Resource actions'});
+        expect(actions).toBeEnabled();
+        fireEvent.click(actions);
+        fireEvent.click(within(screen.getByRole('menu', {name: 'Resource actions'})).getAllByRole('menuitem', {name: /^Start/})[0]);
+        expect(screen.getByRole('alertdialog', {name: /start app#9 of prod\/svc\/web on n1/})).toBeInTheDocument();
     });
 
     test('a backup into a store: its sync actions said into its store, in the menu and to the confirmation', () => {

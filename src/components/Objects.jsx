@@ -21,9 +21,10 @@ import {useMediaQuery} from "../ui/lib/media";
 import {REVERSED_PARAM, STATE_FIELDS, VALIDATION_KEY, configsCounted, countKept, fieldValues, fieldsOf, objectFacets, parseCount, reversedOf, stateKept, statesOf} from "../app/object-facets";
 import {useConfigValidations} from "../hooks/useConfigValidations";
 import {FilterRail, FilterToolbar} from "./FilterRail";
-import {BADGE, DatastoreCells, NotProvisionedMark, datastoreColumnsOf, OrchestrateBadge, PropertyCells, SideText, StatusMarks, volumeUsage} from "./ObjectCells";
+import {BADGE, CONFIG_KINDS, DatastoreCells, NotProvisionedMark, datastoreColumnsOf, OrchestrateBadge, PropertyCells, SideText, StatusMarks, volumeUsage} from "./ObjectCells";
 import {MoreRows, useRowsOnDemand} from "../ui/components/RowsOnDemand";
 import {VolumeSizesContext, useVolumeSizes} from "../hooks/useVolumeSizes";
+import {CONFIG_LISTS, ConfigFiguresContext, ConfigObjectCells, configColumnLabel, configColumnsOf, useConfigFigures} from "./ConfigObjectCells";
 import {ALL_LIST, OBJECT_LISTS, OBJECTS_TABS, listOfKind} from "../utils/objectLists";
 import {AlertTriangleIcon, BoltIcon, CheckIcon, InfoIcon, PlusIcon} from "../ui/icons";
 import {cachedReason, needsReason} from "../app/object-reason";
@@ -39,6 +40,7 @@ import {INSTANCE_ACTIONS, OBJECT_ACTIONS, actionLabel} from "../constants/action
 import {rangeSelect, withShift} from "../app/range-select";
 import {useShareCheckedRows} from "../app/checked-rows";
 import {useShareListFilters} from "../app/list-filters";
+import {useColumnChoice} from "./ColumnPicker";
 
 // The breakpoints of the MUI theme the view used: below md (900px) the filters fold
 // behind a button, from lg (1200px) the node columns are shown.
@@ -68,14 +70,26 @@ const parseObjectName = (objectName) => {
 /** The tab an object is listed in (objectLists). */
 const listOf = (objectName) => listOfKind(parseObjectName(objectName).kind);
 /** The kind a new object takes by default, from the tab it is created from. */
-const LIST_KIND = {services: "svc", volumes: "vol", configs: "cfg", secrets: "sec", users: "usr", registries: "registry", [ALL_LIST]: "svc"};
+const LIST_KIND = {services: "svc", volumes: "vol", configs: "cfg", secrets: "sec", users: "usr", registries: "registry", stores: "store", [ALL_LIST]: "svc"};
+
+/** The lists a new object of their kind alone is created from: no other kind offered. */
+const FIXED_KIND_LISTS = ["services", "volumes", "configs", "secrets", "registries", "users"];
 /**
  * The lists of objects held on all the nodes, with no status nor placement: their
  * names and what holding keys they are (datastoreColumnsOf: their keys, how many,
  * how big, their share; the server of a registry, the url of a store), the status,
  * orchestrate, topology and node columns telling nothing, and no global state filter.
+ * The objects defining a pool, a network or an array too, their columns those of the
+ * pools, the networks and the arrays (ConfigObjectCells): none creatable from here.
  */
-const NAMES_ONLY_LISTS = ["configs", "secrets", "users", "registries"];
+const NAMES_ONLY_LISTS = ["configs", "secrets", "users", "registries", "stores", ...CONFIG_LISTS];
+
+/** The columns of a list of names only, past the object: its keys, or what its pools, networks or arrays are. */
+const namesOnlyColumnsOf = (list) => (CONFIG_LISTS.includes(list) ? configColumnsOf(list) : datastoreColumnsOf(list));
+/** The title of a column of a list of names only. */
+const namesOnlyColumnLabel = (t, list, column) => (CONFIG_LISTS.includes(list)
+    ? configColumnLabel(t, list, column)
+    : t(`objects.columns.${column}`));
 
 const selectObjectStatus = (state) => state.objectStatus;
 const selectObjectInstanceStatus = (state) => state.objectInstanceStatus;
@@ -174,6 +188,48 @@ const NARROW_PROPERTY_COLUMNS = [
     {key: "up", labelKey: "objects.columns.up", value: (status) => status?.up_instances_count},
 ];
 
+/**
+ * The name the columns chosen of a list are kept by (useColumnChoice): one a set of
+ * columns, the lists of the same set sharing it. The services and All, orchestrate and
+ * topology; the volumes, their sizes; the configs, secrets and users, their keys; the
+ * registries, their server too; the stores, their type and url; the pools, the
+ * networks and the arrays, their own.
+ */
+const choiceListOf = (list) => (list === "volumes" ? "objects.volumes"
+    : list === "registries" ? "objects.registries"
+    : list === "stores" ? "objects.stores"
+    : list === "pools" ? "objects.pools"
+    : list === "networks" ? "objects.networks"
+    : list === "arrays" ? "objects.arrays"
+    : NAMES_ONLY_LISTS.includes(list) ? "objects.keys"
+    : "objects.services");
+
+/** The parts of the narrow badge standing for the orchestrate and the topology columns. */
+const BADGE_PARTS = ["orchestrate", "topology"];
+
+/**
+ * The columns a list shows at this width, to choose of: the object fixed; wide, the
+ * properties; narrow, the orchestrate and the topology as the badge by the path and
+ * the instances up; the status; the nodes, with room for them, as one, their names
+ * those of the cluster. A list of names only, its datastore columns. One of another
+ * width not offered, never seen here: its choice kept for that width.
+ */
+const choosableColumnsOf = (list, t, narrow, nodes) => [
+    {key: "object", label: t("objects.columns.object"), fixed: true},
+    ...(NAMES_ONLY_LISTS.includes(list)
+        ? namesOnlyColumnsOf(list).map((key) => ({key, label: namesOnlyColumnLabel(t, list, key)}))
+        : [
+            ...(narrow
+                ? [...propertyColumnsOf(list, false).filter((c) => BADGE_PARTS.includes(c.key)), ...NARROW_PROPERTY_COLUMNS]
+                : propertyColumnsOf(list, false)).map(({key, labelKey}) => ({key, label: t(labelKey)})),
+            {key: "status", label: t("common.status")},
+            ...(nodes ? [{key: "nodes", label: t("common.nodes")}] : []),
+        ]),
+];
+
+/** The key a sort column is chosen by: an instance's, the nodes'. */
+const choiceKeyOf = (column) => (column.startsWith("node:") ? "nodes" : column);
+
 /** The availabilities in the order a sort puts them, those worth a look first; another, or none, last. */
 const AVAIL_RANK = {down: 0, warn: 1, up: 2, "n/a": 3};
 const availRank = (avail) => AVAIL_RANK[avail] ?? 4;
@@ -239,8 +295,8 @@ const isNscfg = (objectName) => parseObjectName(objectName).kind === "nscfg";
 
 /**
  * The line opening the objects of a namespace in the list: its name across the
- * row, and a checkbox selecting all its objects the filters keep, on every page;
- * mixed when some of them only are selected. It stands for the configuration of the
+ * row, and a checkbox selecting all its rows the filters keep, on every page, its
+ * configuration only when alone; mixed when some of them only are selected. It stands for the configuration of the
  * namespace, which has no line of its own: a click opens it, an empty one to start
  * from when there is none yet, created by its first change. No button of its own:
  * a separator, not drawing the eye from the objects. Narrow, a small badge over the
@@ -444,6 +500,31 @@ function ObjectReason({objectName}) {
     );
 }
 
+/**
+ * The badge of the orchestrate and the topology by the path, narrow, of those chosen
+ * only (`parts`): both, the badge as ever; one hidden, the other alone; neither, none,
+ * the datastore one with it. A pool, a network or an array object, its kind, as long as one is.
+ */
+const ChosenOrchestrateBadge = ({objectName, parts}) => {
+    const {t} = useTranslation();
+    const orchestrate = useEventStore((s) => s.objectStatus?.[objectName]?.orchestrate);
+    const topology = useEventStore((s) => s.objectStatus?.[objectName]?.topology);
+    // A pool, a network or an array object, its kind in their place, one of them chosen.
+    if (parts.length === BADGE_PARTS.length || (parts.length > 0 && CONFIG_KINDS.includes(parseObjectName(objectName).kind))) {
+        return <OrchestrateBadge objectName={objectName}/>;
+    }
+    const shown = [
+        parts.includes("orchestrate") && (orchestrate === "ha" || orchestrate === "start") && [t("objects.columns.orchestrate"), orchestrate],
+        parts.includes("topology") && topology && [t("objects.columns.topology"), topology],
+    ].filter(Boolean);
+    if (shown.length === 0) return null;
+    return (
+        <span role="img" aria-label={shown.map(([name, value]) => `${name}: ${value}`).join(", ")} data-mark="orchestrate" className={BADGE}>
+            <span aria-hidden="true">{shown.map(([, value]) => value).join(" · ")}</span>
+        </span>
+    );
+};
+
 const TableRowComponent = React.memo(({
                                           objectName,
                                           isSelected,
@@ -451,9 +532,12 @@ const TableRowComponent = React.memo(({
                                           onSelectObject,
                                           onObjectClick,
                                           allNodes,
-                                          isWideScreen,
+                                          showNodes,
+                                          showStatus = true,
+                                          badgeParts = BADGE_PARTS,
                                           isNarrow = false,
                                           namesOnly = false,
+                                          configList = null,
                                           columns,
                                           datastoreColumns,
                                       }) => {
@@ -484,7 +568,7 @@ const TableRowComponent = React.memo(({
                         // when there is none, for the rows to be as high as one another.
                         <span className="flex flex-col items-start gap-0.5">
                             <span className="flex h-4 items-center" data-badge-line="">
-                                <OrchestrateBadge objectName={objectName}/>
+                                <ChosenOrchestrateBadge objectName={objectName} parts={badgeParts}/>
                             </span>
                             {/* A long path on two lines, after a slash, rather than the table out of the screen. */}
                             <BreakablePath objectName={objectName}/>
@@ -499,9 +583,11 @@ const TableRowComponent = React.memo(({
                         </span>
                     )}
             </Cell>
-            {namesOnly && <DatastoreCells objectName={objectName} columns={datastoreColumns}/>}
-            {!namesOnly && <PropertyCells objectName={objectName} narrow={isNarrow} columns={columns}/>}
-            {!namesOnly && (
+            {namesOnly && (configList
+                ? <ConfigObjectCells objectName={objectName} list={configList} columns={datastoreColumns}/>
+                : <DatastoreCells objectName={objectName} columns={datastoreColumns}/>)}
+            {!namesOnly && columns.length > 0 && <PropertyCells objectName={objectName} narrow={isNarrow} columns={columns}/>}
+            {!namesOnly && showStatus && (
                 <Cell className="whitespace-nowrap">
                     <StatusMarks
                         avail={objectData.avail}
@@ -513,8 +599,8 @@ const TableRowComponent = React.memo(({
                 </Cell>
             )}
             {/* The instances, a table of their own after the status they detail. */}
-            {!namesOnly && isWideScreen && allNodes.length > 0 && <td aria-hidden="true" className={NODE_GAP}/>}
-            {!namesOnly && isWideScreen &&
+            {!namesOnly && showNodes && allNodes.length > 0 && <td aria-hidden="true" className={NODE_GAP}/>}
+            {!namesOnly && showNodes &&
                 allNodes.map((node, i) => (
                     <Cell key={node} data-node-cell={node} className={cn("whitespace-nowrap", NODE_TINT, nodeEdge(i, allNodes.length))}>
                         <NodeStatus objectName={objectName} node={node}/>
@@ -527,10 +613,13 @@ const TableRowComponent = React.memo(({
         prevProps.objectName === nextProps.objectName &&
         prevProps.isSelected === nextProps.isSelected &&
         prevProps.isOpen === nextProps.isOpen &&
-        prevProps.isWideScreen === nextProps.isWideScreen &&
+        prevProps.showNodes === nextProps.showNodes &&
+        prevProps.showStatus === nextProps.showStatus &&
+        prevProps.badgeParts === nextProps.badgeParts &&
         prevProps.isNarrow === nextProps.isNarrow &&
         prevProps.columns === nextProps.columns &&
         prevProps.namesOnly === nextProps.namesOnly &&
+        prevProps.configList === nextProps.configList &&
         prevProps.datastoreColumns === nextProps.datastoreColumns &&
         prevProps.allNodes.length === nextProps.allNodes.length &&
         prevProps.allNodes.every((node, i) => node === nextProps.allNodes[i])
@@ -594,6 +683,11 @@ const Objects = () => {
     const rawSearchQuery = queryParams.get("name") || "";
     const list = OBJECTS_TABS.includes(queryParams.get("list")) ? queryParams.get("list") : OBJECT_LISTS[0];
     const namesOnly = NAMES_ONLY_LISTS.includes(list);
+    // The objects defining a pool, a network or an array: their figures read from the
+    // lists of the pools, the networks and the arrays while shown; created from their
+    // pages, not here.
+    const configList = CONFIG_LISTS.includes(list) ? list : null;
+    const {figures: configFigures, reader: configReader} = useConfigFigures(list);
     // Their objects have no status: no state to filter on. One the URL holds, from
     // another tab, is kept for it but filters nothing here.
     const hasState = !namesOnly;
@@ -618,16 +712,36 @@ const Objects = () => {
     const [upInstances, setUpInstances] = useState(rawUpInstances);
     // A new object, on its page (/create): in the namespace filtered on, of the kind of
     // the list; Cancel comes back here.
+    // The services, the volumes, the configs, the secrets, the registries and the users:
+    // their kind alone, nothing else offered;
+    // a user, of the system namespace alone.
     const createUrl = useCallback((namespace) => {
-        const search = new URLSearchParams({kind: LIST_KIND[list] ?? "svc", ns: namespace});
+        const kind = LIST_KIND[list] ?? "svc";
+        const search = new URLSearchParams(FIXED_KIND_LISTS.includes(list)
+            ? {kind, ns: kind === "usr" ? "system" : namespace, only: "kind"}
+            : {kind, ns: namespace});
         return `/create?${search.toString()}`;
     }, [list]);
     const [searchQuery, setSearchQuery] = useState(rawSearchQuery);
     const isWideScreen = useMediaQuery(WIDE_QUERY);
     const isMobile = useMediaQuery(MOBILE_QUERY);
+    // The columns chosen, of those the list shows at this width: one hidden, gone at
+    // every width, the badge standing for it narrow too.
+    const choosableColumns = useMemo(() => choosableColumnsOf(list, t, isMobile, isWideScreen), [list, t, isMobile, isWideScreen]);
+    const {hidden, shown: showsColumn, picker} = useColumnChoice(choiceListOf(list), choosableColumns);
+    const showStatus = showsColumn("status");
+    // The nodes, with room for them and chosen.
+    const showNodes = isWideScreen && showsColumn("nodes");
+    // Narrow, the parts of the badge by the path chosen; the same array while the choice is.
+    const badgeParts = useMemo(() => BADGE_PARTS.filter(showsColumn), [showsColumn]);
     // The volumes their sizes, as the pools tell them, read while shown in their column.
-    const volumeSizes = useVolumeSizes(list === "volumes" && !isMobile);
-    const propertyColumnKeys = useMemo(() => propertyColumnsOf(list, isMobile).map((c) => c.key), [list, isMobile]);
+    const volumeSizes = useVolumeSizes(list === "volumes" && !isMobile && showsColumn("size"));
+    // Narrow, the orchestrate is a badge by the path: no column for it.
+    const propertyColumns = useMemo(
+        () => propertyColumnsOf(list, isMobile).filter((c) => showsColumn(c.key)),
+        [list, isMobile, showsColumn]
+    );
+    const propertyColumnKeys = useMemo(() => propertyColumns.map((c) => c.key), [propertyColumns]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
 
 
@@ -765,15 +879,20 @@ const Objects = () => {
     // first. A column gone, the window narrowed or another tab, by name again.
     const [sort, setSort] = useState({column: "object", direction: "asc"});
     const sortColumns = useMemo(() => ["object", ...(namesOnly ? [] : [
-        ...propertyColumnsOf(list, isMobile).map((c) => c.key),
-        "status",
-        ...(isWideScreen ? allNodes.map((node) => `node:${node}`) : []),
-    ])], [list, namesOnly, isMobile, isWideScreen, allNodes]);
+        ...propertyColumnKeys,
+        ...(showStatus ? ["status"] : []),
+        ...(showNodes ? allNodes.map((node) => `node:${node}`) : []),
+    ])], [namesOnly, propertyColumnKeys, showStatus, showNodes, allNodes]);
     const sortColumn = sortColumns.includes(sort.column) ? sort.column : "object";
     const sortDirection = sortColumn === sort.column ? sort.direction : "asc";
     const sortBy = useCallback((column) => setSort((prev) => (prev.column === column
         ? {column, direction: prev.direction === "asc" ? "desc" : "asc"}
         : {column, direction: "asc"})), []);
+    // The column sorted on hidden: sorted on the object again, not by what is not seen,
+    // nor by it once shown back.
+    useEffect(() => {
+        if (hidden.includes(choiceKeyOf(sort.column))) setSort({column: "object", direction: "asc"});
+    }, [hidden, sort.column]);
 
     // Namespace by namespace, a line opening each (NamespaceRow): the namespaces in
     // the order of the column sorted on, the objects of each by path (orderObjects).
@@ -798,6 +917,13 @@ const Objects = () => {
     // be listed, its line drawn alone.
     const rowObjectNames = useMemo(() => sortedObjectNames.filter((name) => !isNscfg(name)
         || (namespaceObjects.get(extractNamespace(name)) ?? []).every(isNscfg)), [sortedObjectNames, namespaceObjects]);
+
+    // What the line of each namespace selects, as All does: its rows; its configuration
+    // when alone, the line standing for it, never when hidden behind objects of its own.
+    const namespaceSelectable = useMemo(() => {
+        const rows = new Set(rowObjectNames);
+        return new Map([...namespaceObjects].map(([ns, members]) => [ns, members.filter((name) => rows.has(name))]));
+    }, [namespaceObjects, rowObjectNames]);
 
     // The rows drawn as the end of the table nears; the list or a filter changed, the first ones again.
     const drawn = useRowsOnDemand(rowObjectNames.length, [list, deferredSearchQuery, deferredSelectedNamespaces,
@@ -834,11 +960,11 @@ const Objects = () => {
     }, []);
 
     const handleSelectNamespace = useCallback((namespace, checked) => {
-        const members = namespaceObjects.get(namespace) ?? [];
+        const members = namespaceSelectable.get(namespace) ?? [];
         setSelectedObjects((prev) => (checked
             ? [...new Set([...prev, ...members])]
             : prev.filter((name) => !members.includes(name))));
-    }, [namespaceObjects]);
+    }, [namespaceSelectable]);
 
     const handleSearchChange = useCallback((e) => {
         setSearchQuery(e.target.value);
@@ -986,16 +1112,18 @@ const Objects = () => {
 
 
     // An object a filter hides, or gone, leaves the selection: an action on the
-    // selection acts on none the list does not show.
+    // selection acts on none the list does not show. Checked again as the selection
+    // changes too: none ticked, by a range say, while hidden. A namespace configuration
+    // ticked alone, then hidden behind objects of its own, leaves it too.
     useEffect(() => {
-        const shown = new Set(filteredObjectNames);
+        const shown = new Set(rowObjectNames);
         setSelectedObjects((prev) => (prev.every((name) => shown.has(name))
             ? prev
             : prev.filter((name) => shown.has(name))));
-    }, [filteredObjectNames]);
+    }, [rowObjectNames, selectedObjects]);
 
     // All, every object the filters keep, drawn yet or not: not the configuration of a
-    // namespace its line stands for, unless that line is ticked. Unticked, none.
+    // namespace hidden behind objects of its own, as its line does not. Unticked, none.
     const handleSelectAll = useCallback((e) => {
         setSelectedObjects(e.target.checked ? rowObjectNames : []);
     }, [rowObjectNames]);
@@ -1098,19 +1226,24 @@ const Objects = () => {
         ? rowObjectNames.length
         : rowObjectNames.filter((name) => !isNscfg(name)).length;
     const objectCount = <p className="text-ink-muted tabular-nums">{t("objects.count", {count: shownCount})}</p>;
+    // The count, and beside it the columns chosen.
+    const countLine = <div className="flex flex-wrap items-center gap-3">{objectCount}{picker}</div>;
 
     // A new object, and the actions on the selection: over the table, or at the head of the rail.
     const listActions = (align) => (
         <>
-            {/* A link: a middle-click, or Ctrl, opens it in a new tab, beside the list. */}
-            <Link
-                to={createUrl(selectedNamespaces.length === 1 ? selectedNamespaces[0] : "root")}
-                state={{from: `${location.pathname}${location.search}`}}
-                className={cn(buttonClass("create", "sm"), selectionOnly)}
-            >
-                <PlusIcon className="h-4 w-4"/>
-                {t("createObject.open")}
-            </Link>
+            {/* A link: a middle-click, or Ctrl, opens it in a new tab, beside the list. None
+                for a pool, a network or an array, defined from their pages. */}
+            {configList === null && (
+                <Link
+                    to={createUrl(selectedNamespaces.length === 1 ? selectedNamespaces[0] : "root")}
+                    state={{from: `${location.pathname}${location.search}`}}
+                    className={cn(buttonClass("create", "sm"), selectionOnly)}
+                >
+                    <PlusIcon className="h-4 w-4"/>
+                    {t("createObject.open")}
+                </Link>
+            )}
             {/* Nothing selected, nothing to act on: how to select, in the place of the actions. */}
             {selectedObjects.length > 0 ? (
                 <>
@@ -1134,12 +1267,12 @@ const Objects = () => {
         </>
     );
 
-    // Narrow, the orchestrate is a badge by the path: no column for it.
-    const propertyColumns = propertyColumnsOf(list, isMobile);
     // The nodes past a gap of their own: a column more.
-    const nodeColumns = !namesOnly && isWideScreen ? allNodes.length : 0;
-    const datastoreColumns = datastoreColumnsOf(list);
-    const columnCount = namesOnly ? 2 + datastoreColumns.length : 3 + propertyColumns.length + (nodeColumns > 0 ? nodeColumns + 1 : 0);
+    const nodeColumns = !namesOnly && showNodes ? allNodes.length : 0;
+    const datastoreColumns = useMemo(() => namesOnlyColumnsOf(list).filter(showsColumn), [list, showsColumn]);
+    const columnCount = namesOnly
+        ? 2 + datastoreColumns.length
+        : 2 + propertyColumns.length + (showStatus ? 1 : 0) + (nodeColumns > 0 ? nodeColumns + 1 : 0);
 
     // The namespace lines stick under the header of the table, or the tools held in view.
     const page = useRef(null);
@@ -1148,6 +1281,8 @@ const Objects = () => {
     return (
         <NoteFixContext.Provider value={noteFix.ask}>
         <VolumeSizesContext.Provider value={volumeSizes}>
+        <ConfigFiguresContext.Provider value={configFigures}>
+            {configReader}
             <div ref={page} className={`flex h-full gap-6 p-4 ${LIST_PAGE}`}>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
                     {/* Wide, the actions and the pager at the head of the rail: their rows to the table. */}
@@ -1169,7 +1304,7 @@ const Objects = () => {
 
                     {feedback}
 
-                    {!hasRail && objectCount}
+                    {!hasRail && countLine}
 
                     <Table
                         sticky
@@ -1194,7 +1329,7 @@ const Objects = () => {
                                     onSort={() => sortBy("object")}
                                 />
                                 {namesOnly && datastoreColumns.map((column) => (
-                                    <HeaderCell key={column}>{t(`objects.columns.${column}`)}</HeaderCell>
+                                    <HeaderCell key={column}>{namesOnlyColumnLabel(t, list, column)}</HeaderCell>
                                 ))}
                                 {!namesOnly && propertyColumns.map(({key, labelKey, term}) => (
                                     <SortHeaderCell
@@ -1206,7 +1341,7 @@ const Objects = () => {
                                         onSort={() => sortBy(key)}
                                     />
                                 ))}
-                                {!namesOnly && (
+                                {!namesOnly && showStatus && (
                                     <SortHeaderCell
                                         label={t("common.status")}
                                         active={sortColumn === "status"}
@@ -1214,8 +1349,8 @@ const Objects = () => {
                                         onSort={() => sortBy("status")}
                                     />
                                 )}
-                                {!namesOnly && isWideScreen && allNodes.length > 0 && <th aria-hidden="true" className={NODE_GAP}/>}
-                                {!namesOnly && isWideScreen && allNodes.map((node, i) => (
+                                {!namesOnly && showNodes && allNodes.length > 0 && <th aria-hidden="true" className={NODE_GAP}/>}
+                                {!namesOnly && showNodes && allNodes.map((node, i) => (
                                     <SortHeaderCell
                                         key={node}
                                         className={cn("text-data text-ink-muted", NODE_TINT, nodeEdge(i, allNodes.length))}
@@ -1232,7 +1367,7 @@ const Objects = () => {
                                 const ns = extractNamespace(objectName);
                                 // A line opens each namespace, and the page, which may start inside one.
                                 const opens = i === 0 || extractNamespace(visibleObjectNames[i - 1]) !== ns;
-                                const members = namespaceObjects.get(ns) ?? [];
+                                const members = namespaceSelectable.get(ns) ?? [];
                                 return (
                                     <React.Fragment key={objectName}>
                                         {opens && (
@@ -1255,9 +1390,12 @@ const Objects = () => {
                                             onSelectObject={handleSelectObject}
                                             onObjectClick={handleObjectClick}
                                             allNodes={allNodes}
-                                            isWideScreen={isWideScreen}
+                                            showNodes={showNodes}
+                                            showStatus={showStatus}
+                                            badgeParts={badgeParts}
                                             isNarrow={isMobile}
                                             namesOnly={namesOnly}
+                                            configList={configList}
                                             columns={propertyColumnKeys}
                                             datastoreColumns={datastoreColumns}
                                         />}
@@ -1278,7 +1416,7 @@ const Objects = () => {
                         head={(
                             <>
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{listActions("start")}{legendButton}</div>
-                                {objectCount}
+                                {countLine}
                             </>
                         )}
                         label={t("objects.filters.rail")}
@@ -1303,6 +1441,7 @@ const Objects = () => {
                     onClose={() => selectObject(undefined)}
                 />
             </div>
+        </ConfigFiguresContext.Provider>
         </VolumeSizesContext.Provider>
         </NoteFixContext.Provider>
     );

@@ -4,6 +4,7 @@ import {MemoryRouter} from "react-router-dom";
 import {listFilters} from "../../app/list-filters";
 import userEvent from "@testing-library/user-event";
 import Heartbeats from "../Heartbeats";
+import {reloadHiddenColumns} from "../../ui/components/column-choice";
 import {clearGrants} from "../../hooks/useGrants";
 import i18n from "../../i18n";
 import useEventStore from "../../hooks/useEventStore.js";
@@ -212,8 +213,8 @@ describe("Heartbeats Component", () => {
         expect(screen.queryByRole("region", {name: "Mesh"})).toBeNull();
         expect(mockNavigate).toHaveBeenCalledWith("/?view=data", {replace: true});
         expect(mesh.querySelector("[data-legend]").parentElement).toHaveClass("bg-surface-raised");
-        // Nothing folded but the popovers of the filters.
-        expect(document.querySelector("details:not([data-filter])")).toBeNull();
+        // Nothing folded but the popovers of the filters and of the columns.
+        expect(document.querySelector("details:not([data-filter]):not([data-column-picker])")).toBeNull();
     });
 
     test("the streams in the Data tab, their count in its name; the Logs tab named in the URL", () => {
@@ -1507,5 +1508,90 @@ describe("Heartbeats Component", () => {
         await userEvent.click(filterButton);
         expect(filterButton).toHaveAccessibleName("Show filters");
         expect(screen.queryByRole("group", {name: "Node"})).toBeNull();
+    });
+
+    describe("the columns chosen", () => {
+        // The browser's storage, kept here: the columns chosen written and read back.
+        let kept;
+        const ALL = ["Heartbeat", "Type", "Node", "Direction", "Peer", "Desc", "Routine", "Beating", "Since", "Last beat"];
+        const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent.replace(/[▲▼]/g, "").trim());
+        const cells = () => getDataRows().map((r) => within(r).getAllByRole("cell").map((c) => c.textContent));
+        const columns = () => screen.getByRole("group", {name: "Columns"});
+        const box = (name) => within(columns()).getByRole("checkbox", {name});
+
+        beforeEach(() => {
+            kept = {};
+            mockLocalStorage.getItem.mockImplementation((key) => kept[key] ?? (key === "authToken" ? "valid-token" : null));
+            mockLocalStorage.setItem.mockImplementation((key, value) => {
+                kept[key] = value;
+            });
+            mockLocalStorage.removeItem.mockImplementation((key) => {
+                delete kept[key];
+            });
+            reloadHiddenColumns();
+            mockHeartbeatStore(TWO_NODES());
+        });
+
+        afterEach(() => {
+            kept = {};
+            reloadHiddenColumns();
+        });
+
+        test("every column at first, each ticked; the heartbeat not to untick", () => {
+            renderWithRouter(<Heartbeats/>);
+            expect(headers()).toEqual(ALL);
+            expect(within(columns()).getAllByRole("checkbox").map((c) => [c.closest("label").textContent, c.checked, c.disabled]))
+                .toEqual(ALL.map((name) => [name, true, name === "Heartbeat"]));
+            expect(document.querySelector("[data-column-picker] summary")).toHaveTextContent("Columns (10/10)");
+        });
+
+        test("one unticked, gone, its cells with it; kept in the browser, read back; shown all again", () => {
+            const {unmount} = renderWithRouter(<Heartbeats/>);
+            fireEvent.click(box("Desc"));
+            fireEvent.click(box("Since"));
+            fireEvent.click(box("Last beat"));
+            expect(headers()).toEqual(["Heartbeat", "Type", "Node", "Direction", "Peer", "Routine", "Beating"]);
+            expect(cells()[0]).toEqual(["hb#1", "unicast", "n1", "sends to", "n2", "started", "Beating"]);
+            expect(document.querySelector("[data-column-picker] summary")).toHaveTextContent("Columns (7/10)");
+            expect(JSON.parse(kept["om3.columns"])).toEqual({heartbeats: ["desc", "changed_at", "last_beating_at"]});
+            unmount();
+            reloadHiddenColumns();
+            renderWithRouter(<Heartbeats/>);
+            expect(headers()).toEqual(["Heartbeat", "Type", "Node", "Direction", "Peer", "Routine", "Beating"]);
+            fireEvent.click(within(columns()).getByRole("button", {name: "Reset to default columns"}));
+            expect(headers()).toEqual(ALL);
+            expect(kept["om3.columns"]).toBeUndefined();
+        });
+
+        test("no stream: the empty row across the columns shown", () => {
+            kept["om3.columns"] = JSON.stringify({heartbeats: ["desc", "peer"]});
+            reloadHiddenColumns();
+            mockHeartbeatStore({});
+            renderWithRouter(<Heartbeats/>);
+            expect(screen.getByText(EMPTY_MESSAGE).closest("td")).toHaveAttribute("colspan", "8");
+        });
+
+        test("the column sorted on hidden: sorted on the node again; the node hidden, on the heartbeat", async () => {
+            renderWithRouter(<Heartbeats/>);
+            fireEvent.click(screen.getByRole("button", {name: "Routine"}));
+            await waitFor(() => expect(cells()[0][6]).toBe("stopped"));
+            fireEvent.click(box("Routine"));
+            await waitFor(() => expect(cells().map((c) => c[2])).toEqual(["n1", "n1", "n2", "n2"]));
+            expect(screen.getByRole("columnheader", {name: "Node"})).toHaveAttribute("aria-sort", "ascending");
+            fireEvent.click(screen.getByRole("button", {name: "Node"}));
+            await waitFor(() => expect(cells().map((c) => c[2])).toEqual(["n2", "n2", "n1", "n1"]));
+            fireEvent.click(box("Node"));
+            await waitFor(() => expect(cells().map((c) => `${c[0]} ${c[2]}`)).toEqual([
+                "hb#1 receives from", "hb#1 receives from", "hb#1 sends to", "hb#1 sends to",
+            ]));
+            expect(screen.getByRole("columnheader", {name: "Heartbeat"})).toHaveAttribute("aria-sort", "ascending");
+        });
+
+        test("wide, the columns chosen at the head of the rail", () => {
+            window.matchMedia = (query) => ({matches: query.includes("1536px"), addEventListener() {}, removeEventListener() {}});
+            renderWithRouter(<Heartbeats/>);
+            const rail = screen.getByRole("complementary", {name: "Filters"});
+            expect(within(rail).getByRole("group", {name: "Columns"})).toBeInTheDocument();
+        });
     });
 });

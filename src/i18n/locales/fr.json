@@ -382,7 +382,14 @@
     "error": "Erreur",
     "unknown": "Inconnu",
     "selected": "{{count}} sélectionné(s)",
-    "copied": "Copié"
+    "copied": "Copié",
+    "columns": {
+      "label": "Colonnes",
+      "shown": "Colonnes ({{shown}}/{{total}})",
+      "reset": "Rétablir les colonnes par défaut",
+      "filter": "Filtrer les colonnes",
+      "fixed": "Toujours affichée"
+    }
   },
   "config": {
     "errors": {
@@ -911,6 +918,7 @@
       "title": "{{path}} @ {{node}}",
       "avail": "Disponibilité",
       "overall": "État global",
+      "groups": "Groupes",
       "provisioned": "Provisionné",
       "frozen": "Gelé",
       "monitor": "Moniteur",
@@ -1415,7 +1423,8 @@
   "networks": {
     "columns": {
       "network": "Réseau",
-      "usage": "Utilisation"
+      "usage": "Utilisation",
+      "object": "Objet"
     },
     "caption": "Réseaux",
     "usageOf": "Utilisation de {{name}}",
@@ -1504,7 +1513,8 @@
       "used_one": "{{value}} utilisée",
       "used_other": "{{value}} utilisées",
       "free_one": "{{value}} libre",
-      "free_other": "{{value}} libres"
+      "free_other": "{{value}} libres",
+      "ofObject": "Configuré dans son objet réseau :"
     },
     "sketch": {
       "title": "Schéma",
@@ -1528,7 +1538,8 @@
       "routedLabel": "routé",
       "vxlanMesh": "maillage vxlan",
       "tunnelsAndRoutes": "tunnels et routes"
-    }
+    },
+    "sectionOnly": "Une section de la configuration du cluster"
   },
   "nodes": {
     "columns": {
@@ -1832,6 +1843,9 @@
     "newNamespace": "Nouveau namespace",
     "newNamespaceName": "Nom du nouveau namespace",
     "noNamespace": "Vous n'administrez aucun namespace : demandez le droit admin sur l'un d'eux.",
+    "fixedNamespace": {
+      "usr": "Les utilisateurs sont créés dans le namespace {{namespace}}, où om les garde."
+    },
     "kinds": {
       "svc": {
         "name": "Service",
@@ -1908,6 +1922,14 @@
     "tableLabel": "Objets",
     "selectAll": "Sélectionner tous les objets",
     "selectObject": "Sélectionner l'objet {{name}}",
+    "selectSection": "Sélectionner {{name}}",
+    "deleteSelection": {
+      "title_one": "Supprimer {{count}} définition ?",
+      "title_other": "Supprimer {{count}} définitions ?",
+      "sections": "Leurs sections sont retirées de la configuration qui les définit, celle du cluster ou d'un sec, que chaque nœud applique : {{names}}.",
+      "objects": "Leurs objets sont supprimés : {{names}}.",
+      "kept": "Ce qu'elles distribuent reste en place : les volumes d'un pool, les instantanés d'un dépôt, les disques d'une baie."
+    },
     "empty": "Aucun objet ne correspond aux filtres actuels.",
     "actionsMenu": "Actions",
     "lists": {
@@ -1920,7 +1942,10 @@
       "namespaces": "Namespaces",
       "any": "Tous",
       "registries": "Registres",
-      "stores": "Dépôts"
+      "stores": "Dépôts",
+      "pools": "Pools",
+      "networks": "Réseaux",
+      "arrays": "Baies de stockage"
     },
     "columns": {
       "object": "Objet",
@@ -2016,7 +2041,8 @@
     "columns": {
       "volumeCount": "Nombre de volumes",
       "usage": "Utilisation",
-      "head": "Tête"
+      "head": "Tête",
+      "object": "Objet"
     },
     "caption": "Pools",
     "usageOf": "Utilisation de {{name}}",
@@ -2083,7 +2109,8 @@
       "inUse_one": "{{count}} de ses volumes subsiste : plus aucun pool ne le gère.",
       "inUse_other": "{{count}} de ses volumes subsistent : plus aucun pool ne les gère.",
       "deleteFailed": "Non supprimé : {{message}}",
-      "tray": "Supprimer le pool {{name}}"
+      "tray": "Supprimer le pool {{name}}",
+      "ofObject": "Configuré dans son objet pool :"
     },
     "sketch": {
       "title": "Schéma",
@@ -2108,7 +2135,8 @@
       "orphan": "orphelin",
       "unused": "aucun",
       "empty": "Aucun volume."
-    }
+    },
+    "sectionOnly": "Une section de la configuration du cluster"
   },
   "ui": {
     "policies": {
@@ -2250,7 +2278,10 @@
       "instance": "Instances",
       "resource": "Ressources",
       "registry": "Registres",
-      "store": "Dépôts"
+      "store": "Dépôts",
+      "pool": "Pools",
+      "array": "Baies de stockage",
+      "switch": "Commutateurs"
     }
   },
   "statusBoard": {
@@ -2450,7 +2481,10 @@
         "instance": "Instance",
         "resource": "Ressource",
         "registry": "Registre",
-        "store": "Dépôt"
+        "store": "Dépôt",
+        "pool": "Pool",
+        "array": "Baie de stockage",
+        "switch": "Commutateur"
       }
     },
     "moreOf": "Voir plus de {{kinds}}"
@@ -2627,6 +2661,7 @@
       "instance": "Instance",
       "nodes": "La ressource sur chaque nœud",
       "flags": "Indicateurs",
+      "container": "Conteneur",
       "none": "Aucun nœud ne signale cette ressource.",
       "flag": {
         "disable": "désactivée",
@@ -2709,6 +2744,7 @@
       "alreadyFrozen": "déjà gelé",
       "alreadyUnfrozen": "pas gelé",
       "clusterInSelection": "écarté : le cluster ne peut être traité que seul",
+      "builtIn": "intégré : aucune section ne le définit",
       "notForKind": "écarté : cette action ne s'applique pas à un {{kind}}"
     },
     "monitor": "{{node}} : le moniteur est {{state}}",
@@ -2746,7 +2782,8 @@
     "abortQuestion": "Interrompre {{action}} {{subject}} ? Ce qu'il lui reste à faire ne sera pas fait ; une exécution en cours sur un nœud va jusqu'à son terme.",
     "abortConfirm": "Interrompre",
     "abortCancel": "Laisser continuer",
-    "aborting": "Interruption…"
+    "aborting": "Interruption…",
+    "notClusterInstanceAction": "{{action}} n'est pas une action de l'instance du cluster sur {{node}} : seuls freeze et unfreeze le sont. Rien n'a été envoyé."
   },
   "paramActions": {
     "resize": {
@@ -3212,6 +3249,7 @@
     "columns": {
       "object": "Objet",
       "objectStatus": "État de l'objet",
+      "groups": "Groupes",
       "monitor": "Moniteur",
       "orchestrate": "Orchestration",
       "started": "Dernier démarrage"
@@ -3496,7 +3534,8 @@
     "facts": {
       "endpoint": "Adresse",
       "user": "Utilisateur",
-      "pools": "Pools qui l'utilisent"
+      "pools": "Pools qui l'utilisent",
+      "definedIn": "Défini dans"
     },
     "panel": {
       "tabs": {
@@ -3520,7 +3559,8 @@
       "inUse_one": "{{count}} pool la nomme encore : ses volumes ne peuvent plus obtenir de disques.",
       "inUse_other": "{{count}} pools la nomment encore : leurs volumes ne peuvent plus obtenir de disques.",
       "deleteFailed": "Non supprimée : {{message}}",
-      "tray": "Supprimer la baie {{name}}"
+      "tray": "Supprimer la baie {{name}}",
+      "ofObject": "Configuré dans son objet baie :"
     },
     "wizard": {
       "title": "Nouvelle baie {{name}}",
@@ -3554,6 +3594,10 @@
       "trayEdit": "Modifier la baie {{name}}",
       "unchanged": "Rien n'a changé.",
       "rewrite": "Son type passe de {{from}} à {{to}} : sa section est réécrite et les clés de {{from}} supprimées."
+    },
+    "card": {
+      "cluster": "configuration du cluster",
+      "object": "objet {{path}}"
     }
   },
   "clusterView": {
@@ -3991,6 +4035,10 @@
       "overall": {
         "term": "État global",
         "definition": "Le bilan de santé complet (overall) : comme la disponibilité, mais toutes les ressources et tous les avertissements comptent. L'état global peut être warn alors que la disponibilité est up : ça fonctionne, mais quelque chose mérite un coup d'œil."
+      },
+      "statusGroup": {
+        "term": "Groupes",
+        "definition": "Le statut de chaque groupe de ressources d'une instance (ip, disk, fs, app...), jugé par l'agent selon les règles de la disponibilité : les ressources optionnelles comptent dans leur groupe, une synchro up est n/a et une synchro down warn, et un groupe de ressources standby up est up quand l'instance est up."
       },
       "provisioned": {
         "term": "Provisionné",

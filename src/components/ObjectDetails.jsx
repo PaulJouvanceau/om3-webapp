@@ -64,7 +64,7 @@ export const parseProvisionedState = (state) => {
  * configuration in tabs of their own (`onOpenLogs`). An instance opens on a click only where `onViewInstance`
  * says what to do with it: in the panel, the status board shows the instances.
  */
-const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrchestrationLogs} = {}) => {
+const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrchestrationLogs, overview} = {}) => {
     const {t} = useTranslation();
     const {objectName} = useParams();
     const decodedObjectName = path ?? decodeURIComponent(objectName);
@@ -468,6 +468,7 @@ const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrc
                 {showKeys && <DatastoreFacts path={decodedObjectName}/>}
                 {showKeys && <KeysSection decodedObjectName={decodedObjectName} openSnackbar={openSnackbar}
                                           refreshKey={configRefreshTrigger}/>}
+                {overview}
                 {configSection}
             </div>
         );
@@ -524,7 +525,10 @@ const ObjectDetail = ({path, embedded = false, onOpenLogs, onViewInstance, onOrc
             {showKeys && <KeysSection decodedObjectName={decodedObjectName} openSnackbar={openSnackbar}
                                       refreshKey={configRefreshTrigger}/>}
 
-            {!KEY_KINDS.includes(kind) && (
+            {/* What the object defines (a pool, a network…), given by its panel: in place of its instances, configurations only. */}
+            {overview}
+
+            {!KEY_KINDS.includes(kind) && overview === undefined && (
                 <section aria-labelledby="object-instances" className={PANEL}>
                     <div className="flex items-center gap-3 border-b border-line px-3 py-2">
                         <h2 id="object-instances" className="font-semibold">

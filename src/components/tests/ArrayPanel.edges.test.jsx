@@ -31,7 +31,8 @@ describe('ArrayOverview, what the daemon leaves out', () => {
     test('an array of no type, no address, no user told: a dash for each', async () => {
         render(<ArrayOverview name="bare"/>, {wrapper: MemoryRouter});
         const facts = await screen.findAllByRole('definition');
-        expect(facts.slice(0, 3).map((d) => d.textContent)).toEqual(['–', '–', '–']);
+        // Its type, where it is defined (a section, none of an object), its address, its user.
+        expect(facts.slice(0, 4).map((d) => d.textContent)).toEqual(['–', 'cluster configuration', '–', '–']);
     });
 
     test('a list answered without its items: no such array', async () => {

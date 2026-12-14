@@ -242,9 +242,13 @@ function MoreArrow({side, onClick}) {
  * `counts`, how many items it keeps, as in the rail; a clear when values are chosen.
  * A click outside or Escape closes it. Taller than it can be, it scrolls, faded out
  * at an edge more values lie past, an arrow there scrolling to them.
+ * Of another use than a filter, the column picker (ColumnPicker): its `summary` said
+ * instead, `changed` drawing it in the accent and showing its clear, `clearText` the
+ * words of the clear; a value `disabled`, its box not to untick.
  */
 export function FilterPopover(facet) {
-    const {label, selected, onClear} = facet;
+    const {label, selected, onClear, clearText} = facet;
+    const changed = facet.changed ?? selected.length > 0;
     const {t} = useTranslation();
     const ref = useRef(null);
     const scroller = useRef(null);
@@ -337,15 +341,15 @@ export function FilterPopover(facet) {
         const values = textsOf(section).join(", ");
         return `${section.label}: ${section.reversed ? t("objects.filters.notValues", {values}) : values}`;
     };
-    const summary = selected.length === 0 ? t("common.all") : facet.sections
+    const summary = facet.summary ?? (selected.length === 0 ? t("common.all") : facet.sections
         ? facet.sections.filter((section) => section.selected.length > 0).map(sectionText).join(" · ")
-        : textsOf(facet).join(", ");
+        : textsOf(facet).join(", "));
 
     return (
         // Opened, measured: closed, its box has no height to measure.
         <details ref={ref} data-filter={label} className="relative" onKeyDown={onKeyDown} onToggle={onToggle}>
             <summary
-                className={`flex h-7 cursor-pointer list-none items-center gap-1 rounded-(--radius-control) border bg-surface px-2 whitespace-nowrap text-ink-muted hover:border-line-strong [&::-webkit-details-marker]:hidden ${selected.length > 0 ? "border-accent" : "border-line"}`}>
+                className={`flex h-7 cursor-pointer list-none items-center gap-1 rounded-(--radius-control) border bg-surface px-2 whitespace-nowrap text-ink-muted hover:border-line-strong [&::-webkit-details-marker]:hidden ${changed ? "border-accent" : "border-line"}`}>
                 {label}
                 <span className="max-w-40 truncate text-ink">{summary}</span>
                 <ChevronDownIcon className="h-3.5 w-3.5"/>
@@ -373,14 +377,14 @@ export function FilterPopover(facet) {
                     {/* The clear on a line of its own, there before a value is chosen: the values stay where they are. */}
                     {onClear && (
                         <span className="flex h-5 shrink-0 items-center justify-end">
-                            {selected.length > 0 && (
+                            {changed && (
                                 <button
                                     type="button"
                                     onClick={onClear}
-                                    aria-label={t("objects.filters.clearOf", {filter: label})}
+                                    aria-label={clearText ? undefined : t("objects.filters.clearOf", {filter: label})}
                                     className="text-data leading-none text-ink-muted hover:text-ink"
                                 >
-                                    {t("objects.filters.clear")}
+                                    {clearText ?? t("objects.filters.clear")}
                                 </button>
                             )}
                         </span>
@@ -412,6 +416,7 @@ function PopoverValues({options, selected, counts, onToggle, reversed}) {
         <span key={option.value} className="flex items-center gap-3">
             <Checkbox
                 checked={selected.includes(option.value)}
+                disabled={option.disabled}
                 onChange={() => onToggle(option.value)}
                 label={
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">

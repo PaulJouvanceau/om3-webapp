@@ -4,6 +4,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {vi} from 'vitest';
 import Namespaces, {pooled} from '../Namespaces';
 import {useFitLevel} from '../../ui/lib/fit-level';
+import {reloadHiddenColumns} from '../../ui/components/column-choice';
 import useEventStore from '../../hooks/useEventStore';
 import {PG_POLL_MS, resetPgUsage} from '../../hooks/usePgUsage';
 import i18n from '../../i18n';
@@ -133,6 +134,8 @@ beforeEach(() => {
 afterEach(() => {
     resetPgUsage();
     localStorage.clear();
+    // The columns chosen kept in memory too: read again from the storage cleared.
+    reloadHiddenColumns();
     vi.useRealTimers();
 });
 
@@ -439,6 +442,104 @@ describe('Namespaces', () => {
         await loaded();
         unmount();
         expect(mockRelease).toHaveBeenCalled();
+    });
+});
+
+describe('Namespaces, the columns chosen', () => {
+    const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+    const columns = () => screen.getByRole('group', {name: 'Columns'});
+    const box = (name) => within(columns()).getByRole('checkbox', {name});
+    const hide = (keys) => {
+        localStorage.setItem('om3.columns', JSON.stringify({namespaces: keys}));
+        reloadHiddenColumns();
+    };
+    afterEach(() => {
+        vi.mocked(useFitLevel).mockReturnValue(0);
+    });
+
+    test('those of the full table at first, each ticked; the name not to untick', async () => {
+        renderNamespaces();
+        await loaded();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
+            .toEqual([['Name', true, true], ['Objects', true, false], ['Pools', true, false], ['Networks', true, false],
+                ['CPU', true, false], ['Memory', true, false]]);
+        expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (6/6)');
+    });
+
+    test('one unticked, gone, its cells with it; kept in the browser, read back; shown all again', async () => {
+        const {unmount} = renderNamespaces();
+        await loaded();
+        fireEvent.click(box('Networks'));
+        fireEvent.click(box('CPU'));
+        expect(headers()).toEqual(['Name', 'Objects', 'Pools', 'Memory']);
+        expect(within(row('prod')).getAllByRole('cell')).toHaveLength(4);
+        expect(cell('prod', 'Memory')).toHaveTextContent(/^1 GiB/);
+        expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (4/6)');
+        expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({namespaces: ['nets', 'cpu']});
+        unmount();
+        reloadHiddenColumns();
+        renderNamespaces();
+        await loaded();
+        expect(headers()).toEqual(['Name', 'Objects', 'Pools', 'Memory']);
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
+        expect(headers()).toEqual(['Name', 'Objects', 'Pools', 'Networks', 'CPU', 'Memory']);
+        expect(localStorage.getItem('om3.columns')).toBeNull();
+    });
+
+    test('the layout tried again from the widest as the columns change', async () => {
+        renderNamespaces();
+        await loaded();
+        expect(vi.mocked(useFitLevel)).toHaveBeenLastCalledWith(4, expect.anything(), '');
+        fireEvent.click(box('Pools'));
+        fireEvent.click(box('CPU'));
+        expect(vi.mocked(useFitLevel)).toHaveBeenLastCalledWith(4, expect.anything(), 'pools,cpu');
+    });
+
+    test('compact, the claims cell says the figures chosen alone; the objects hidden, no column of them', async () => {
+        vi.mocked(useFitLevel).mockReturnValue(1);
+        hide(['pools', 'cpu', 'objects']);
+        renderNamespaces();
+        await waitFor(() => expect(cell('prod', 'Claims')).toHaveTextContent(/Networks\s*2 addresses/));
+        expect(headers()).toEqual(['Name', 'Claims']);
+        expect([...cell('prod', 'Claims').querySelectorAll('[data-figure]')].map((f) => f.textContent)).toEqual(['Networks', 'Memory']);
+        expect(within(row('prod')).getAllByRole('cell')).toHaveLength(2);
+    });
+
+    test('compact, none of the figures chosen: no claims column; stacked alike; no namespace, the empty row across what is shown', async () => {
+        vi.mocked(useFitLevel).mockReturnValue(1);
+        hide(['pools', 'nets', 'cpu', 'memory']);
+        const {unmount} = renderNamespaces();
+        expect(headers()).toEqual(['Name', 'Objects']);
+        expect(within(row('prod')).getAllByRole('cell')).toHaveLength(2);
+        unmount();
+        vi.mocked(useFitLevel).mockReturnValue(2);
+        // Stacked, the memory alone chosen of the figures.
+        hide(['objects', 'pools', 'nets', 'cpu']);
+        const {unmount: unmountStacked} = renderNamespaces();
+        expect(headers()).toEqual(['Name', 'Claims']);
+        expect(cell('prod', 'Claims').querySelectorAll('[data-figure]')).toHaveLength(1);
+        unmountStacked();
+        useEventStore.setState({objectStatus: {}});
+        renderNamespaces();
+        expect(screen.getByTestId('no-namespaces-message').closest('td')).toHaveAttribute('colspan', '2');
+    });
+
+    test('as cards, the cells chosen alone', async () => {
+        vi.mocked(useFitLevel).mockReturnValue(3);
+        hide(['objects', 'nets']);
+        renderNamespaces();
+        await loaded();
+        expect(within(row('prod')).getAllByRole('cell').map((c) => c.dataset.label)).toEqual(['Name', 'Pools', 'CPU', 'Memory']);
+    });
+
+    test('the column sorted on hidden: sorted on the name again', async () => {
+        renderNamespaces();
+        await loaded();
+        fireEvent.click(screen.getByRole('button', {name: 'Objects'}));
+        expect(names()).toEqual(['prod', 'dev', 'root']);
+        fireEvent.click(box('Objects'));
+        await waitFor(() => expect(names()).toEqual(['dev', 'prod', 'root']));
+        expect(screen.getByRole('columnheader', {name: /^Name/})).toHaveAttribute('aria-sort', 'ascending');
     });
 });
 

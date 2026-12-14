@@ -2,6 +2,7 @@ import useEventStore from './hooks/useEventStore.js';
 import useEventLogStore from './hooks/useEventLogStore.js';
 import {EventSourcePolyfill} from 'event-source-polyfill';
 import {URL_NODE_EVENT, URL_OBJECT} from './config/apiPath.js';
+import {EVENT_STREAM_HEARTBEAT_TIMEOUT} from './config/eventStream.js';
 import logger from './utils/logger.js';
 import {onPageLeave} from './utils/pageLifecycle.js';
 import {authFetch, renewSession} from './services/auth-fetch.js';
@@ -87,6 +88,8 @@ let reconnectTimer = null;
 let loggerReconnectTimer = null;
 let isPageActive = true;
 let flushTimeoutId = null;
+// The flush asked by a full batch, one at a time: {timer, frame} (requestBatchFlush).
+let batchFlush = null;
 let eventCount = 0;
 let isFlushing = false;
 let lastFlushTime = 0;
@@ -251,13 +254,50 @@ const getAndClearBuffers = () => {
     return buffersToFlush;
 };
 
+/** How long a flush asked of the next frame waits at most: a tab hidden before it, none comes. */
+const BATCH_FLUSH_FALLBACK_MS = 100;
+
+const cancelBatchFlush = () => {
+    if (!batchFlush) return;
+    clearTimeout(batchFlush.timer);
+    if (batchFlush.frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(batchFlush.frame);
+    batchFlush = null;
+};
+
+/**
+ * A full batch flushed at once: at the next frame of a visible tab, as soon as can be
+ * in a hidden one, or in Safari. A hidden tab runs no frame: a flush asked of one alone
+ * never ran, the store no longer written, the events piling up, the actions of the
+ * tray waiting for what it never got and ended unknown. Asked once until done, not
+ * once per event; a timer after it, the tab hidden before the frame came.
+ */
+const requestBatchFlush = () => {
+    if (batchFlush) return;
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const byFrame = !isSafari && !hidden && typeof requestAnimationFrame === 'function';
+    const mine = {timer: null, frame: null};
+    const run = () => {
+        if (batchFlush !== mine) return;
+        cancelBatchFlush();
+        flushBuffers();
+    };
+    batchFlush = mine;
+    mine.timer = setTimeout(run, byFrame ? BATCH_FLUSH_FALLBACK_MS : 0);
+    if (byFrame) mine.frame = requestAnimationFrame(run);
+};
+
 const flushBuffers = () => {
     if (!isPageActive || isFlushing) return;
 
     const now = performance.now();
     if (now - lastFlushTime < MIN_FLUSH_INTERVAL) {
+        // Its id let go as it fires: throttled again (a timer may fire a millisecond
+        // early), it schedules the next one, no flush left waiting on one gone.
         if (!flushTimeoutId) {
-            flushTimeoutId = setTimeout(flushBuffers, MIN_FLUSH_INTERVAL - (now - lastFlushTime));
+            flushTimeoutId = setTimeout(() => {
+                flushTimeoutId = null;
+                flushBuffers();
+            }, MIN_FLUSH_INTERVAL - (now - lastFlushTime));
         }
         return;
     }
@@ -270,6 +310,7 @@ const flushBuffers = () => {
         clearTimeout(flushTimeoutId);
         flushTimeoutId = null;
     }
+    cancelBatchFlush();
 
     try {
         const buffersToFlush = getAndClearBuffers();
@@ -442,11 +483,7 @@ const scheduleFlush = () => {
             clearTimeout(flushTimeoutId);
             flushTimeoutId = null;
         }
-        if (isSafari) {
-            setTimeout(flushBuffers, 0);
-        } else {
-            requestAnimationFrame(flushBuffers);
-        }
+        requestBatchFlush();
         return;
     }
 
@@ -500,6 +537,7 @@ const clearBuffers = () => {
         clearTimeout(flushTimeoutId);
         flushTimeoutId = null;
     }
+    cancelBatchFlush();
     eventCount = 0;
     isFlushing = false;
     needsFlush = false;
@@ -603,9 +641,14 @@ const heldInstances = (kind) => {
     return Object.entries(map ?? {}).flatMap(([path, byNode]) => Object.keys(byNode ?? {}).map((node) => [path, node]));
 };
 
-/** The replay of a stream followed: `opened` as it (re)opens, `saw` each instance replayed, `done` at its end. */
-export const replayTracker = (url) => {
-    const scopes = replayScopes(url);
+/**
+ * The replay of a stream followed: `opened` as it (re)opens, `saw` each instance
+ * replayed, `done` at its end. Judged only of the kinds `listened` (all, none given):
+ * one asked and not listened to is replayed unseen, and nothing of it is dropped.
+ */
+export const replayTracker = (url, listened = null) => {
+    const scopes = Object.fromEntries(Object.entries(replayScopes(url))
+        .filter(([kind]) => listened === null || listened.includes(kind)));
     let seen = null;
     return {
         opened: () => {
@@ -743,7 +786,9 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
     clearBuffers();
     Object.assign(buffers, deletions);
     if (Object.values(deletions).some((list) => list.length > 0)) scheduleFlush();
-    const replay = replayTracker(url);
+    // With the deletions of what they update, as the query asks them (createQueryString, claimsQuery).
+    const validApiFilters = withDeletions(filters.filter(f => Object.values(EVENT_TYPES).includes(f)));
+    const replay = replayTracker(url, validApiFilters);
 
     logger.info('🔗 Creating EventSource with URL:', url);
     currentEventSource = new EventSourcePolyfill(url, {
@@ -751,6 +796,7 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
             Authorization: `Bearer ${token}`,
         },
         withCredentials: true,
+        heartbeatTimeout: EVENT_STREAM_HEARTBEAT_TIMEOUT,
     });
 
     // Attach cleanup function for testing
@@ -778,8 +824,6 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
     };
 
     // Add event handlers for all API events in the filters
-    // With the deletions of what they update, as the query asks them (createQueryString, claimsQuery).
-    const validApiFilters = withDeletions(filters.filter(f => Object.values(EVENT_TYPES).includes(f)));
     validApiFilters.forEach(eventType => {
         addEventListener(currentEventSource, eventType, (data) => {
             // Process each event type
@@ -1053,6 +1097,7 @@ export const createLoggerEventSource = (url, token, filters) => {
             Authorization: `Bearer ${token}`,
         },
         withCredentials: true,
+        heartbeatTimeout: EVENT_STREAM_HEARTBEAT_TIMEOUT,
     });
 
     // Attach cleanup function for testing
@@ -1224,7 +1269,8 @@ export const configureEventSource = (token, objectName = null, filters = DEFAULT
     const queryString = createQueryString(filters, objectName, useCache);
     const url = `${URL_NODE_EVENT}?${queryString}`;
     closeEventSource();
-    currentEventSource = createEventSource(url, token, filters);
+    // An object's: every event of it asked (OBJECT_SPECIFIC_FILTERS), each listened to.
+    currentEventSource = createEventSource(url, token, objectName ? OBJECT_SPECIFIC_FILTERS : filters);
 };
 
 export const startEventReception = (token, filters = DEFAULT_FILTERS, objectName = null, useCache = true) => {
@@ -1249,19 +1295,27 @@ let claimsQueued = false;
 
 const validTypes = (filters) => withDeletions(filters.filter(f => Object.values(EVENT_TYPES).includes(f)));
 
-/** The query string and the event types of the union of the claims. */
+/**
+ * The query string and the event types of the union of the claims. The types, those
+ * the query asks, no more, no less: a claim on an object asks every event of it
+ * (OBJECT_SPECIFIC_FILTERS), each listened to, whatever kinds it names. The same
+ * query, the same listeners: a stream kept as the claims change keeps the right ones,
+ * and every instance its replay says is seen (replayTracker), none dropped unheard.
+ */
 export const claimsQuery = (claims) => {
     const queryFilters = new Set();
     const types = new Set();
     for (const {filters, objectName} of claims) {
-        const valid = validTypes(filters);
-        valid.forEach(type => types.add(type));
         if (objectName) {
-            OBJECT_SPECIFIC_FILTERS.forEach(filter => queryFilters.add(
-                `${encodeURIComponent(filter)},path=${encodeURIComponent(objectName)}`
-            ));
+            OBJECT_SPECIFIC_FILTERS.forEach(filter => {
+                types.add(filter);
+                queryFilters.add(`${encodeURIComponent(filter)},path=${encodeURIComponent(objectName)}`);
+            });
         } else {
-            valid.forEach(filter => queryFilters.add(encodeURIComponent(filter)));
+            validTypes(filters).forEach(filter => {
+                types.add(filter);
+                queryFilters.add(encodeURIComponent(filter));
+            });
         }
     }
     const query = `cache=true&replay_done=true&${[...queryFilters].sort().map(filter => `filter=${filter}`).join('&')}`;

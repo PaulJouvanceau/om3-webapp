@@ -31,6 +31,7 @@ import {rangeSelect, withShift} from "../app/range-select";
 import {useShareCheckedRows} from "../app/checked-rows";
 import {useShareListFilters} from "../app/list-filters";
 import {anyOf, useClusterConfigChanges, useNodeConfigChanges} from "../hooks/useLiveChanges";
+import {useColumnChoice} from "./ColumnPicker";
 
 const ZERO_DATE = "0001-01-01T00:00:00Z";
 
@@ -309,12 +310,13 @@ const NodesTable = () => {
     const selectableNodes = shownNodes.filter((node) => nodeReports({
         status: nodeStatus[node], monitor: nodeMonitor[node], stats: nodeStats[node],
     }));
-    // A node a filter hides, or that stops reporting, leaves the selection, as on the other lists.
+    // A node a filter hides, or that stops reporting, leaves the selection, as on the other
+    // lists. Checked again as the selection changes too: none ticked, by a range say, while hidden.
     const selectableKey = selectableNodes.join(",");
     useEffect(() => {
         const kept = new Set(selectableKey.split(","));
         setSelectedNodes((prev) => (prev.every((node) => kept.has(node)) ? prev : prev.filter((node) => kept.has(node))));
-    }, [selectableKey]);
+    }, [selectableKey, selectedNodes]);
 
     const handleSort = (column) => {
         if (sortColumn === column) {
@@ -348,8 +350,31 @@ const NodesTable = () => {
         observer.observe(element);
         return () => observer.disconnect();
     }, []);
+    // The columns chosen, of all the list has, the name ever shown; one hidden or shown
+    // again, the whole table tried again.
+    const allColumns = useMemo(
+        () => nodeColumns(nodeLayout(0)).map((c) => ({key: c.key, label: t(c.labelKey), fixed: c.key === "name"})),
+        [t]
+    );
+    const {hidden, picker} = useColumnChoice("nodes", allColumns);
+    const hiddenKey = hidden.join();
+    // The column sorted on hidden: sorted on the name again, not by what is not seen.
+    useEffect(() => {
+        if (hidden.includes(sortColumn)) {
+            setSortColumn("name");
+            setSortDirection("asc");
+        }
+    }, [hidden, sortColumn]);
+    const firstChoice = useRef(true);
+    useLayoutEffect(() => {
+        if (firstChoice.current) {
+            firstChoice.current = false;
+            return;
+        }
+        setStep(0);
+    }, [hiddenKey]);
     const layout = nodeLayout(step);
-    const columns = nodeColumns(layout);
+    const columns = nodeColumns(layout, hidden);
     // The version most nodes run: a node running another marked, once its column is dropped.
     const version = useMemo(
         () => commonVersion(Object.values(nodeAgent).map((a) => a?.version), nodeAgent[apiNode]?.version),
@@ -417,6 +442,7 @@ const NodesTable = () => {
                             onSearch={(e) => setSearch(e.target.value)}
                             searchLabel={t("common.name")}
                         />
+                        {picker}
                         {/* On a phone, on a line of their own, from its left: as far right as the line
                             left them room, Enroll started off the Filters button over it. */}
                         <div className="ml-auto flex flex-wrap items-center gap-3 max-md:ml-0">{tools("end")}</div>
@@ -484,6 +510,7 @@ const NodesTable = () => {
                                 onOpen={handleOpenNode}
                                 isOpen={panel.sel === nodename}
                                 layout={layout}
+                                hidden={hidden}
                                 commonVersion={version}
                             />
                         ))}
@@ -495,7 +522,12 @@ const NodesTable = () => {
             {hasRail && (
                 <FilterRail
                     label={t("objects.filters.rail")}
-                    head={<div className="flex flex-wrap items-center gap-x-3 gap-y-2">{tools("start")}</div>}
+                    head={(
+                        <>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{tools("start")}</div>
+                            <div>{picker}</div>
+                        </>
+                    )}
                     search={search}
                     onSearch={(e) => setSearch(e.target.value)}
                     searchLabel={t("common.name")}

@@ -7,6 +7,7 @@ import Resources, {resourceColumns, resourceLayout} from '../Resources';
 import {toLine} from '../../app/resource-lines';
 import useEventStore from '../../hooks/useEventStore.js';
 import {useMenuState} from '../../hooks/useSidebarAlerts';
+import {reloadHiddenColumns} from '../../ui/components/column-choice';
 
 const {mockRetain, mockRelease} = vi.hoisted(() => ({mockRetain: vi.fn(), mockRelease: vi.fn()}));
 vi.mock('../../eventSourceManager', () => ({
@@ -66,6 +67,8 @@ describe('Resources', () => {
 
     afterEach(() => {
         localStorage.clear();
+        // The columns chosen, kept for the page: none of a test to the next.
+        reloadHiddenColumns();
         vi.useRealTimers();
     });
 
@@ -446,6 +449,84 @@ describe('Resources', () => {
         await waitFor(() => expect(listFilters()?.applied.contains).toEqual({text: 'dns'}));
         view.unmount();
         expect(listFilters()).toBeNull();
+    });
+
+    describe('the columns chosen', () => {
+        const headers = () => within(table()).getAllByRole('columnheader').slice(1).map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+        const columns = () => screen.getByRole('group', {name: 'Columns'});
+        const box = (name) => within(columns()).getByRole('checkbox', {name});
+
+        test('every column at first, each ticked; the object and the resource not to untick', async () => {
+            renderView();
+            await waitFor(() => expect(rows()).toHaveLength(4));
+            expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Type', 'Status', 'Flags', 'Label']);
+            expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
+                .toEqual([['Object', true, true], ['Node', true, false], ['Resource', true, true], ['Type', true, false],
+                    ['Status', true, false], ['Flags', true, false], ['Label', true, false]]);
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (7/7)');
+        });
+
+        test('one unticked, gone, its cells with it; the count said; kept for the page in the browser, shown all again', async () => {
+            const {unmount} = renderView();
+            await waitFor(() => expect(rows()).toHaveLength(4));
+            fireEvent.click(box('Flags'));
+            fireEvent.click(box('Type'));
+            expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Status', 'Label']);
+            expect(rows()[0]).toEqual(['ns1/svc/web', 'n1', 'container#1', 'upup', '']);
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (5/7)');
+            expect(JSON.parse(localStorage.getItem('om3.columns'))).toEqual({resources: ['flags', 'type']});
+            unmount();
+            // Opened again, read back from the browser.
+            reloadHiddenColumns();
+            renderView();
+            await waitFor(() => expect(rows()).toHaveLength(4));
+            expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Status', 'Label']);
+            fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
+            expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Type', 'Status', 'Flags', 'Label']);
+            expect(localStorage.getItem('om3.columns')).toBeNull();
+        });
+
+        test('the node or the type hidden: no badge either, the room lacking', async () => {
+            localStorage.setItem('om3.columns', JSON.stringify({resources: ['node', 'type']}));
+            reloadHiddenColumns();
+            const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(2000);
+            const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+            try {
+                renderView();
+                await waitFor(() => expect(rows()).toHaveLength(4));
+                expect(headers()).toEqual(['Object', 'Resource', 'Status']);
+                expect(rows()[0]).toEqual(['ns1/svc/web', 'container#1', 'upup']);
+            } finally {
+                scroll.mockRestore();
+                client.mockRestore();
+            }
+        });
+
+        test('the column sorted on hidden: sorted on the object again', async () => {
+            renderView();
+            await waitFor(() => expect(rows()).toHaveLength(4));
+            fireEvent.click(within(table()).getByRole('button', {name: 'Status'}));
+            expect(rows().map((r) => r[4])).toEqual(['downdown', 'upup', 'upup', 'warnwarnnot provisioned']);
+            fireEvent.click(box('Status'));
+            expect(rows().map((r) => `${r[0]} ${r[1]} ${r[2]}`)).toEqual([
+                'ns1/svc/web n1 container#1', 'ns1/svc/web n1 fs#1', 'ns1/svc/web n2 fs#1', 'system/svc/dns n2 ip#0',
+            ]);
+        });
+
+        test('a key kept of a column gone, or of a fixed one, ignored; storage unreadable, every column', async () => {
+            localStorage.setItem('om3.columns', JSON.stringify({resources: ['object', 'gone', 'label']}));
+            reloadHiddenColumns();
+            const {unmount} = renderView();
+            await waitFor(() => expect(rows()).toHaveLength(4));
+            expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Type', 'Status', 'Flags']);
+            expect(document.querySelector('[data-column-picker] summary')).toHaveTextContent('Columns (6/7)');
+            unmount();
+            localStorage.setItem('om3.columns', '{not json');
+            reloadHiddenColumns();
+            renderView();
+            await waitFor(() => expect(rows()).toHaveLength(4));
+            expect(headers()).toEqual(['Object', 'Node', 'Resource', 'Type', 'Status', 'Flags', 'Label']);
+        });
     });
 
     describe('scaled down to its room', () => {

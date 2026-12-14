@@ -6,8 +6,8 @@ import {PeekPanel} from '../PeekPanel';
 
 // The record contents, tested on their own: here, what each panel hands them.
 vi.mock('../ObjectDetails', () => ({
-    default: ({path, embedded}) => (
-        <div data-testid="object-details" data-embedded={String(embedded)}>{path}</div>
+    default: ({path, embedded, overview}) => (
+        <div data-testid="object-details" data-embedded={String(embedded)}>{path}{overview}</div>
     ),
 }));
 // The board is tested on its own: here, what a click on the value of a resource on a node opens.
@@ -284,6 +284,43 @@ describe('record panels', () => {
         renderPeek(`/objects?peek=${peek}`);
         const panel = screen.getByRole('dialog', {name: new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))});
         expect(within(panel).getByTestId(testId)).toHaveTextContent(content);
+    });
+
+    test.each([
+        ['system/pool/tank', ['Overview', 'Volumes', 'Configuration', 'Logs', 'Events'], 'pool-overview', 'Volumes', 'pool-volumes'],
+        ['system/network/back', ['Overview', 'Addresses', 'Configuration', 'Logs', 'Events'], 'network-overview', 'Addresses', 'network-details'],
+        ['system/array/pure', ['Overview', 'Configuration', 'Logs', 'Events'], 'array-overview', null, null],
+        ['usecases/store/demo', ['Overview', 'Snapshots', 'Configuration', 'Logs', 'Events'], 'store-overview', 'Snapshots', 'store-snapshots'],
+    ])('%s, an object defining what the cluster offers: the overview of it, with its actions; its own tabs, its configuration, logs and events', (path, tabs, overview, second, secondId) => {
+        // A store, named by its object; the others, by their name.
+        renderPeek(`/objects?peek=object:${path}`);
+        const panel = screen.getByRole('dialog', {name: path});
+        const name = path.split('/')[2];
+        expect(within(panel).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(tabs);
+        expect(within(panel).queryByTestId('object-status')).not.toBeInTheDocument();
+        // The details of the object, its actions in the title bar, the overview of what it defines in them.
+        const details = within(panel).getByTestId('object-details');
+        expect(details).toHaveAttribute('data-embedded', 'true');
+        expect(within(details).getByTestId(overview)).toHaveTextContent(name);
+        if (second) {
+            fireEvent.click(within(panel).getByRole('tab', {name: second}));
+            expect(within(panel).getByTestId(secondId)).toHaveTextContent(name);
+        }
+        fireEvent.click(within(panel).getByRole('tab', {name: 'Configuration'}));
+        expect(within(panel).getByTestId('object-config')).toHaveTextContent(path);
+    });
+
+    test('a store object: the snapshots of the store it defines, not those of a service', () => {
+        renderPeek('/objects?peek=object:usecases/store/demo&peektab=snapshots');
+        const panel = screen.getByRole('dialog', {name: 'usecases/store/demo'});
+        expect(within(panel).getByTestId('store-snapshots')).toHaveTextContent(/^usecases\/store\/demo$/);
+    });
+
+    test('a switch object: no overview of its own, its configuration, logs and events', () => {
+        renderPeek('/objects?peek=object:system/switch/sw1');
+        const panel = screen.getByRole('dialog', {name: 'system/switch/sw1'});
+        expect(within(panel).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Configuration', 'Logs', 'Events']);
+        expect(within(panel).getByTestId('object-details')).toHaveTextContent(/^system\/switch\/sw1$/);
     });
 
     test('a namespace opens on its usage, its configuration on a tab of its own', () => {

@@ -18,6 +18,7 @@ export const GLOSSARY_GROUPS = [
     terms: [
       "avail",
       "overall",
+      "statusGroup",
       "provisioned",
       "frozen",
       "monitor",

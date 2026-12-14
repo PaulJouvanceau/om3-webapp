@@ -1,5 +1,5 @@
 import i18n from '../../i18n';
-import {actionLabel, NODE_ACTIONS, OBJECT_ACTIONS, INSTANCE_ACTIONS, RESOURCE_ACTIONS, objectActionsFor, isKeyKindAction, instanceActionsFor} from '../actions';
+import {actionLabel, NODE_ACTIONS, OBJECT_ACTIONS, INSTANCE_ACTIONS, RESOURCE_ACTIONS, objectActionsFor, isKeyKindAction, instanceActionsFor, CLUSTER_INSTANCE_ACTIONS, CLUSTER_OBJECT_ACTIONS} from '../actions';
 
 describe('actionLabel', () => {
     afterEach(async () => {
@@ -79,12 +79,24 @@ describe('objectActionsFor the key kinds', () => {
     });
 });
 
+describe('objectActionsFor, the cluster object', () => {
+    test('the cluster object: freeze and unfreeze alone, the actions it cannot take left out, not greyed', () => {
+        expect(objectActionsFor('ccfg').map((a) => a.name)).toEqual(CLUSTER_OBJECT_ACTIONS);
+        expect(CLUSTER_OBJECT_ACTIONS).toEqual(['freeze', 'unfreeze']);
+    });
+});
+
 describe('instanceActionsFor', () => {
     const names = (kind) => instanceActionsFor(kind).map((a) => a.name);
 
     test('the keys installed again: an action of the cfg, sec and usr instances alone', () => {
         for (const kind of ['cfg', 'sec', 'usr']) expect(names(kind)).toContain('key install');
         for (const kind of ['svc', 'vol', 'registry', 'store']) expect(names(kind)).not.toContain('key install');
+    });
+
+    test('the instance of the cluster object, its node: freeze and unfreeze alone, never a shutdown or a reboot', () => {
+        expect(names('ccfg')).toEqual(['freeze', 'unfreeze']);
+        expect(names('ccfg')).toEqual(CLUSTER_INSTANCE_ACTIONS);
     });
 
     test('the actions of every kind kept, for a service as for a datastore', () => {

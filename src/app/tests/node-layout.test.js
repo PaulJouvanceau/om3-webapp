@@ -12,6 +12,13 @@ describe('nodeLayout and nodeColumns', () => {
         expect(keys(4)).toEqual(['name', 'state', 'metrics', 'bootedAt', 'updatedAt']);
         expect(keys(5)).toEqual(['name', 'state', 'metrics']);
     });
+
+    test('the columns hidden left out; grouped, the figures sorted by the first shown, none shown no column', () => {
+        const columns = (step, hidden) => nodeColumns(nodeLayout(step), hidden).map((c) => c.key);
+        expect(columns(0, ['state', 'labels', 'booted_at'])).toEqual(['name', 'score', 'load_15m', 'mem_avail', 'swap_avail', 'version', 'env', 'updated_at']);
+        expect(columns(4, ['score'])).toEqual(['name', 'state', 'load_15m', 'booted_at', 'updated_at']);
+        expect(columns(5, ['score', 'load_15m', 'mem_avail', 'swap_avail'])).toEqual(['name', 'state']);
+    });
 });
 
 describe('commonVersion', () => {

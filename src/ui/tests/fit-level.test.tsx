@@ -8,9 +8,9 @@ let room = 0;
 let widths: number[] = [];
 let resized: () => void = () => undefined;
 
-function Probe() {
+function Probe({ again }: { again?: string }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const level = useFitLevel(3, scroller);
+  const level = useFitLevel(3, scroller, again);
   return (
     <div ref={scroller} data-room="">
       <table data-level={level}>
@@ -71,6 +71,38 @@ describe("useFitLevel", () => {
     resize(800);
     expect(level()).toBe("1");
     resize(1200);
+    expect(level()).toBe("0");
+  });
+
+  test("tried again from the widest once `again` changes: the widths kept were of another table", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+
+        observe() {}
+
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.room !== undefined ? room : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.tagName === "TABLE" ? widths[Number(this.dataset.level)] ?? 0 : 0;
+    });
+    widths = [1200, 800, 300];
+    room = 1000;
+    const { rerender } = render(<Probe again="" />);
+    expect(level()).toBe("1");
+    // A column hidden: the widest fits now, no resize telling it.
+    widths = [900, 700, 300];
+    rerender(<Probe again="type" />);
+    expect(level()).toBe("0");
+    // The same key again: kept.
+    rerender(<Probe again="type" />);
     expect(level()).toBe("0");
   });
 

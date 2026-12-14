@@ -14,6 +14,7 @@ import useSidebarAlerts, {
     SIDEBAR_USAGE_REFRESH_MS,
 } from '../useSidebarAlerts';
 import {URL_NETWORK, URL_POOL} from '../../config/apiPath.js';
+import {EVENT_STREAM_HEARTBEAT_TIMEOUT} from '../../config/eventStream.js';
 import {endSession} from '../../app/session-end';
 import useEventStore from '../useEventStore.js';
 import logger from '../../utils/logger.js';
@@ -272,6 +273,8 @@ describe('useSidebarAlerts', () => {
             expect(sources[0].url).toContain(`filter=${filter}`);
         }
         expect(sources[0].options.headers.Authorization).toBe('Bearer tok');
+        // Not closed at the polyfill's default 45s of a quiet stream: the daemon sends no keepalive.
+        expect(sources[0].options.heartbeatTimeout).toBe(EVENT_STREAM_HEARTBEAT_TIMEOUT);
     });
 
     test('hands every orchestration of the cluster to the actions tray, those running read once open', async () => {

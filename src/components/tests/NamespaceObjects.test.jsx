@@ -1,9 +1,10 @@
 import React from 'react';
-import {render, screen, fireEvent, waitFor, within} from '@testing-library/react';
+import {cleanup, render, screen, fireEvent, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, useLocation} from 'react-router-dom';
 import {vi} from 'vitest';
 import {NamespaceObjects, useNamespaceObjectTabs} from '../NamespaceObjects';
 import useEventStore from '../../hooks/useEventStore';
+import {clearGrants} from '../../hooks/useGrants';
 
 // The name of a menu entry: its label, without what it does under it.
 const entryName = (item) => (item.getAttribute('aria-labelledby')
@@ -170,5 +171,119 @@ describe('NamespaceObjects', () => {
         fireEvent.click(all);
         expect(screen.getByRole('checkbox', {name: 'Select object prod/svc/api'})).not.toBeChecked();
         expect(screen.getByText('Select objects to act on them')).toBeInTheDocument();
+    });
+
+    describe('the pools and the networks of the system namespace', () => {
+        const SYSTEM = {
+            'system/svc/dns': {avail: 'up', orchestrate: 'ha', topology: 'flex'},
+            'system/pool/webapp-demo': {scope: ['n1'], orchestrate: 'no', topology: 'failover'},
+            'system/pool/gone': {scope: ['n1']},
+            'system/network/webapp-demo': {scope: ['n1']},
+        };
+        const POOLS = {items: [{name: 'webapp-demo', path: 'system/pool/webapp-demo', type: 'directory', volume_count: 2, size: 200, used: 50, head: '/srv/pool'}]};
+        const NETWORKS = {items: [{name: 'webapp-demo', path: 'system/network/webapp-demo', type: 'bridge', network: '10.99.0.0/24', size: 256, used: 128}]};
+        const renderSystem = (list) => render(
+            <MemoryRouter>
+                <NamespaceObjects namespace="system" list={list}/>
+            </MemoryRouter>,
+        );
+        beforeEach(() => {
+            useEventStore.setState({objectStatus: structuredClone(SYSTEM), objectInstanceStatus: {}, instanceMonitor: {}});
+            global.fetch = vi.fn(async (url) => new Response(JSON.stringify(String(url).endsWith('/api/pool') ? POOLS
+                : String(url).endsWith('/api/network') ? NETWORKS : {}), {status: 200}));
+        });
+        const reads = (path) => global.fetch.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+
+        test('a tab each, in the namespace holding some only', () => {
+            render(<Tabs namespace="system"/>);
+            expect(screen.getAllByRole('listitem').map((li) => li.textContent))
+                .toEqual(['Services1', 'Volumes0', 'Configs0', 'Secrets0', 'Pools2', 'Networks1']);
+        });
+
+        test('the pools: their type, volumes, usage and head as the pools list says them; no orchestrate, topology nor status', async () => {
+            renderSystem('pools');
+            expect(headers()).toEqual(['Object', 'Type', 'Volume count', 'Usage', 'Head']);
+            await waitFor(() => expect(rows().map(texts)).toEqual([
+                ['gone', '–', '–', 'N/A', '–'],
+                ['webapp-demo', 'directory', '2', '25.0%', '/srv/pool'],
+            ]));
+            expect(reads('/api/pool')).toBeGreaterThan(0);
+            expect(reads('/api/network')).toBe(0);
+        });
+
+        test('the networks: their type, range and usage', async () => {
+            renderSystem('networks');
+            expect(headers()).toEqual(['Object', 'Type', 'Network', 'Usage']);
+            await waitFor(() => expect(rows().map(texts)).toEqual([['webapp-demo', 'bridge', '10.99.0.0/24', '50.0%']]));
+            expect(reads('/api/pool')).toBe(0);
+        });
+
+        test('the services of the namespace read neither', async () => {
+            renderSystem('services');
+            await waitFor(() => expect(rows()).toHaveLength(1));
+            expect(reads('/api/pool')).toBe(0);
+            expect(reads('/api/network')).toBe(0);
+        });
+
+        test('selected, deleted, purged or aborted', async () => {
+            renderSystem('pools');
+            fireEvent.click(screen.getByRole('checkbox', {name: 'Select all the Pools'}));
+            expect(screen.getByText('2 selected')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', {name: 'Actions'}));
+            const enabled = within(await screen.findByRole('menu')).getAllByRole('menuitem').filter((item) => !item.disabled);
+            expect(enabled.map((item) => entryName(item).trim())).toEqual(['Abort', 'Delete', 'Purge']);
+        });
+    });
+});
+
+describe('NamespaceObjects, the arrays of the system namespace', () => {
+    const SYSTEM = {
+        'system/svc/dns': {avail: 'up', orchestrate: 'ha', topology: 'flex'},
+        'system/array/xt': {scope: ['n1'], orchestrate: 'no', topology: 'failover'},
+    };
+    const ARRAYS = {items: [{name: 'xt', path: 'system/array/xt', type: 'pure'}]};
+    const CLUSTER = '[pool#p1]\ntype = pure\narray = xt\n';
+    const XT = '[DEFAULT]\ntype = pure\nurl = https://xt.example\nclient_id = app\n';
+    const renderSystem = (list) => render(
+        <MemoryRouter>
+            <NamespaceObjects namespace="system" list={list}/>
+        </MemoryRouter>,
+    );
+    const reads = (path) => global.fetch.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+    beforeEach(() => {
+        clearGrants();
+        useEventStore.setState({objectStatus: structuredClone(SYSTEM), objectInstanceStatus: {}, instanceMonitor: {}});
+        global.fetch = vi.fn(async (url) => {
+            const u = String(url);
+            const body = u.endsWith('/api/array') ? JSON.stringify(ARRAYS)
+                : u.endsWith('/auth/whoami') ? JSON.stringify({grant: {root: null}})
+                : u.startsWith('/api/cluster/config/file') ? CLUSTER
+                : u.includes('/system/array/xt/config/file') ? XT : '{}';
+            return new Response(body, {status: 200});
+        });
+    });
+    afterEach(() => clearGrants());
+
+    test('a tab, in the namespace holding some only', () => {
+        render(<Tabs namespace="system"/>);
+        expect(screen.getAllByRole('listitem').map((li) => li.textContent))
+            .toEqual(['Services1', 'Volumes0', 'Configs0', 'Secrets0', 'Arrays1']);
+        cleanup();
+        render(<Tabs namespace="prod"/>);
+        expect(screen.queryByText(/^Arrays/)).not.toBeInTheDocument();
+    });
+
+    test('the arrays: their type, endpoint, user, pools and keys, as the Objects page shows them', async () => {
+        renderSystem('arrays');
+        expect(headers()).toEqual(['Object', 'Type', 'Reached at', 'Username', 'Pools', 'Keys']);
+        await waitFor(() => expect(rows().map(texts)).toEqual([['xt', 'pure', 'https://xt.example', 'app', 'p1', '–']]));
+        expect(reads('/api/array')).toBeGreaterThan(0);
+    });
+
+    test('not root: nothing asked of the arrays, dashes', async () => {
+        global.fetch.mockImplementation(async (url) => new Response(String(url).endsWith('/auth/whoami') ? JSON.stringify({grant: {}}) : '{}', {status: 200}));
+        renderSystem('arrays');
+        await waitFor(() => expect(rows().map(texts)).toEqual([['xt', '–', '–', '–', '–', '–']]));
+        expect(reads('/api/array')).toBe(0);
     });
 });

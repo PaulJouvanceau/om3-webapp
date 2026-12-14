@@ -7,6 +7,7 @@ import {listFilters, listFiltersEntry} from '../../app/list-filters';
 import {axe} from 'vitest-axe';
 import Objects, {PROPERTY_COLUMNS, orderObjects} from '../Objects';
 import i18n from '../../i18n';
+import {reloadHiddenColumns} from '../../ui/components/column-choice';
 
 // ── Hoisted mock variables ─────────────────────────────────────────────
 const {
@@ -346,8 +347,8 @@ describe('Objects Component', () => {
     test('initial render and data fetch', async () => {
         const {unmount} = setup();
         await waitForLoad();
-        expect(screen.getByText('Status')).toBeInTheDocument();
-        expect(screen.getByText('Object')).toBeInTheDocument();
+        expect(screen.getByRole('columnheader', {name: /^Status/})).toBeInTheDocument();
+        expect(screen.getByRole('columnheader', {name: /^Object/})).toBeInTheDocument();
         expect(screen.getByRole('table')).toBeInTheDocument();
         expect(mockRetainEventReception).toHaveBeenCalledWith('mock-token', expect.any(Array));
         // The instances of a node dropped are deleted: the list hears it, for its "?".
@@ -772,6 +773,26 @@ describe('Objects Component', () => {
         expect(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/test2'})).not.toBeChecked();
     });
 
+    test('a range after a filter hid an object ticked before: the hidden object not ticked again, nor acted on', async () => {
+        setup();
+        await waitForLoad();
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/unprovisioned'}));
+        // The anchor, the selection then both.
+        selectRow('test-ns/svc/test1');
+        expect(screen.getByText('2 selected')).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'svc/test'}});
+        await waitFor(() => expect(screen.queryByRole('checkbox', {name: 'Select object test-ns/svc/unprovisioned'})).toBeNull());
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/test4'}), {shiftKey: true});
+        // Every one selected shown and ticked: none hidden among them.
+        const ticked = rowCheckboxes().filter((c) => c.checked).length;
+        expect(ticked).toBeGreaterThan(1);
+        expect(screen.getByText(`${ticked} selected`)).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: ''}});
+        await waitFor(() => expect(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/unprovisioned'})).toBeInTheDocument());
+        expect(screen.getByRole('checkbox', {name: 'Select object test-ns/svc/unprovisioned'})).not.toBeChecked();
+    });
+
     test('actions menu opens and lists actions', async () => {
         setup();
         await waitForLoad();
@@ -1038,7 +1059,7 @@ describe('Objects Component', () => {
             setup({}, '?list=configs&namespace=test-ns');
             await waitForLoad();
             const link = screen.getByRole('link', {name: 'New object'});
-            expect(link).toHaveAttribute('href', '/create?kind=cfg&ns=test-ns');
+            expect(link).toHaveAttribute('href', '/create?kind=cfg&ns=test-ns&only=kind');
             // A plain link: a middle-click, or Ctrl, opens it in a new tab.
             expect(link.tagName).toBe('A');
         });
@@ -1047,6 +1068,18 @@ describe('Objects Component', () => {
             setup({}, '?list=any');
             await waitForLoad();
             expect(screen.getByRole('link', {name: 'New object'})).toHaveAttribute('href', '/create?kind=svc&ns=root');
+        });
+
+        test.each([['services', 'svc'], ['volumes', 'vol'], ['configs', 'cfg'], ['secrets', 'sec'], ['registries', 'registry']])('from the %s, a %s alone, in the namespace filtered on', async (tab, kind) => {
+            setup({}, `?list=${tab}&namespace=test-ns`);
+            await waitForLoad();
+            expect(screen.getByRole('link', {name: 'New object'})).toHaveAttribute('href', `/create?kind=${kind}&ns=test-ns&only=kind`);
+        });
+
+        test('from the users, a user of the system namespace alone, whatever namespace filtered on', async () => {
+            setup({}, '?list=users&namespace=test-ns');
+            await waitForLoad();
+            expect(screen.getByRole('link', {name: 'New object'})).toHaveAttribute('href', '/create?kind=usr&ns=system&only=kind');
         });
     });
 
@@ -1529,7 +1562,8 @@ describe('Objects Component', () => {
             // Its progress, the actions tray says: no message of its own.
             await waitFor(() => expect(mockForceFlush).toHaveBeenCalled());
             expect(screen.queryByRole('status', {name: /requested/i})).not.toBeInTheDocument();
-            expect(screen.queryByRole('checkbox', {checked: true})).not.toBeInTheDocument();
+            // No row left selected (the columns chosen, ticked, are not rows).
+            expect(within(screen.getByRole('table', {name: 'Objects'})).queryByRole('checkbox', {checked: true})).not.toBeInTheDocument();
         });
 
         test('unfreeze succeeds on frozen object', async () => {
@@ -1870,7 +1904,7 @@ describe('Objects Component', () => {
             expect(tray()).toContainEqual(['start', 'test-ns/vol/v1', 'refused', 'left out: a vol does not take this action']);
         });
 
-        test('the namespace configuration, selected with the objects of its namespace, left out of their action', async () => {
+        test('the namespace configuration, hidden behind the objects of its namespace, never selected with them', async () => {
             setup({
                 objectStatus: {
                     ...defaultState.objectStatus,
@@ -1880,9 +1914,10 @@ describe('Objects Component', () => {
             await waitForLoad();
             selectRow('test-ns/svc/test1');
             act(() => {
-                // Its row not shown: selected as the tick of its namespace selects it.
+                // Its row not shown: the tick of its namespace selects its rows alone.
                 fireEvent.click(screen.getByRole('checkbox', {name: 'Select the objects of test-ns'}));
             });
+            expect(screen.getByRole('checkbox', {name: 'Select the objects of test-ns'})).toBeChecked();
             openActionsMenu();
             await clickMenuItem('Freeze');
             await confirmDialog();
@@ -2264,6 +2299,53 @@ describe('Objects Component', () => {
             fireEvent.click(prod);
             expect(screen.getByText('1 selected')).toBeInTheDocument();
             expect(within(objectRow('dev/svc/x')).getByRole('checkbox')).toBeChecked();
+        });
+    });
+
+    describe('the configuration of a namespace in a selection', () => {
+        const wide = {isWideScreen: true, isMobile: false};
+        const box = (ns) => screen.getByRole('checkbox', {name: `Select the objects of ${ns}`});
+
+        test('hidden behind its objects: its line selects them alone, all of them unticked none left selected', async () => {
+            setup({objectStatus: {
+                'prod/nscfg/namespace': {avail: 'n/a'}, 'prod/svc/a': {avail: 'up'}, 'dev/svc/x': {avail: 'up'},
+            }, objectInstanceStatus: {}}, '?list=any', wide);
+            await waitForLoad();
+            fireEvent.click(box('prod'));
+            expect(screen.getByText('1 selected')).toBeInTheDocument();
+            expect(box('prod')).toBeChecked();
+            fireEvent.click(within(objectRow('prod/svc/a')).getByRole('checkbox'));
+            expect(screen.queryByText(/selected/)).toBeNull();
+            expect(box('prod')).not.toBeChecked();
+            expect(box('prod').indeterminate).toBe(false);
+        });
+
+        test('select all: every namespace line ticked, none mixed by a configuration it hides', async () => {
+            setup({objectStatus: {
+                'prod/nscfg/namespace': {avail: 'n/a'}, 'prod/svc/a': {avail: 'up'}, 'dev/svc/x': {avail: 'up'},
+            }, objectInstanceStatus: {}}, '?list=any', wide);
+            await waitForLoad();
+            fireEvent.click(screen.getByRole('checkbox', {name: 'Select all objects'}));
+            expect(screen.getByText('2 selected')).toBeInTheDocument();
+            for (const ns of ['prod', 'dev']) {
+                expect(box(ns)).toBeChecked();
+                expect(box(ns).indeterminate).toBe(false);
+            }
+        });
+
+        test('alone in its namespace: its line stands for it and selects it; objects appearing beside it, let go', async () => {
+            const alone = {objectStatus: {'prod/nscfg/namespace': {avail: 'n/a'}, 'dev/svc/x': {avail: 'up'}}, objectInstanceStatus: {}};
+            const {rerender} = setup(alone, '?list=any', wide);
+            await waitForLoad();
+            fireEvent.click(box('prod'));
+            expect(screen.getByText('1 selected')).toBeInTheDocument();
+            expect(box('prod')).toBeChecked();
+            const grown = {...defaultState, objectInstanceStatus: {}, objectStatus: {...alone.objectStatus, 'prod/svc/a': {avail: 'up'}}};
+            useEventStore.mockImplementation((sel) => sel(grown));
+            useEventStore.getState.mockReturnValue(grown);
+            rerender(<MemoryRouter><Objects/></MemoryRouter>);
+            await waitFor(() => expect(screen.queryByText(/selected/)).toBeNull());
+            expect(box('prod')).not.toBeChecked();
         });
     });
 
@@ -2838,5 +2920,440 @@ describe('Objects, the less common paths', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Close panel'}));
         await waitFor(() => expect(screen.queryByTestId('object-panel')).toBeNull());
         expect(screen.getByTestId('router-search')).not.toHaveTextContent('sel=');
+    });
+});
+
+describe('Objects, the columns chosen', () => {
+    const WIDE = {isWideScreen: true, isMobile: false};
+    const NARROW = {isWideScreen: false, isMobile: true};
+    const table = () => screen.getByRole('table', {name: 'Objects'});
+    const headers = () => within(table()).getAllByRole('columnheader').slice(1).map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+    const columns = () => screen.getByRole('group', {name: 'Columns'});
+    const box = (name) => within(columns()).getByRole('checkbox', {name});
+    const summary = () => document.querySelector('[data-column-picker] summary');
+    const kept = () => localStorage.getItem('om3.columns');
+    // The cells of every row of the table, the namespace lines' spanned, as many as the header has.
+    const widths = () => within(table()).getAllByRole('row').slice(1)
+        .map((row) => [...row.children].reduce((n, cell) => n + (cell.colSpan || 1), 0));
+
+    beforeEach(() => {
+        // The token the page reads, and what the browser keeps of the columns.
+        Storage.prototype.getItem = function getItem(key) {
+            return key === 'authToken' ? 'mock-token' : originalGetItem.call(this, key);
+        };
+    });
+
+    afterEach(() => {
+        localStorage.removeItem('om3.columns');
+        // The columns chosen, kept for the page: none of a test to the next.
+        reloadHiddenColumns();
+    });
+
+    test('every column at first, each ticked; the object not to untick; those of the width alone offered', async () => {
+        setup({}, '', WIDE);
+        await waitForLoad();
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology', 'Status', 'node1', 'node2']);
+        expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked, c.disabled]))
+            .toEqual([['Object', true, true], ['Orchestrate', true, false], ['Topology', true, false],
+                ['Status', true, false], ['Nodes', true, false]]);
+        expect(summary()).toHaveTextContent('Columns (5/5)');
+        cleanup();
+        // Narrow, the orchestrate and the topology the badge by the path, the instances up a
+        // column of its own, no nodes: those offered, the up there alone.
+        setup({}, '', NARROW);
+        await waitForLoad();
+        expect(headers()).toEqual(['Object', 'Up', 'Status']);
+        expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+            .toEqual(['Object', 'Orchestrate', 'Topology', 'Up', 'Status']);
+    });
+
+    test('one unticked, gone, its cells with it; the count said; kept for the list in the browser, shown all again', async () => {
+        const {unmount} = setup({}, '', WIDE);
+        await waitForLoad();
+        fireEvent.click(box('Status'));
+        fireEvent.click(box('Nodes'));
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology']);
+        expect(rowCells(objectRow('test-ns/svc/test1'))).toHaveLength(4);
+        expect(new Set(widths())).toEqual(new Set([4]));
+        expect(summary()).toHaveTextContent('Columns (3/5)');
+        expect(JSON.parse(kept())).toEqual({'objects.services': ['status', 'nodes']});
+        unmount();
+        // Opened again, read back from the browser; All, of the same columns, the same choice.
+        reloadHiddenColumns();
+        setup({}, '?list=any', WIDE);
+        await waitForLoad();
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology']);
+        fireEvent.click(within(columns()).getByRole('button', {name: 'Reset to default columns'}));
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Topology', 'Status', 'node1', 'node2']);
+        // The gap before the nodes a cell of its own.
+        expect(new Set(widths())).toEqual(new Set([8]));
+        expect(kept()).toBeNull();
+    });
+
+    test('a list of other columns, a choice of its own', async () => {
+        setup({objectStatus: {'ns/vol/v': {avail: 'up', topology: 'failover'}}, objectInstanceStatus: {}}, '?list=volumes', WIDE);
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+            .toEqual(['Object', 'Topology', 'Size', 'Used', 'Status', 'Nodes']);
+        fireEvent.click(box('Used'));
+        expect(headers()).toEqual(['Object', 'Topology', 'Size', 'Status']);
+        expect(JSON.parse(kept())).toEqual({'objects.volumes': ['used']});
+        cleanup();
+        setup({objectStatus: {'ns/sec/s': {avail: 'n/a'}}, objectInstanceStatus: {}}, '?list=secrets', WIDE);
+        await waitForLoad();
+        expect(headers()).toEqual(['Object', 'Keys', 'Size', 'Shared with']);
+        fireEvent.click(box('Shared with'));
+        expect(headers()).toEqual(['Object', 'Keys', 'Size']);
+        expect(rowCells(objectRow('ns/sec/s'))).toHaveLength(4);
+        expect(JSON.parse(kept())).toEqual({'objects.volumes': ['used'], 'objects.keys': ['share']});
+    });
+
+    test('narrow, the orchestrate or the topology hidden: gone from the badge by the path too; the up hidden, its column', async () => {
+        setup({objectStatus: {'ns/svc/fo': {avail: 'up', orchestrate: 'ha', topology: 'failover', up_instances_count: 1}}, objectInstanceStatus: {}},
+            '', NARROW);
+        await waitForLoad();
+        const badge = () => rowCells(objectRow('ns/svc/fo'))[1].querySelector('[data-mark="orchestrate"]');
+        expect(badge()).toHaveAccessibleName('Orchestrate: ha, Topology: failover');
+        fireEvent.click(box('Orchestrate'));
+        expect(badge()).toHaveAccessibleName('Topology: failover');
+        expect(badge()).toHaveTextContent('failover');
+        fireEvent.click(box('Topology'));
+        expect(badge()).toBeNull();
+        fireEvent.click(box('Up'));
+        expect(headers()).toEqual(['Object', 'Status']);
+        expect(rowCells(objectRow('ns/svc/fo'))).toHaveLength(3);
+    });
+
+    test('the column sorted on hidden: sorted on the object again, and still once shown back', async () => {
+        setup({}, '', WIDE);
+        await waitForLoad();
+        const header = (name) => within(table()).getByRole('button', {name: new RegExp(`^${name}`)}).closest('th');
+        fireEvent.click(within(header('Status')).getByRole('button'));
+        expect(objectNamesInOrder()[0]).toBe('test-ns/svc/test2');
+        fireEvent.click(box('Status'));
+        expect(header('Object')).toHaveAttribute('aria-sort', 'ascending');
+        expect(objectNamesInOrder()[0]).toBe('root/svc/test3');
+        fireEvent.click(box('Status'));
+        expect(header('Status')).toHaveAttribute('aria-sort', 'none');
+        expect(objectNamesInOrder()[0]).toBe('root/svc/test3');
+        // An instance's column, the nodes hidden.
+        fireEvent.click(within(header('node2')).getByRole('button'));
+        expect(objectNamesInOrder()[0]).toBe('test-ns/svc/test1');
+        fireEvent.click(box('Nodes'));
+        expect(header('Object')).toHaveAttribute('aria-sort', 'ascending');
+        expect(objectNamesInOrder()[0]).toBe('root/svc/test3');
+    });
+
+    test('wide, the picker at the head of the rail, by the count', async () => {
+        setup({}, '', {...WIDE, hasRail: true});
+        await waitForLoad();
+        expect(columns().closest('[data-column-picker]').parentElement).toHaveTextContent(/^6 objects/);
+        expect(within(screen.getByRole('complementary')).getByRole('group', {name: 'Columns'})).toBe(columns());
+        fireEvent.click(box('Topology'));
+        expect(headers()).toEqual(['Object', 'Orchestrate', 'Status', 'node1', 'node2']);
+    });
+});
+
+describe('Objects, the pools and the networks', () => {
+    const WIDE = {isWideScreen: true, isMobile: false};
+    const NARROW = {isWideScreen: false, isMobile: true};
+    // A service, two pool objects (one the pools do not list), a network object; the
+    // pool and network objects of no status but their instances', as om3 publishes them.
+    const STATE = {
+        objectStatus: {
+            'test-ns/svc/web': {avail: 'up', frozen: 'unfrozen', provisioned: 'true', orchestrate: 'ha', topology: 'failover'},
+            'system/pool/webapp-demo': {scope: ['node1'], orchestrate: 'no', topology: 'failover'},
+            'system/pool/gone': {scope: ['node1']},
+            'system/network/webapp-demo': {scope: ['node1']},
+            'test-ns/cfg/conf1': {avail: 'n/a'},
+        },
+        objectInstanceStatus: {
+            'test-ns/svc/web': {node1: {avail: 'up'}},
+            'system/pool/webapp-demo': {node1: {avail: 'n/a'}},
+            'system/pool/gone': {node1: {avail: 'n/a'}},
+            'system/network/webapp-demo': {node1: {avail: 'n/a'}},
+        },
+        instanceMonitor: {},
+    };
+    // The lists of the pools and the networks: a pool of a section of the cluster
+    // configuration too, no object; the network naming no path, matched by its name.
+    const POOLS = {items: [
+        {name: 'webapp-demo', path: 'system/pool/webapp-demo', type: 'directory', volume_count: 3, size: 400, used: 100, free: 300, head: '/var/lib/opensvc/pool/webapp-demo'},
+        {name: 'default', type: 'loop', volume_count: 5, size: 100, used: 10, head: '/var/lib/opensvc/pool/loop'},
+    ]};
+    const NETWORKS = {items: [
+        {name: 'webapp-demo', type: 'bridge', network: '10.99.0.0/24', size: 256, used: 64, free: 192},
+        {name: 'default', type: 'bridge', network: '10.22.0.0/16', size: 65536, used: 2},
+    ]};
+    const listFetch = () => vi.fn((url) => Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(String(url).endsWith('/api/pool') ? POOLS : String(url).endsWith('/api/network') ? NETWORKS : {}),
+    }));
+    const reads = (path) => global.fetch.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+    const table = () => screen.getByRole('table', {name: 'Objects'});
+    const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+    const texts = (name) => rowCells(objectRow(name)).map((c) => c.textContent);
+    const columns = () => screen.getByRole('group', {name: 'Columns'});
+    const kept = () => localStorage.getItem('om3.columns');
+
+    beforeEach(() => {
+        Storage.prototype.getItem = function getItem(key) {
+            return key === 'authToken' ? 'mock-token' : originalGetItem.call(this, key);
+        };
+    });
+    afterEach(() => {
+        localStorage.removeItem('om3.columns');
+        reloadHiddenColumns();
+    });
+
+    test('list=pools: the pool objects only, their type, volumes, usage and head as the pools list says them; no status nor node', async () => {
+        setup(STATE, '?list=pools', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Volume count', 'Usage', 'Head']);
+        expect([...objectNamesInOrder()]).toEqual(['system/pool/gone', 'system/pool/webapp-demo']);
+        await waitFor(() => expect(texts('system/pool/webapp-demo').slice(2))
+            .toEqual(['directory', '3', '25.0%', '/var/lib/opensvc/pool/webapp-demo']));
+        expect(within(objectRow('system/pool/webapp-demo')).getByRole('progressbar', {name: 'Usage of webapp-demo'})).toBeInTheDocument();
+        // A pool the list does not hold: dashes, its usage not available.
+        expect(texts('system/pool/gone').slice(2)).toEqual(['–', '–', 'N/A', '–']);
+        // The pools read, not the networks; no orchestrate, topology nor status.
+        expect(reads('/api/pool')).toBeGreaterThan(0);
+        expect(reads('/api/network')).toBe(0);
+        expect(screen.queryByRole('columnheader', {name: /^Status/})).not.toBeInTheDocument();
+        // Defined from the Pools page: no new object here, no legend of the marks.
+        expect(screen.queryByRole('link', {name: 'New object'})).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Legend'})).not.toBeInTheDocument();
+    });
+
+    test('list=networks: the network objects only, their type, range and usage, matched by name without a path', async () => {
+        setup(STATE, '?list=networks', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Network', 'Usage']);
+        expect([...objectNamesInOrder()]).toEqual(['system/network/webapp-demo']);
+        await waitFor(() => expect(texts('system/network/webapp-demo').slice(2)).toEqual(['bridge', '10.99.0.0/24', '25.0%']));
+        expect(reads('/api/network')).toBeGreaterThan(0);
+        expect(reads('/api/pool')).toBe(0);
+        expect(screen.queryByRole('link', {name: 'New object'})).not.toBeInTheDocument();
+    });
+
+    test('the lists not read: nothing read, the cells empty; refused, dashes', async () => {
+        setup(STATE, '?list=pools', WIDE, {fetch: vi.fn(() => new Promise(() => {}))});
+        await waitForLoad();
+        expect(texts('system/pool/webapp-demo').slice(2)).toEqual(['', '', '', '']);
+        cleanup();
+        setup(STATE, '?list=pools', WIDE, {fetch: vi.fn(() => Promise.resolve({ok: false, status: 500, json: () => Promise.resolve({})}))});
+        await waitForLoad();
+        await waitFor(() => expect(texts('system/pool/webapp-demo').slice(2)).toEqual(['–', '–', 'N/A', '–']));
+    });
+
+    test('other lists read neither', async () => {
+        setup(STATE, '?list=any', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        await act(async () => {});
+        expect(reads('/api/pool')).toBe(0);
+        expect(reads('/api/network')).toBe(0);
+    });
+
+    test('a selection of pools, acted on: abort, delete, purge the actions it takes', async () => {
+        setup(STATE, '?list=pools', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        selectRow('system/pool/webapp-demo');
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        openActionsMenu();
+        const menu = await screen.findByRole('menu');
+        const enabled = within(menu).getAllByRole('menuitem').filter((item) => !item.disabled);
+        expect(enabled.map(entryName)).toEqual(['Abort', 'Delete', 'Purge']);
+        // All of them, from the header.
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select all objects'}));
+        expect(rowCheckboxes().every((c) => c.checked)).toBe(true);
+    });
+
+    test('the columns chosen: each list its own, the object fixed', async () => {
+        setup(STATE, '?list=pools', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.disabled]))
+            .toEqual([['Object', true], ['Type', false], ['Volume count', false], ['Usage', false], ['Head', false]]);
+        fireEvent.click(within(columns()).getByRole('checkbox', {name: 'Head'}));
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Volume count', 'Usage']);
+        expect(rowCells(objectRow('system/pool/webapp-demo'))).toHaveLength(5);
+        expect(JSON.parse(kept())).toEqual({'objects.pools': ['head']});
+        cleanup();
+        setup(STATE, '?list=networks', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+            .toEqual(['Object', 'Type', 'Network', 'Usage']);
+        fireEvent.click(within(columns()).getByRole('checkbox', {name: 'Usage'}));
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Network']);
+        expect(JSON.parse(kept())).toEqual({'objects.pools': ['head'], 'objects.networks': ['usage']});
+    });
+
+    test('All: a pool or a network object no orchestrate nor topology, whatever its status says; their kinds to filter on', async () => {
+        setup(STATE, '?list=any', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(propertyCell(objectRow('system/pool/webapp-demo'), 'Orchestrate')).toHaveTextContent(/^$/);
+        expect(propertyCell(objectRow('system/pool/webapp-demo'), 'Topology')).toHaveTextContent(/^$/);
+        expect(propertyCell(objectRow('test-ns/svc/web'), 'Orchestrate')).toHaveTextContent(/^ha$/);
+        expect(statusCell(objectRow('system/network/webapp-demo'))).toHaveTextContent(/^n\/a$/);
+        const kinds = within(filterGroup('Kind')).getAllByRole('checkbox').map(optionText);
+        expect(kinds).toEqual(expect.arrayContaining(['pool', 'network']));
+        // The New object of All still there.
+        expect(screen.getByRole('link', {name: 'New object'})).toBeInTheDocument();
+    });
+
+    test('All, narrow: the kind in the badge by the path, the up column empty', async () => {
+        setup(STATE, '?list=any', NARROW, {fetch: listFetch()});
+        await waitForLoad();
+        const cells = rowCells(objectRow('system/pool/webapp-demo'));
+        expect(cells[1].querySelector('[data-badge-line] [data-mark="kind"]')).toHaveTextContent(/^pool$/);
+        expect(cells[1].querySelector('[data-mark="orchestrate"]')).toBeNull();
+        expect(cells[2]).toHaveTextContent(/^$/);
+        expect(rowCells(objectRow('system/network/webapp-demo'))[1].querySelector('[data-mark="kind"]')).toHaveTextContent(/^network$/);
+    });
+});
+
+describe('Objects, the stores and the arrays', () => {
+    const WIDE = {isWideScreen: true, isMobile: false};
+    const NARROW = {isWideScreen: false, isMobile: true};
+    // A service, two store objects, two array objects (one the arrays do not list): the
+    // keys of each as their status publishes them.
+    const STATE = {
+        objectStatus: {
+            'test-ns/svc/web': {avail: 'up', frozen: 'unfrozen', provisioned: 'true', orchestrate: 'ha', topology: 'failover'},
+            'usecases/store/demo': {avail: 'n/a', store: {type: 's3', url: 's3://backups/demo'}, datastore: {keys: 2, size: 2048, share: ['*']}},
+            'system/store/local': {avail: 'n/a', store: {type: 'directory'}, datastore: {keys: 0, size: 0}},
+            'system/array/xt': {scope: ['node1'], orchestrate: 'no', topology: 'failover', datastore: {keys: 3, size: 300}},
+            'system/array/gone': {scope: ['node1'], datastore: {keys: 1, size: 10}},
+        },
+        objectInstanceStatus: {
+            'test-ns/svc/web': {node1: {avail: 'up'}},
+            'system/array/xt': {node1: {avail: 'n/a'}},
+            'system/array/gone': {node1: {avail: 'n/a'}},
+        },
+        instanceMonitor: {},
+    };
+    // The arrays: xt of an object, its keywords there; one of a section of the cluster
+    // configuration too, no object; two pools on xt.
+    const ARRAYS = {items: [
+        {name: 'xt', path: 'system/array/xt', type: 'pure'},
+        {name: 'old', type: 'hp3par'},
+    ]};
+    const CLUSTER = '[array#old]\ntype = hp3par\napi = https://old\n\n[pool#p2]\ntype = pure\narray = xt\n\n[pool#p1]\ntype = pure\narray@node1 = xt\n';
+    const XT = '[DEFAULT]\ntype = pure\napi = https://xt.example\nusername = ops\n';
+    const response = (body) => Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)),
+    });
+    const listFetch = () => vi.fn((url) => {
+        const u = String(url);
+        return response(u.endsWith('/api/array') ? ARRAYS
+            : u.startsWith('/api/cluster/config/file') ? CLUSTER
+            : u.includes('/system/array/xt/config/file') ? XT : {});
+    });
+    const reads = (path) => global.fetch.mock.calls.filter(([url]) => String(url).endsWith(path)).length;
+    const table = () => screen.getByRole('table', {name: 'Objects'});
+    const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent.replace(/[▲▼]/g, '').trim());
+    const texts = (name) => rowCells(objectRow(name)).map((c) => c.textContent);
+    const columns = () => screen.getByRole('group', {name: 'Columns'});
+    const kept = () => localStorage.getItem('om3.columns');
+
+    beforeEach(() => {
+        Storage.prototype.getItem = function getItem(key) {
+            return key === 'authToken' ? 'mock-token' : originalGetItem.call(this, key);
+        };
+        mockGrants.value = {root: null};
+    });
+    afterEach(() => {
+        mockGrants.value = {};
+        localStorage.removeItem('om3.columns');
+        reloadHiddenColumns();
+    });
+
+    test('list=stores: the store objects of every namespace, their type, url, keys, size and share; a new store from here', async () => {
+        setup(STATE, '?list=stores', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(headers()).toEqual(['', 'Object', 'Type', 'URL', 'Keys', 'Size', 'Shared with']);
+        expect([...objectNamesInOrder()]).toEqual(['system/store/local', 'usecases/store/demo']);
+        expect(texts('usecases/store/demo').slice(2)).toEqual(['s3', 's3://backups/demo', '2', '2 KiB', 'All namespaces']);
+        expect(texts('system/store/local').slice(2)).toEqual(['directory', '–', '0', '0 B', '–']);
+        expect(screen.queryByRole('columnheader', {name: /^Status/})).not.toBeInTheDocument();
+        // Nothing of the arrays read.
+        expect(reads('/api/array')).toBe(0);
+        expect(screen.getByRole('link', {name: 'New object'}).getAttribute('href')).toMatch(/kind=store/);
+    });
+
+    test('list=arrays: the array objects only, their type, endpoint, user and pools as the arrays list says them, their keys', async () => {
+        setup(STATE, '?list=arrays', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Reached at', 'Username', 'Pools', 'Keys']);
+        expect([...objectNamesInOrder()]).toEqual(['system/array/gone', 'system/array/xt']);
+        await waitFor(() => expect(texts('system/array/xt').slice(2)).toEqual(['pure', 'https://xt.example', 'ops', 'p1, p2', '3']));
+        // An array the list does not hold: dashes, its keys still.
+        expect(texts('system/array/gone').slice(2)).toEqual(['–', '–', '–', '–', '1']);
+        expect(reads('/api/array')).toBeGreaterThan(0);
+        expect(reads('/api/pool')).toBe(0);
+        expect(screen.queryByRole('columnheader', {name: /^Status/})).not.toBeInTheDocument();
+        // Defined from the Arrays page: no new object here.
+        expect(screen.queryByRole('link', {name: 'New object'})).not.toBeInTheDocument();
+    });
+
+    test('list=arrays, not root: nothing asked of the arrays, dashes, the keys still', async () => {
+        mockGrants.value = {};
+        setup(STATE, '?list=arrays', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        await waitFor(() => expect(texts('system/array/xt').slice(2)).toEqual(['–', '–', '–', '–', '3']));
+        expect(reads('/api/array')).toBe(0);
+    });
+
+    test('list=arrays, refused: dashes', async () => {
+        setup(STATE, '?list=arrays', WIDE, {fetch: vi.fn(() => Promise.resolve({ok: false, status: 403, json: () => Promise.resolve({}), text: () => Promise.resolve('')}))});
+        await waitForLoad();
+        await waitFor(() => expect(texts('system/array/xt').slice(2, 6)).toEqual(['–', '–', '–', '–']));
+    });
+
+    test('other lists do not read the arrays', async () => {
+        setup(STATE, '?list=any', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        await act(async () => {});
+        expect(reads('/api/array')).toBe(0);
+    });
+
+    test('the columns chosen: the stores and the arrays each their own', async () => {
+        setup(STATE, '?list=stores', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+            .toEqual(['Object', 'Type', 'URL', 'Keys', 'Size', 'Shared with']);
+        fireEvent.click(within(columns()).getByRole('checkbox', {name: 'URL'}));
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Keys', 'Size', 'Shared with']);
+        expect(JSON.parse(kept())).toEqual({'objects.stores': ['url']});
+        cleanup();
+        setup(STATE, '?list=arrays', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(within(columns()).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.disabled]))
+            .toEqual([['Object', true], ['Type', false], ['Reached at', false], ['Username', false], ['Pools', false], ['Keys', false]]);
+        fireEvent.click(within(columns()).getByRole('checkbox', {name: 'Pools'}));
+        expect(headers()).toEqual(['', 'Object', 'Type', 'Reached at', 'Username', 'Keys']);
+        expect(rowCells(objectRow('system/array/xt'))).toHaveLength(6);
+        expect(JSON.parse(kept())).toEqual({'objects.stores': ['url'], 'objects.arrays': ['pools']});
+    });
+
+    test('All: an array object no orchestrate nor topology, whatever its status says; a store its datastore badge', async () => {
+        setup(STATE, '?list=any', WIDE, {fetch: listFetch()});
+        await waitForLoad();
+        expect(propertyCell(objectRow('system/array/xt'), 'Orchestrate')).toHaveTextContent(/^$/);
+        expect(propertyCell(objectRow('system/array/xt'), 'Topology')).toHaveTextContent(/^$/);
+        expect(propertyCell(objectRow('test-ns/svc/web'), 'Orchestrate')).toHaveTextContent(/^ha$/);
+        const kinds = within(filterGroup('Kind')).getAllByRole('checkbox').map(optionText);
+        expect(kinds).toEqual(expect.arrayContaining(['array', 'store']));
+    });
+
+    test('All, narrow: the kind of an array in the badge by the path, the up column empty; a store, datastore', async () => {
+        setup(STATE, '?list=any', NARROW, {fetch: listFetch()});
+        await waitForLoad();
+        const cells = rowCells(objectRow('system/array/xt'));
+        expect(cells[1].querySelector('[data-badge-line] [data-mark="kind"]')).toHaveTextContent(/^array$/);
+        expect(cells[1].querySelector('[data-mark="orchestrate"]')).toBeNull();
+        expect(cells[2]).toHaveTextContent(/^$/);
+        expect(rowCells(objectRow('usecases/store/demo'))[1].querySelector('[data-mark="datastore"]')).toBeInTheDocument();
     });
 });

@@ -38,6 +38,7 @@ import {facetCounts, toggled} from "../app/facets";
 import {useShareListFilters} from "../app/list-filters";
 import {FilterRail, FilterToolbar} from "./FilterRail";
 import {authFetch} from "../services/auth-fetch.js";
+import {useColumnChoice} from "./ColumnPicker";
 
 /**
  * The filters of the streams, by the key of each in the address: several values of
@@ -71,9 +72,9 @@ const STREAM_VALUES = {
 /** A running stream is up, a stopped or failed one down, a warning one warn. */
 const STREAM_STATUS = {running: "up", warning: "warn", stopped: "down", failed: "down"};
 
-/** The columns of the table, their titles translated at render. */
+/** The columns of the table, their titles translated at render; the heartbeat fixed, what a row is of. */
 const COLUMNS = [
-    {labelKey: "heartbeats.columns.heartbeat", key: "id"},
+    {labelKey: "heartbeats.columns.heartbeat", key: "id", fixed: true},
     {labelKey: "heartbeats.columns.type", key: "type"},
     {labelKey: "heartbeats.columns.node", key: "node"},
     {labelKey: "heartbeats.columns.direction", key: "side"},
@@ -136,25 +137,29 @@ const Routine = ({row}) => {
     return <span data-state={status} className={`whitespace-nowrap ${ink}`}>{routineWord(row.state, t)}</span>;
 };
 
-/** A row of the table: a stream toward a peer. */
-const HeartbeatRow = React.memo(({row, isSingleNode}) => {
+const NO_COLUMN = [];
+
+/** A row of the table: a stream toward a peer, the columns `hidden` left out. */
+const HeartbeatRow = React.memo(({row, isSingleNode, hidden = NO_COLUMN}) => {
+    const shows = (key) => !hidden.includes(key);
     return (
         <Row>
             <Cell className="whitespace-nowrap">{rowHeartbeat(row)}</Cell>
-            <Cell>{row.type}</Cell>
-            <Cell>{row.node}</Cell>
-            <Cell className="whitespace-nowrap"><DirectionMark side={rowSide(row)}/></Cell>
-            <Cell>{row.peer}</Cell>
-            <Cell>{row.desc}</Cell>
-            <Cell><Routine row={row}/></Cell>
-            <Cell><BeatingMark isBeating={row.isBeating} isSingleNode={isSingleNode}/></Cell>
+            {shows("type") && <Cell>{row.type}</Cell>}
+            {shows("node") && <Cell>{row.node}</Cell>}
+            {shows("side") && <Cell className="whitespace-nowrap"><DirectionMark side={rowSide(row)}/></Cell>}
+            {shows("peer") && <Cell>{row.peer}</Cell>}
+            {shows("desc") && <Cell>{row.desc}</Cell>}
+            {shows("state") && <Cell><Routine row={row}/></Cell>}
+            {shows("beating") && <Cell><BeatingMark isBeating={row.isBeating} isSingleNode={isSingleNode}/></Cell>}
             {/* The dates stay on one line: wrapped, they would make the row taller than the others. */}
-            <Cell className="whitespace-nowrap"><AgeTime value={row.changedAt}/></Cell>
-            <Cell className="whitespace-nowrap"><AgeTime value={row.lastBeatingAt}/></Cell>
+            {shows("changed_at") && <Cell className="whitespace-nowrap"><AgeTime value={row.changedAt}/></Cell>}
+            {shows("last_beating_at") && <Cell className="whitespace-nowrap"><AgeTime value={row.lastBeatingAt}/></Cell>}
         </Row>
     );
 }, (prev, next) => {
     return (
+        prev.hidden === next.hidden &&
         prev.row.id === next.row.id &&
         prev.row.node === next.row.node &&
         prev.row.peer === next.row.peer &&
@@ -519,6 +524,19 @@ const Heartbeats = () => {
     const {rows: drawnOf} = drawn;
     const visibleRows = useMemo(() => drawnOf(filteredRows), [drawnOf, filteredRows]);
 
+    // The columns chosen, of all the table has.
+    const allColumns = useMemo(() => COLUMNS.map((c) => ({...c, label: t(c.labelKey)})), [t]);
+    const {hidden, shown: showsColumn, picker} = useColumnChoice("heartbeats", allColumns);
+    const columns = COLUMNS.filter((c) => showsColumn(c.key));
+    // The column sorted on hidden: sorted on the node again, not by what is not seen; the
+    // node hidden too, on the heartbeat.
+    useEffect(() => {
+        if (hidden.includes(sortColumn)) {
+            setSortColumn(hidden.includes("node") ? "id" : "node");
+            setSortDirection("asc");
+        }
+    }, [hidden, sortColumn]);
+
     const handleSort = useCallback((column) => {
         setSortColumn(prev => {
             if (prev === column) {
@@ -592,13 +610,14 @@ const Heartbeats = () => {
                         {!hasRail && (
                             <div className="flex shrink-0 flex-wrap items-center gap-3">
                                 <FilterToolbar facets={facets}>{clearAll}</FilterToolbar>
+                                {picker}
                             </div>
                         )}
 
                         <Table sticky>
                             <thead>
                                 <HeaderRow>
-                                    {COLUMNS.map(({labelKey, key}) => (
+                                    {columns.map(({labelKey, key}) => (
                                         <SortHeaderCell
                                             key={key}
                                             label={t(labelKey)}
@@ -615,18 +634,26 @@ const Heartbeats = () => {
                                         key={`${row.node}-${row.id}-${row.peer}`}
                                         row={row}
                                         isSingleNode={isSingleNode}
+                                        hidden={hidden}
                                     />
                                 ))}
-                                <MoreRows rows={drawn} colSpan={COLUMNS.length}/>
+                                <MoreRows rows={drawn} colSpan={columns.length}/>
                                 {visibleRows.length === 0 && (
-                                    <EmptyRow colSpan={COLUMNS.length}>
+                                    <EmptyRow colSpan={columns.length}>
                                         {t("heartbeats.empty")}
                                     </EmptyRow>
                                 )}
                             </tbody>
                         </Table>
                     </div>
-                    {hasRail && <FilterRail label={t("objects.filters.rail")} head={clearAll || undefined} facets={facets}/>}
+                    {hasRail && (
+                        <FilterRail
+                            label={t("objects.filters.rail")}
+                            // The columns chosen at the head of the rail, the filters cleared beside them.
+                            head={<><div>{picker}</div>{clearAll}</>}
+                            facets={facets}
+                        />
+                    )}
                 </div>
             )}
 

@@ -1,5 +1,6 @@
 import {URL_NODE} from "../config/apiPath.js";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
+import {instanceResources} from "./instance-resource";
 
 /**
  * The drivers telling devices (`om <path> instance device ls`): the disks, the
@@ -53,10 +54,10 @@ export function resourceDevices(byNode, rid) {
         .sort((a, b) => a.node.localeCompare(b.node) || rank(a.role) - rank(b.role) || a.device.localeCompare(b.device));
 }
 
-/** The files a resource lists in its status on its nodes: a row each, by node then by name. */
+/** The files a resource lists in its status on its nodes, a container's run too: a row each, by node then by name. */
 export function resourceFiles(instances, rid, nodes) {
     return nodes
-        .flatMap((node) => (instances?.[node]?.resource?.[rid]?.files ?? []).map((f) => ({node, ...f})))
+        .flatMap((node) => instanceResources(instances?.[node], rid).flatMap(({r}) => (r.files ?? []).map((f) => ({node, ...f}))))
         .filter((f) => f.name)
         .sort((a, b) => a.node.localeCompare(b.node) || a.name.localeCompare(b.name));
 }

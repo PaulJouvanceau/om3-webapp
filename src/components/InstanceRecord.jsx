@@ -29,7 +29,8 @@ import ObjectConfig from "./ObjectConfig";
 import {DatastoreLinks, RefreshStatusButton, actionIcon, datastoresOf, useActionRunner, volumesOf} from "./InstanceActions";
 import {CLEAR_ACTION, resourceActions, syncVariant} from "./objectActions";
 import {usePanelHeader} from "../app/panel-header";
-import {isMonitorFailure, resourceNotes} from "../app/statusboard";
+import {instanceResource, instanceResources} from "../app/instance-resource";
+import {isMonitorFailure, resourceNotes, statusGroups} from "../app/statusboard";
 import {NotesList} from "../app/StatusBoard";
 import {MenuButton} from "../ui/components/MenuButton";
 import {Button} from "../ui/components/Button";
@@ -156,7 +157,8 @@ const StatusWord = ({status, notProvisioned = false}) => {
 
 /**
  * The status of an instance, as its node reports it: its object and its node, a
- * badge each, its availability, overall state, provisioning, freeze and monitor
+ * badge each, its availability, overall state, the status of each of its resource
+ * groups as its agent aggregates it, provisioning, freeze and monitor
  * state, the datastores its resources use, a badge each, then its resources, each
  * a badge opening its own panel. Its actions in the title bar of its panel; the
  * resources checked, the actions on them over their table.
@@ -166,6 +168,7 @@ export function InstanceStatus({path, node}) {
     const status = useEventStore((s) => s.objectInstanceStatus?.[path]?.[node]) ?? EMPTY;
     const monitor = useEventStore((s) => s.instanceMonitor?.[`${node}:${path}`]) ?? EMPTY;
     const resources = Object.entries(status.resource ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    const groups = statusGroups(status);
     const frozen = !!status.frozen_at && status.frozen_at !== ZERO_TIME;
     const notProvisioned = status.provisioned === "false" || status.provisioned === false;
     const datastores = datastoresOf(resources.map(([, r]) => r));
@@ -182,7 +185,9 @@ export function InstanceStatus({path, node}) {
     const failed = isMonitorFailure(monitor.state);
     const onInstance = {targets: [{node}], subject: t("statusBoard.subjects.instance", {path, where: node})};
     const instanceTypes = resources.map(([, r]) => r.type).filter(Boolean);
-    const instanceItems = [...(failed ? [CLEAR_ACTION] : []), ...instanceActionsFor(parseObjectPath(path).kind)].map((a) => {
+    // The cluster object's instance stands for its node: freeze and unfreeze alone, no clear (instanceActionsFor).
+    const isCluster = parseObjectPath(path).kind === "ccfg";
+    const instanceItems = [...(failed && !isCluster ? [CLEAR_ACTION] : []), ...instanceActionsFor(parseObjectPath(path).kind)].map((a) => {
         const variant = syncVariant(a.name, instanceTypes);
         return {
             key: a.name,
@@ -233,6 +238,18 @@ export function InstanceStatus({path, node}) {
                     <Fact label={<Term term="node">{t("instance.panel.node")}</Term>}><CrossLink kind="node" id={node}>{node}</CrossLink></Fact>
                     <Fact label={<Term term="avail">{t("instance.panel.avail")}</Term>}><StatusWord status={status.avail}/></Fact>
                     <Fact label={<Term term="overall">{t("instance.panel.overall")}</Term>}>{status.overall || "–"}</Fact>
+                    {groups.length > 0 && (
+                        <Fact label={<Term term="statusGroup">{t("instance.panel.groups")}</Term>}>
+                            <ul aria-label={t("instance.panel.groups")} className="flex flex-wrap gap-x-4 gap-y-1">
+                                {groups.map(([group, s]) => (
+                                    <li key={group} className="inline-flex items-center gap-1.5">
+                                        <span className="text-ink-muted">{group}</span>
+                                        <StatusWord status={s}/>
+                                    </li>
+                                ))}
+                            </ul>
+                        </Fact>
+                    )}
                     <Fact label={<Term term="provisioned">{t("instance.panel.provisioned")}</Term>}>
                         <span className="inline-flex items-center gap-1.5">
                             {String(status.provisioned ?? "–")}
@@ -253,7 +270,8 @@ export function InstanceStatus({path, node}) {
                         <Fact label={t("instance.panel.volumes")}><DatastoreLinks paths={volumes}/></Fact>
                     )}
                 </dl>
-                <RefreshStatusButton path={path} nodes={[node]}/>
+                {/* The cluster object's instance has no status of its own to refresh, as on its status board. */}
+                {!isCluster && <RefreshStatusButton path={path} nodes={[node]}/>}
             </div>
             {/* Nothing checked, the help says how; both as high as the buttons, the table kept in place. */}
             <div className="flex min-h-7 flex-wrap items-center gap-3">
@@ -321,15 +339,18 @@ const FLAGS = ["disable", "monitor", "optional", "standby", "encap"];
  * datastores it uses, a badge each, then its state node by node, each node the
  * badge of the instance there: its status, provisioning, flags and label; then its
  * notes, all it logged and its RPO breached, by the nodes they are on. With `node`,
- * on the instance of that node alone, a badge too.
+ * on the instance of that node alone, a badge too. One a container runs, on each node
+ * as each container there reports it, the container a badge.
  */
 export function ResourceStatus({path, rid, node: onNode}) {
     const {t} = useTranslation();
     const instances = useEventStore((s) => s.objectInstanceStatus?.[path]) ?? EMPTY;
     const rows = Object.entries(instances)
-        .filter(([node, status]) => (onNode === undefined || node === onNode) && status?.resource?.[rid] !== undefined)
+        .filter(([node]) => onNode === undefined || node === onNode)
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([node, status]) => ({node, r: status.resource[rid]}));
+        .flatMap(([node, status]) => instanceResources(status, rid).map(({container, r}) => ({node, container, r})));
+    const nodes = [...new Set(rows.map(({node}) => node))];
+    const inContainer = rows.some(({container}) => container !== undefined);
     const type = rows.find(({r}) => r.type)?.r.type;
     const datastores = datastoresOf(rows.map(({r}) => r));
     const volumes = volumesOf(rows.map(({r}) => r));
@@ -353,21 +374,25 @@ export function ResourceStatus({path, rid, node: onNode}) {
                     )}
                 </dl>
                 {/* A resource has no status of its own: the instances holding it refreshed whole. */}
-                <RefreshStatusButton path={path} nodes={rows.map(({node}) => node)}/>
+                <RefreshStatusButton path={path} nodes={nodes}/>
             </div>
             <Table aria-label={t("resource.panel.nodes")}>
                 <thead>
                     <HeaderRow>
                         <HeaderCell>{t("metrics.columns.node")}</HeaderCell>
+                        {inContainer && <HeaderCell>{t("resource.panel.container")}</HeaderCell>}
                         <HeaderCell>{t("common.status")}</HeaderCell>
                         <HeaderCell>{t("resource.panel.flags")}</HeaderCell>
                         <HeaderCell>{t("instance.panel.label")}</HeaderCell>
                     </HeaderRow>
                 </thead>
                 <tbody>
-                    {rows.map(({node, r}) => (
-                        <Row key={node}>
+                    {rows.map(({node, container, r}) => (
+                        <Row key={`${node}:${container ?? ""}`}>
                             <Cell className="whitespace-nowrap"><InstanceLink path={path} node={node}/></Cell>
+                            {inContainer && (
+                                <Cell className="whitespace-nowrap">{container === undefined ? "–" : <ResourceLink path={path} rid={container}/>}</Cell>
+                            )}
                             <Cell><StatusWord status={r.status} notProvisioned={r.provisioned?.state === "false"}/></Cell>
                             <Cell className="text-ink-muted">
                                 {FLAGS.filter((flag) => r[flag]).map((flag) => t(`resource.panel.flag.${flag}`)).join(", ") || "–"}
@@ -375,7 +400,7 @@ export function ResourceStatus({path, rid, node: onNode}) {
                             <Cell className="break-all">{r.label}</Cell>
                         </Row>
                     ))}
-                    {rows.length === 0 && <EmptyRow colSpan={4}>{t("resource.panel.none")}</EmptyRow>}
+                    {rows.length === 0 && <EmptyRow colSpan={inContainer ? 5 : 4}>{t("resource.panel.none")}</EmptyRow>}
                 </tbody>
             </Table>
             {/* What it logged on its nodes and its RPO breached, as the status board says them. */}
@@ -510,10 +535,12 @@ export function ResourceDetailPanel({id, tab, onTabChange, onClose}) {
     );
     // The nodes the resource is on, and those where it is up: a container's logs read there.
     const rid = parsed?.rid;
-    const resourceNodes = useMemo(() => nodes.filter((node) => instances?.[node]?.resource?.[rid] !== undefined), [nodes, instances, rid]);
-    const upNodes = useMemo(() => resourceNodes.filter((node) => instances[node].resource[rid].status === "up"), [resourceNodes, instances, rid]);
-    const runningNodes = useMemo(() => resourceNodes.filter((node) => isRunning(instances[node].resource[rid].status)), [resourceNodes, instances, rid]);
-    const type = resourceNodes.map((node) => instances[node].resource[rid].type).find(Boolean);
+    // One a container runs too, as its encapsulated agent reports it (instanceResources).
+    const resourceNodes = useMemo(() => nodes.filter((node) => instanceResources(instances?.[node], rid).length > 0), [nodes, instances, rid]);
+    const statusesOn = (node) => instanceResources(instances[node], rid).map(({r}) => r.status);
+    const upNodes = useMemo(() => resourceNodes.filter((node) => statusesOn(node).includes("up")), [resourceNodes, instances, rid]);
+    const runningNodes = useMemo(() => resourceNodes.filter((node) => statusesOn(node).some(isRunning)), [resourceNodes, instances, rid]);
+    const type = resourceNodes.map((node) => instanceResource(instances[node], rid)?.type).find(Boolean);
     const container = rid !== undefined && isContainerResource(rid, type);
     const grants = useGrants();
     const sessions = parsed !== null && mayOpenSession(grants, parsed.path) ? sessionKinds(parsed.rid, type) : [];

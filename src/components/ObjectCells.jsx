@@ -89,21 +89,30 @@ export const BADGE = "inline-flex h-4 shrink-0 items-center rounded-sm border bo
 const DATASTORE_KINDS = ["cfg", "sec", "registry", "store"];
 
 /**
+ * The kinds of the objects defining a pool, a network, an array or a switch of the
+ * cluster: configuration only, never orchestrated nor placed.
+ */
+export const CONFIG_KINDS = ["pool", "network", "array", "switch"];
+
+/**
  * The orchestrate and the topology of an object as one small badge over its path,
  * where the narrow list has no column for them: "ha · failover", "start · flex"; the
  * topology alone for "no" orchestrate; the flex sizes left out. A cfg or a sec,
- * which has neither, "datastore". None else.
+ * which has neither, "datastore"; a pool, a network or an array object, its kind. None else.
  */
 export const OrchestrateBadge = ({objectName}) => {
     const {t} = useTranslation();
     const orchestrate = useEventStore((s) => s.objectStatus?.[objectName]?.orchestrate);
     const topology = useEventStore((s) => s.objectStatus?.[objectName]?.topology);
+    const kind = parseObjectPath(objectName).kind;
+    // What it defines, whatever its status says: not a service.
+    if (CONFIG_KINDS.includes(kind)) return <span data-mark="kind" className={BADGE}>{kind}</span>;
     const parts = [
         (orchestrate === "ha" || orchestrate === "start") && [t("objects.columns.orchestrate"), orchestrate],
         topology && [t("objects.columns.topology"), topology],
     ].filter(Boolean);
     if (parts.length === 0) {
-        if (!DATASTORE_KINDS.includes(parseObjectPath(objectName).kind)) return null;
+        if (!DATASTORE_KINDS.includes(kind)) return null;
         const datastore = t("objects.badges.datastore");
         return (
             <span data-mark="datastore" className={BADGE}>{datastore}</span>
@@ -179,7 +188,9 @@ const UsedCell = ({objectName}) => {
 };
 
 export const PropertyCells = ({objectName, narrow = false, columns = ["orchestrate", "topology"]}) => {
-    const status = (s) => s.objectStatus?.[objectName];
+    // A pool, a network or an array object, neither orchestrated nor placed: its cells empty.
+    const none = CONFIG_KINDS.includes(parseObjectPath(objectName).kind);
+    const status = (s) => (none ? undefined : s.objectStatus?.[objectName]);
     const orchestrate = useEventStore((s) => status(s)?.orchestrate);
     const topology = useEventStore((s) => status(s)?.topology);
     const flexMin = useEventStore((s) => status(s)?.flex?.min);
@@ -187,7 +198,7 @@ export const PropertyCells = ({objectName, narrow = false, columns = ["orchestra
     const flexTarget = useEventStore((s) => status(s)?.flex?.target);
     const isFlex = topology === "flex" && flexMin !== undefined && flexMax !== undefined;
 
-    if (narrow) return <UpCell objectName={objectName}/>;
+    if (narrow) return none ? <Cell/> : <UpCell objectName={objectName}/>;
     return (
         <>
             {columns.map((column) => column === "orchestrate" ? <Cell key={column} className="whitespace-nowrap">{orchestrate}</Cell>

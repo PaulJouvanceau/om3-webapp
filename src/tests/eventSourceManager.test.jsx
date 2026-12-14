@@ -3,6 +3,7 @@ import {EventSourcePolyfill} from 'event-source-polyfill';
 import useEventStore from '../hooks/useEventStore.js';
 import useEventLogStore from '../hooks/useEventLogStore.js';
 import {URL_NODE_EVENT, URL_OBJECT} from '../config/apiPath.js';
+import {EVENT_STREAM_HEARTBEAT_TIMEOUT} from '../config/eventStream.js';
 import {renewSession} from '../services/auth-fetch.js';
 import {vi, beforeAll, afterAll, beforeEach, afterEach, describe, test, expect} from 'vitest';
 
@@ -32,8 +33,10 @@ vi.mock('../hooks/useEventLogStore.js', () => ({
 let mockNow = 0;
 const originalPerformance = global.performance;
 
+// The clock of the page: set by a test (mockNow), and moving as the fake timers run,
+// as a browser's does: a flush throttled is retried, time passing, never forever.
 beforeAll(() => {
-    global.performance = {now: () => mockNow};
+    global.performance = {now: () => mockNow + Date.now()};
 });
 
 afterAll(() => {
@@ -240,6 +243,16 @@ describe('eventSourceManager', () => {
             eventSourceManager.configureEventSource('fake-token');
             expect(EventSourcePolyfill.mock.calls[0][0]).toContain('cache=true');
             expect(EventSourcePolyfill.mock.calls[0][0]).not.toContain('path=');
+        });
+
+        test('should not close a quiet stream at the polyfill default 45s, the daemon sending no keepalive', () => {
+            eventSourceManager.configureEventSource('fake-token');
+            expect(EventSourcePolyfill.mock.calls[0][1].heartbeatTimeout).toBe(EVENT_STREAM_HEARTBEAT_TIMEOUT);
+
+            vi.clearAllMocks();
+            eventSourceManager.createLoggerEventSource(URL_NODE_EVENT + '?filter=ObjectStatusUpdated', 'fake-token', ['ObjectStatusUpdated']);
+            expect(EventSourcePolyfill.mock.calls[0][1].heartbeatTimeout).toBe(EVENT_STREAM_HEARTBEAT_TIMEOUT);
+            expect(EVENT_STREAM_HEARTBEAT_TIMEOUT).toBeGreaterThan(45000);
         });
 
         test('should handle missing token in configureEventSource and startEventReception', () => {
@@ -877,6 +890,27 @@ describe('eventSourceManager', () => {
             setTimeoutSpy.mockRestore();
         });
 
+        test('a retry of a throttled flush firing early, throttled again: rescheduled, the events applied', () => {
+            const es = createES();
+            const handler = getHandler(es, 'NodeStatusUpdated');
+            fire(handler, {node: 'node1', node_status: {status: 'up'}});
+            eventSourceManager.forceFlush();
+            mockStore.setNodeStatuses.mockClear();
+            // 2ms later, within the 10ms interval: throttled, a retry set 8ms later.
+            mockNow += 2;
+            fire(handler, {node: 'node2', node_status: {status: 'down'}});
+            vi.clearAllTimers();
+            eventSourceManager.forceFlush();
+            expect(mockStore.setNodeStatuses).not.toHaveBeenCalled();
+            // The retry fires a millisecond early (a delay truncated), 9ms after the flush: throttled again.
+            mockNow -= 1;
+            vi.runOnlyPendingTimers();
+            expect(mockStore.setNodeStatuses).not.toHaveBeenCalled();
+            // Its own retry set: the events applied once the interval is over, no more events needed.
+            vi.runOnlyPendingTimers();
+            expect(mockStore.setNodeStatuses).toHaveBeenCalled();
+        });
+
         test('should clear pending flushTimeoutId when flushBuffers starts', () => {
             const clearTimeoutSpy = vi.spyOn(global, 'clearTimeout');
             const es = createES();
@@ -965,6 +999,38 @@ describe('eventSourceManager', () => {
             expect(rafSpy).toHaveBeenCalled();
             rafSpy.mockRestore();
             vi.runAllTimers();
+        });
+
+        test('a hidden tab, a full batch: flushed all the same, no frame waited for, asked once', () => {
+            const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+            // A hidden tab runs no frame.
+            const rafSpy = vi.spyOn(global, 'requestAnimationFrame').mockImplementation(() => 1);
+            try {
+                const es = createES();
+                const handler = getHandler(es, 'NodeStatusUpdated');
+                for (let i = 0; i < 120; i++) fire(handler, {node: `node${i}`, node_status: {status: 'up'}});
+                vi.advanceTimersByTime(50);
+                expect(rafSpy).not.toHaveBeenCalled();
+                const flushed = new Set(mockStore.setNodeStatuses.mock.calls.flatMap(([statuses]) => Object.keys(statuses)));
+                expect(flushed.size).toBe(120);
+            } finally {
+                hidden.mockRestore();
+                rafSpy.mockRestore();
+            }
+        });
+
+        test('a frame asked, the tab hidden before it came: flushed by the timer after it', () => {
+            const rafSpy = vi.spyOn(global, 'requestAnimationFrame').mockImplementation(() => 1);
+            try {
+                const es = createES();
+                const handler = getHandler(es, 'NodeStatusUpdated');
+                for (let i = 0; i < 60; i++) fire(handler, {node: `node${i}`, node_status: {status: 'up'}});
+                expect(rafSpy).toHaveBeenCalledTimes(1);
+                vi.advanceTimersByTime(100);
+                expect(mockStore.setNodeStatuses).toHaveBeenCalled();
+            } finally {
+                rafSpy.mockRestore();
+            }
         });
 
         test('should flush immediately on reconnect if buffered', () => {
@@ -1713,6 +1779,21 @@ describe('eventSourceManager', () => {
             expect(mockStore.removeInstanceStatus.mock.calls).toEqual([['a/svc/x', 'n2']]);
         });
 
+        test('a kind asked and not listened to: replayed unseen, nothing of it dropped', () => {
+            mockStore.objectInstanceStatus = {'a/svc/x': {n1: status}};
+            mockStore.instanceMonitor = {'n1:a/svc/x': {}};
+            mockEventSource.addEventListener.mockClear();
+            const es = eventSourceManager.createEventSource(
+                `${URL_NODE_EVENT}?cache=true&replay_done=true&filter=InstanceConfigUpdated,path=a%2Fsvc%2Fx&filter=InstanceMonitorUpdated,path=a%2Fsvc%2Fx&filter=InstanceStatusUpdated,path=a%2Fsvc%2Fx`,
+                'fake-token', ['InstanceConfigUpdated']);
+            es.onopen();
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n1', instance_config: {}});
+            fire(getHandler(es, 'ReplayDone'), {count: 3});
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceStatus).not.toHaveBeenCalled();
+            expect(mockStore.removeInstanceMonitor).not.toHaveBeenCalled();
+        });
+
         test('a configuration not replayed: its instance dropped; reconnected, replayed anew', () => {
             mockStore.instanceConfig = {'a/svc/x': {n1: {}, n2: {}}};
             const es = open('cache=true&replay_done=true&filter=InstanceConfigUpdated');
@@ -1760,6 +1841,31 @@ describe('eventSourceManager', () => {
             expect(query).toContain('filter=ObjectStatusUpdated,path=ns1%2Fsvc%2Fweb');
             expect(query).toContain('filter=InstanceConfigUpdated,path=ns1%2Fsvc%2Fweb');
             expect(query).not.toMatch(/filter=ObjectStatusUpdated(&|$)/);
+        });
+
+        test('a claim on an object listens to every event it asks, whatever kinds it names', () => {
+            const capacity = eventSourceManager.claimsQuery([{filters: ['InstanceConfigUpdated'], objectName: 'ns1/svc/web'}]);
+            const status = eventSourceManager.claimsQuery([{filters: ['InstanceStatusUpdated', 'InstanceMonitorUpdated'], objectName: 'ns1/svc/web'}]);
+            expect(status.query).toBe(capacity.query);
+            expect([...status.types].sort()).toEqual([...capacity.types].sort());
+            for (const kind of ['ObjectStatusUpdated', 'InstanceStatusUpdated', 'InstanceMonitorUpdated', 'InstanceConfigUpdated', 'InstanceMonitorDeleted']) {
+                expect(capacity.types).toContain(kind);
+            }
+        });
+
+        test('a tab of a panel for another of the same object: the stream kept, still listening to what the new one needs', async () => {
+            mockEventSource.addEventListener.mockClear();
+            const releaseCapacity = eventSourceManager.retainEventReception('tok', ['InstanceConfigUpdated'], 'ns1/svc/web');
+            await settle();
+            releaseCapacity();
+            const releaseStatus = eventSourceManager.retainEventReception('tok', ['InstanceStatusUpdated', 'InstanceMonitorUpdated'], 'ns1/svc/web');
+            await settle();
+            expect(openedUrls()).toHaveLength(1);
+            const listened = mockEventSource.addEventListener.mock.calls.map(([type]) => type);
+            expect(listened).toContain('InstanceStatusUpdated');
+            expect(listened).toContain('InstanceMonitorUpdated');
+            releaseStatus();
+            await settle();
         });
 
         test('a panel over a list widens the stream, and closing it narrows it back', async () => {

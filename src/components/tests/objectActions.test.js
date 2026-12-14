@@ -101,12 +101,28 @@ describe('postAction', () => {
         localStorage.removeItem('authToken');
     });
 
+    test('an action of the node on the instance of the cluster, a shutdown: refused, never sent, said in the tray', async () => {
+        useActionTracker.setState({tracked: [], revealed: 0});
+        expect(() => actionUrl({path: 'cluster', action: 'shutdown', node: 'n1'})).toThrow(/shutdown is not an action of the instance of the cluster on n1/);
+        expect(() => actionUrl({path: 'cluster', action: 'start', node: 'n1'})).toThrow();
+        // Freeze and unfreeze, the node's; the cluster's own, of no node, as before.
+        expect(actionUrl({path: 'cluster', action: 'freeze', node: 'n1'})).toBe('/api/node/name/n1/action/freeze');
+        expect(actionUrl({path: 'cluster', action: 'unfreeze', node: 'n1'})).toBe('/api/node/name/n1/action/unfreeze');
+        expect(actionUrl({path: 'cluster', action: 'freeze'})).toBe('/api/cluster/action/freeze');
+        const refusal = await postAction({path: 'cluster', action: 'shutdown', node: 'n1'});
+        expect(refusal).toMatchObject({detail: expect.stringMatching(/Nothing was sent/)});
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(useActionTracker.getState().tracked[0]).toMatchObject({state: 'refused', error: expect.stringMatching(/only freeze and unfreeze/)});
+    });
+
     test('posts the body of the options as json', async () => {
         await postAction({path: 'ns1/svc/web', action: 'switch', options: {destination: 'n2'}});
         expect(global.fetch).toHaveBeenCalledWith('/api/object/path/ns1/svc/web/action/switch', {
             method: 'POST',
             headers: {Authorization: 'Bearer tok', 'Content-Type': 'application/json'},
             body: JSON.stringify({destination: ['n2'], live: false}),
+            // Aborted as the session ends (paced-fetch).
+            signal: expect.any(AbortSignal),
         });
     });
 
@@ -161,6 +177,8 @@ describe('postAction', () => {
         expect(global.fetch).toHaveBeenCalledWith('/api/node/name/n1/instance/path/ns1/svc/web/action/start', {
             method: 'POST',
             headers: {Authorization: 'Bearer tok'},
+            // Aborted as the session ends (paced-fetch).
+            signal: expect.any(AbortSignal),
         });
     });
 });

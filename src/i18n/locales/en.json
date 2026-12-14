@@ -382,7 +382,14 @@
     "error": "Error",
     "unknown": "Unknown",
     "selected": "{{count}} selected",
-    "copied": "Copied"
+    "copied": "Copied",
+    "columns": {
+      "label": "Columns",
+      "shown": "Columns ({{shown}}/{{total}})",
+      "reset": "Reset to default columns",
+      "filter": "Filter columns",
+      "fixed": "Always shown"
+    }
   },
   "config": {
     "errors": {
@@ -911,6 +918,7 @@
       "title": "{{path}} @ {{node}}",
       "avail": "Avail",
       "overall": "Overall",
+      "groups": "Groups",
       "provisioned": "Provisioned",
       "frozen": "Frozen",
       "monitor": "Monitor",
@@ -1415,7 +1423,8 @@
   "networks": {
     "columns": {
       "network": "Network",
-      "usage": "Usage"
+      "usage": "Usage",
+      "object": "Object"
     },
     "caption": "Networks",
     "usageOf": "Usage of {{name}}",
@@ -1504,7 +1513,8 @@
       "used_one": "{{value}} used",
       "used_other": "{{value}} used",
       "free_one": "{{value}} free",
-      "free_other": "{{value}} free"
+      "free_other": "{{value}} free",
+      "ofObject": "Configured in its network object:"
     },
     "sketch": {
       "title": "Sketch",
@@ -1528,7 +1538,8 @@
       "routedLabel": "routed",
       "vxlanMesh": "vxlan mesh",
       "tunnelsAndRoutes": "tunnels and routes"
-    }
+    },
+    "sectionOnly": "A section of the cluster configuration"
   },
   "nodes": {
     "columns": {
@@ -1832,6 +1843,9 @@
     "newNamespace": "New namespace",
     "newNamespaceName": "Name of the new namespace",
     "noNamespace": "You administer no namespace: ask for the admin grant of one.",
+    "fixedNamespace": {
+      "usr": "Users are made in the {{namespace}} namespace, where om keeps them."
+    },
     "kinds": {
       "svc": {
         "name": "Service",
@@ -1908,6 +1922,14 @@
     "tableLabel": "Objects",
     "selectAll": "Select all objects",
     "selectObject": "Select object {{name}}",
+    "selectSection": "Select {{name}}",
+    "deleteSelection": {
+      "title_one": "Delete {{count}} definition?",
+      "title_other": "Delete {{count}} definitions?",
+      "sections": "Their sections are removed from the configuration defining them, the cluster's or a sec's, which every node applies: {{names}}.",
+      "objects": "Their objects are deleted: {{names}}.",
+      "kept": "What they hand out stays where it is: the volumes of a pool, the snapshots of a store, the disks of an array."
+    },
     "empty": "No objects found matching the current filters.",
     "actionsMenu": "Actions",
     "lists": {
@@ -1920,7 +1942,10 @@
       "namespaces": "Namespaces",
       "any": "All",
       "registries": "Registries",
-      "stores": "Stores"
+      "stores": "Stores",
+      "pools": "Pools",
+      "networks": "Networks",
+      "arrays": "Arrays"
     },
     "columns": {
       "object": "Object",
@@ -2016,7 +2041,8 @@
     "columns": {
       "volumeCount": "Volume count",
       "usage": "Usage",
-      "head": "Head"
+      "head": "Head",
+      "object": "Object"
     },
     "caption": "Pools",
     "usageOf": "Usage of {{name}}",
@@ -2083,7 +2109,8 @@
       "inUse_one": "{{count}} volume of it remains: no pool makes it any more.",
       "inUse_other": "{{count}} volumes of it remain: no pool makes them any more.",
       "deleteFailed": "Not deleted: {{message}}",
-      "tray": "Delete the pool {{name}}"
+      "tray": "Delete the pool {{name}}",
+      "ofObject": "Configured in its pool object:"
     },
     "sketch": {
       "title": "Sketch",
@@ -2108,7 +2135,8 @@
       "orphan": "orphan",
       "unused": "none",
       "empty": "No volume."
-    }
+    },
+    "sectionOnly": "A section of the cluster configuration"
   },
   "ui": {
     "policies": {
@@ -2250,7 +2278,10 @@
       "instance": "Instances",
       "resource": "Resources",
       "registry": "Registries",
-      "store": "Stores"
+      "store": "Stores",
+      "pool": "Pools",
+      "array": "Arrays",
+      "switch": "Switches"
     }
   },
   "statusBoard": {
@@ -2450,7 +2481,10 @@
         "instance": "Instance",
         "resource": "Resource",
         "registry": "Registry",
-        "store": "Store"
+        "store": "Store",
+        "pool": "Pool",
+        "array": "Array",
+        "switch": "Switch"
       }
     },
     "moreOf": "Show more {{kinds}}"
@@ -2627,6 +2661,7 @@
       "instance": "Instance",
       "nodes": "The resource on each node",
       "flags": "Flags",
+      "container": "Container",
       "none": "No node reports this resource.",
       "flag": {
         "disable": "disabled",
@@ -2709,6 +2744,7 @@
       "alreadyFrozen": "already frozen",
       "alreadyUnfrozen": "not frozen",
       "clusterInSelection": "left out: the cluster is acted on alone",
+      "builtIn": "built in: no section defines it",
       "notForKind": "left out: a {{kind}} does not take this action"
     },
     "monitor": "{{node}}: the monitor is {{state}}",
@@ -2746,7 +2782,8 @@
     "abortQuestion": "Abort {{action}} {{subject}}? What it has yet to do is not done; a run under way on a node goes on to its end.",
     "abortConfirm": "Abort",
     "abortCancel": "Keep it",
-    "aborting": "Aborting…"
+    "aborting": "Aborting…",
+    "notClusterInstanceAction": "{{action}} is not an action of the instance of the cluster on {{node}}: only freeze and unfreeze are. Nothing was sent."
   },
   "paramActions": {
     "resize": {
@@ -3212,6 +3249,7 @@
     "columns": {
       "object": "Object",
       "objectStatus": "Object status",
+      "groups": "Groups",
       "monitor": "Monitor",
       "orchestrate": "Orchestration",
       "started": "Last started"
@@ -3496,7 +3534,8 @@
     "facts": {
       "endpoint": "Reached at",
       "user": "As",
-      "pools": "Pools on it"
+      "pools": "Pools on it",
+      "definedIn": "Defined in"
     },
     "panel": {
       "tabs": {
@@ -3520,7 +3559,8 @@
       "inUse_one": "{{count}} pool still names it: its volumes can no longer get disks.",
       "inUse_other": "{{count}} pools still name it: their volumes can no longer get disks.",
       "deleteFailed": "Not deleted: {{message}}",
-      "tray": "Delete the array {{name}}"
+      "tray": "Delete the array {{name}}",
+      "ofObject": "Configured in its array object:"
     },
     "wizard": {
       "title": "New array {{name}}",
@@ -3554,6 +3594,10 @@
       "trayEdit": "Modify the array {{name}}",
       "unchanged": "Nothing changed.",
       "rewrite": "Its type changes from {{from}} to {{to}}: its section is written anew, the keys of {{from}} dropped."
+    },
+    "card": {
+      "cluster": "cluster configuration",
+      "object": "object {{path}}"
     }
   },
   "clusterView": {
@@ -3991,6 +4035,10 @@
       "overall": {
         "term": "Overall",
         "definition": "The full health check: like Avail, but every resource and every warning counts. Overall can be warn while Avail is up: it works, but something needs a look."
+      },
+      "statusGroup": {
+        "term": "Groups",
+        "definition": "The status of each group of resources of an instance (ip, disk, fs, app...), judged by the agent with the rules of Avail: optional resources count in their group, a sync up is n/a and a sync down warn, and a group of standby resources up is up when the instance is up."
       },
       "provisioned": {
         "term": "Provisioned",

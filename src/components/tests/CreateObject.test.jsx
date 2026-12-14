@@ -291,6 +291,39 @@ describe('CreateObject', () => {
         expect(posts()[0].body).toMatch(/^\[DEFAULT\]\nid = [0-9a-f-]+\n$/);
     });
 
+    test('the write waiting for a node unreached: created once the object is reported, never said to exist, its late answer in the tray', async () => {
+        let answer;
+        global.fetch = vi.fn((url, options = {}) => {
+            requests.push({method: options.method ?? 'GET', url, body: options.body});
+            if (options.method === 'POST' && url.includes('/config/file')) return new Promise((resolve) => { answer = resolve; });
+            return Promise.resolve({ok: false, status: 404, text: () => Promise.resolve(''), json: () => Promise.resolve({})});
+        });
+        const props = {onClose: vi.fn(), namespaces: ['ns1'], onCreated, defaultKind: 'cfg', defaultNamespace: 'ns1'};
+        const {rerender} = render(<CreateObject {...props} paths={['ns1/svc/web']}/>);
+        type('Name', 'app');
+        create();
+        await waitFor(() => expect(posts()).toHaveLength(1));
+        // Reported while its write waits: listed, but the one being made, not one that exists.
+        act(() => useEventStore.setState({objectStatus: {'ns1/cfg/app': {avail: 'n/a'}}}));
+        rerender(<CreateObject {...props} paths={['ns1/svc/web', 'ns1/cfg/app']}/>);
+        expect(screen.queryByText('ns1/cfg/app already exists.')).toBeNull();
+        await waitFor(() => expect(onCreated).toHaveBeenCalledWith('ns1/cfg/app'));
+        expect(screen.getByRole('button', {name: 'Cancel'})).toBeEnabled();
+        // Its answer, late: a wait expired, a creation done all the same.
+        await act(async () => answer({ok: false, status: 408, text: () => Promise.resolve('{"detail":"not reached dev3n2"}'), json: () => Promise.resolve({detail: 'not reached dev3n2'}), headers: new Headers()}));
+        await waitFor(() => expect(useActionTracker.getState().tracked.map((e) => [e.subject, e.state])).toEqual([['ns1/cfg/app', 'succeeded']]));
+    });
+
+    test('the write refused before the object is reported: said, the form kept', async () => {
+        answers['POST /api/object/path/ns1/cfg/app/config/file?wait=30s'] = {status: 403, text: '{"detail":"no grant"}'};
+        open({defaultKind: 'cfg', defaultNamespace: 'ns1'});
+        type('Name', 'app');
+        create();
+        await waitFor(() => expect(screen.getByText(/no grant/)).toBeInTheDocument());
+        expect(onCreated).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', {name: 'Create'})).toBeEnabled();
+    });
+
     test('a namespace configuration that exists is said, listed by om as its namespace and a slash', () => {
         // ns1/ the configuration of ns1, / the one of root.
         const paths = ['ns1/svc/web', 'ns1/', '/'];
@@ -321,6 +354,22 @@ describe('CreateObject', () => {
         next();
         create();
         await waitFor(() => expect(onCreated).toHaveBeenCalledWith('ns2/nscfg/namespace'));
+    });
+
+    test('a namespace configuration, its write held: created once the daemon reports it as its namespace and a slash', async () => {
+        global.fetch = vi.fn((url, options = {}) => {
+            requests.push({method: options.method ?? 'GET', url, body: options.body});
+            if (options.method === 'POST' && url.includes('/config/file')) return new Promise(() => {});
+            return Promise.resolve({ok: false, status: 404, text: () => Promise.resolve(''), json: () => Promise.resolve({})});
+        });
+        open({defaultNamespace: 'ns1', paths: ['ns1/svc/web']});
+        fireEvent.click(card('[data-kind=nscfg]'));
+        next();
+        next();
+        create();
+        await waitFor(() => expect(posts()).toHaveLength(1));
+        act(() => useEventStore.setState({objectStatus: {'ns1/': {avail: 'n/a'}}}));
+        await waitFor(() => expect(onCreated).toHaveBeenCalledWith('ns1/nscfg/namespace'));
     });
 
     const pickCopy = (path) => {

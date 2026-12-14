@@ -921,8 +921,13 @@ describe('ObjectStatus', () => {
 
             test('is frozen as the cluster, on all its nodes, confirmed first', async () => {
                 await readyCluster(cluster(false));
-                expect(screen.getByRole('menuitem', {name: 'Start'})).toBeDisabled();
-                expect(screen.getByRole('menuitem', {name: 'Delete'})).toBeDisabled();
+                // The cluster's actions alone: an object's it cannot take, left out, not greyed.
+                expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+                    expect.stringMatching(/^Freeze/), expect.stringMatching(/^Unfreeze/),
+                ]);
+                expect(screen.queryByRole('menuitem', {name: 'Start'})).toBeNull();
+                expect(screen.queryByRole('menuitem', {name: 'Delete'})).toBeNull();
+                // No node frozen: nothing to unfreeze yet.
                 expect(screen.getByRole('menuitem', {name: 'Unfreeze'})).toBeDisabled();
                 pick('Freeze');
                 const dialog = screen.getByRole('dialog', {name: /freeze/i});

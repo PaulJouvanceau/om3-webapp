@@ -133,6 +133,25 @@ describe("why an object is not up", () => {
     });
   });
 
+  test("an object up, not running where its placement prefers: a warning, not optimal", () => {
+    const at = "2026-12-11T10:00:00Z";
+    const events: ObjectEvents = {
+      object: { avail: "up", overall: "up", provisioned: "true", topology: "failover", orchestrate: "ha", placement_state: "non-optimal" },
+      instances: {
+        n1: { avail: "down", overall: "down", provisioned: "true" },
+        n2: { avail: "up", overall: "up", provisioned: "true" },
+      },
+      monitors: { n1: { state: "idle", is_leader: true, updated_at: at }, n2: { state: "idle", is_ha_leader: true, updated_at: at } },
+      configs: { n1: { resource: {} }, n2: { resource: {} } },
+    };
+    expect(objectReason("kvm/svc/vm1", events)).toMatchObject({
+      level: "warn",
+      text: "non-optimal: the placement policy prefers n1",
+    });
+    // Placed where it prefers: nothing to say.
+    expect(objectReason("kvm/svc/vm1", { ...events, object: { ...events.object, placement_state: "optimal" } })).toBeNull();
+  });
+
   test("infos only: stopped on purpose first, then the resources down, then a freeze, said so", () => {
     const at = "2026-10-28T10:00:00Z";
     const events = (resources: Record<string, unknown>, stopped: boolean): ObjectEvents => ({

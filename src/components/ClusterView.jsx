@@ -16,7 +16,7 @@ import {kindOf, useMenuState} from "../hooks/useSidebarAlerts";
 import useEventStore from "../hooks/useEventStore.js";
 import {retainEventReception} from "../eventSourceManager";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
-import {DOWN_REASONS, isProblem, quietReason, toLine} from "../app/resource-lines";
+import {DOWN_REASONS, DOWN_STATUSES, isDown, isProblem, quietReason, toLine} from "../app/resource-lines";
 import {useClusterNodeOrder} from "../hooks/useClusterNodeOrder";
 import {usePgReadings} from "../hooks/usePgUsage";
 import {IO_FIGURES, sumUsage} from "../app/pg-usage";
@@ -38,7 +38,7 @@ const SHOWN = 5;
 const ZERO_TIME = "0001-01-01T00:00:00Z";
 const ACTORS = ["svc", "vol"];
 /** The kinds of objects in the order of the menu: those that run, then the data, then the configurations of the namespaces and the cluster. */
-const KIND_ORDER = ["svc", "vol", "cfg", "sec", "usr", "registry", "store", "nscfg", "ccfg"];
+const KIND_ORDER = ["svc", "vol", "cfg", "sec", "usr", "registry", "store", "pool", "network", "array", "switch", "nscfg", "ccfg"];
 const kindRank = (kind) => (KIND_ORDER.includes(kind) ? KIND_ORDER.indexOf(kind) : KIND_ORDER.length);
 
 /** The nodes by their state, the worst first: dropped, its status gone; overloaded; optimal. [state, arc, dot, ink] */
@@ -68,8 +68,11 @@ const RESOURCE_STATES = [
     ["ok", "stroke-state-up", "bg-state-up"],
 ];
 
-/** The resources down of no issue on the resources page: down, for any reason of it (DOWN_REASONS but none). */
-const QUIET_URL = `/resources?${new URLSearchParams({status: "down", reason: DOWN_REASONS.filter((r) => r !== "none").join(",")})}`;
+/** The resources down of no issue on the resources page: down, standby or not, for any reason of it (DOWN_REASONS but none). */
+const QUIET_URL = `/resources?${new URLSearchParams({status: DOWN_STATUSES.join(","), reason: DOWN_REASONS.filter((r) => r !== "none").join(",")})}`;
+
+/** The problems of a state on the resources page: those down, standby or not; those in warn. */
+const problemsUrl = (state) => `/resources?${new URLSearchParams({status: state === "down" ? DOWN_STATUSES.join(",") : state, problems: "1"})}`;
 
 /** The reports of the instances, which tell a resource down on a passive node. */
 const INSTANCE_EVENTS = ["InstanceStatusUpdated"];
@@ -552,7 +555,7 @@ export default function ClusterView() {
         () => (resourceItems ?? []).map(toLine),
         [resourceItems]
     );
-    const downLines = useMemo(() => baseLines.filter((l) => l.status === "down"), [baseLines]);
+    const downLines = useMemo(() => baseLines.filter((l) => isDown(l.status)), [baseLines]);
     // What quietReason reads of each: its availability, when it was stopped.
     const downReports = useEventStore(useShallow((s) => downLines.flatMap((l) => {
         const report = s.objectInstanceStatus?.[l.object]?.[l.hostNode];
@@ -564,7 +567,7 @@ export default function ClusterView() {
         if (avail !== undefined || stopped_at !== undefined) (reports[l.object] ??= {})[l.hostNode] = {avail, stopped_at};
     });
     const resourceLines = baseLines.map((l) => ({...l, quiet: quietReason(l, {objects, reports, volChildren})}));
-    const resourcesDown = resourceLines.filter((l) => isProblem(l) && l.status === "down").length;
+    const resourcesDown = resourceLines.filter((l) => isProblem(l) && isDown(l.status)).length;
     const resourcesQuiet = resourceLines.filter((l) => l.quiet).length;
     const resourcesWarn = resourceLines.filter((l) => l.status === "warn").length;
     const resourceCounts = {
@@ -575,7 +578,7 @@ export default function ClusterView() {
     };
     // The others, neither down nor in warn: the statuses they are in (up, n/a, stdby up…), which the
     // resources page filters on together.
-    const okStatuses = [...new Set(resourceLines.map((l) => l.status).filter((s) => s && s !== "down" && s !== "warn"))].sort();
+    const okStatuses = [...new Set(resourceLines.map((l) => l.status).filter((s) => s && !isDown(s) && s !== "warn"))].sort();
     const okUrl = `/resources?${new URLSearchParams({status: okStatuses.join(",")})}`;
 
     return (
@@ -779,7 +782,7 @@ export default function ClusterView() {
                             words="clusterView.resources"
                             // The problems on the resources page, down or in warn; those down of no issue alone, by
                             // their reasons; the others, by the statuses they are in.
-                            link={(state) => (state === "ok" ? okUrl : state === "quiet" ? QUIET_URL : `/resources?status=${state}&problems=1`)}
+                            link={(state) => (state === "ok" ? okUrl : state === "quiet" ? QUIET_URL : problemsUrl(state))}
                         />
                     )}
                 </Card>

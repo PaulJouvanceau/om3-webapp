@@ -1,29 +1,23 @@
-import React, {useCallback, useEffect, useState} from "react";
+import React, {useCallback, useEffect, useMemo, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {URL_STORE} from "../config/apiPath.js";
-import {usePanelSearch} from "../app/panel-search";
+import {usePanelSearch, usePeek} from "../app/panel-search";
 import {storeRef, storeSource} from "../app/store-config";
 import {useGrants} from "../hooks/useGrants";
 import {Alert} from "../ui/components/Alert";
 import {Button} from "../ui/components/Button";
 import {Spinner} from "../ui/components/Spinner";
-import {ObjectIcon} from "../ui/components/ObjectIcon";
+import {Table, HeaderRow, HeaderCell, SortHeaderCell, Row, Cell, EmptyRow} from "../ui/components/Table";
+import {CrossLink} from "../app/CrossLink";
+import {useColumnChoice} from "./ColumnPicker";
 import {AgeTime} from "./AgeTime";
 import {useBytes, useStoreChanges} from "./StorePanel";
 import {PlusIcon} from "../ui/icons";
 import {StoreDetailPanel} from "./RecordPanels";
 import {StoreWizard} from "./StoreWizard";
 import {read, readNodes} from "./SectionConfig";
-import {BADGE} from "./ObjectCells";
 import {useSettle} from "../hooks/useSettle";
-
-/** A figure of a card: its number, its name under it. */
-const Figure = ({name, label, children}) => (
-    <div data-figure={name} className="min-w-0">
-        <div className="truncate text-lg font-semibold leading-tight tabular-nums">{children}</div>
-        <div className="truncate text-data text-ink-muted">{label}</div>
-    </div>
-);
+import {clusterSection, secSection, useObjectSelection} from "./ObjectSelection";
 
 /**
  * The space a store has left: the backend's; on a store of each node's own, the least
@@ -37,76 +31,72 @@ function freeOf(store) {
     return nodes.length > 0 ? {bytes: nodes[0][1].free_bytes, node: nodes[0][0]} : undefined;
 }
 
-/**
- * A store as a card: its name and type over where it is; its figures as the daemon
- * sums them up, never its snapshots: how many, of how many objects, the latest, the
- * space left or else saved; unreached or holding incomplete runs, said; whom it serves
- * and where it is declared at its foot. Clicked, its panel.
- */
-function StoreCard({store, selected, onOpen}) {
-    const {t} = useTranslation();
-    const bytes = useBytes();
-    const stats = store.stats;
-    const free = freeOf(store);
+/** The section defining a store, of the cluster configuration or of a sec, as a selection holds it; undefined, an object. */
+function sectionOf(store) {
+    const ref = storeRef(store);
+    const source = storeSource(ref);
+    if (source.kind === "cluster") return {...clusterSection("store", source.name, "stores.panel"), ref};
+    if (source.kind === "sec") return {...secSection(source.sec, "store", source.name, "stores.panel"), ref};
+    return undefined;
+}
+
+/** The path of the object defining a store, a store object; undefined, a section. */
+function objectPathOf(store) {
     const source = storeSource(storeRef(store));
-    const share = store.share?.includes("*") ? [t("stores.everyNamespace")] : (store.share ?? []);
-    return (
-        <button
-            type="button"
-            onClick={onOpen}
-            aria-current={selected || undefined}
-            aria-label={t("stores.open", {name: source.name})}
-            className={`flex h-full w-full min-w-0 flex-col gap-3 rounded-(--radius-panel) border bg-surface-raised p-3 text-left hover:border-line-strong ${selected ? "border-accent" : "border-line"}`}
-        >
-            <span className="flex min-w-0 items-center gap-2">
-                <ObjectIcon kind="store" className="h-4 w-4"/>
-                <span className="min-w-0 flex-1 truncate font-semibold">{source.name}</span>
-                {/* A fact of the store, a tag: no pill, a pill being a count filtering a page. */}
-                <span className={BADGE}>{store.type}</span>
-            </span>
-            <span className="-mt-2 truncate font-mono text-data text-ink-muted">{store.url}</span>
-            {!stats ? (
-                <span className="text-data text-ink-muted">{t("stores.panel.noStats")}</span>
-            ) : (
-                // Two a row: a label of each a word or two, a compact age, room enough.
-                <span data-metrics="" className="grid grid-cols-2 gap-x-3 gap-y-2">
-                    <Figure name="runs" label={t("stores.figures.snapshots", {count: stats.runs})}>{stats.runs}</Figure>
-                    <Figure name="objects" label={t("stores.figures.objects", {count: stats.objects})}>{stats.objects}</Figure>
-                    <Figure name="latest" label={t("stores.figures.latest")}>
-                        {stats.last_created_at ? <AgeTime value={stats.last_created_at}/> : "–"}
-                    </Figure>
-                    {free !== undefined ? (
-                        // A store of each node's own: the node with the least, the one to fill first.
-                        <Figure name="free" label={free.node ? t("stores.figures.freeOn", {node: free.node}) : t("stores.figures.free")}>{bytes(free.bytes)}</Figure>
-                    ) : (
-                        <Figure name="saved" label={t("stores.figures.saved")}>{stats.logical_bytes > 0 ? bytes(stats.logical_bytes) : "–"}</Figure>
-                    )}
-                </span>
-            )}
-            {stats?.check_error && <span className="-mt-1 truncate text-data text-state-warn">{t("stores.check.unreached")}</span>}
-            {stats?.incomplete > 0 && <span className="-mt-1 text-data text-state-warn">{t("stores.counts.incomplete", {count: stats.incomplete})}</span>}
-            {/* Its foot, the same on every card: where it is declared, then whom it serves. */}
-            <span className="mt-auto flex min-w-0 flex-col gap-1 border-t border-line pt-2 text-data text-ink-muted">
-                <span className="truncate">
-                    {source.kind === "cluster" ? t("stores.card.cluster")
-                        : source.kind === "object" ? t("stores.card.object", {path: source.path})
-                        : t("stores.card.sec", {sec: source.sec})}
-                </span>
-                <span className="flex min-w-0 flex-wrap gap-1">
-                    {share.length === 0 ? <span>{t("stores.none")}</span> : share.map((ns) => (
-                        <span key={ns} className="rounded-(--radius-control) bg-surface-sunken px-1.5">{ns}</span>
-                    ))}
-                </span>
-            </span>
-        </button>
-    );
+    return source.kind === "object" ? source.path : undefined;
 }
 
 /**
+ * The columns of the list, the name fixed: a row is never left without what it is.
+ * Where it is defined (`object`): its object, the sec holding its section, or none, a
+ * section of the cluster configuration. Its figures as the daemon sums them up, never
+ * its snapshots: how many, of how many objects, the latest, the space left or saved,
+ * the incomplete runs; whom it serves; whether it was reached.
+ */
+const COLUMNS = [
+    {key: "name", labelKey: "common.name", fixed: true},
+    {key: "object", labelKey: "objects.columns.object"},
+    {key: "type", labelKey: "objects.columns.storeType"},
+    {key: "url", labelKey: "objects.columns.url"},
+    {key: "snapshots", labelKey: "stores.columns.snapshots"},
+    {key: "objects", labelKey: "stores.columns.objects"},
+    {key: "latest", labelKey: "stores.columns.latest"},
+    {key: "free", labelKey: "stores.columns.free"},
+    {key: "saved", labelKey: "stores.columns.saved"},
+    {key: "incomplete", labelKey: "stores.columns.incomplete"},
+    {key: "share", labelKey: "objects.columns.share"},
+    {key: "state", labelKey: "common.state"},
+];
+
+/** The value of a store a column sorts by. */
+const SORT_VALUES = {
+    name: (s) => storeSource(storeRef(s)).name,
+    object: (s) => {
+        const source = storeSource(storeRef(s));
+        return source.kind === "object" ? source.path : source.kind === "sec" ? source.sec : "";
+    },
+    type: (s) => s.type ?? "",
+    url: (s) => s.url ?? "",
+    snapshots: (s) => s.stats?.runs ?? -1,
+    objects: (s) => s.stats?.objects ?? -1,
+    latest: (s) => s.stats?.last_created_at ?? "",
+    free: (s) => freeOf(s)?.bytes ?? -1,
+    saved: (s) => s.stats?.logical_bytes ?? -1,
+    incomplete: (s) => s.stats?.incomplete ?? -1,
+    share: (s) => (s.share ?? []).join(","),
+    state: (s) => (s.stats?.check_error ? 1 : 0),
+};
+
+/** Two values of a column, compared: numbers as numbers, the others as text. */
+const compare = (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b)));
+
+/**
  * The stores the requester may use or read (GET /api/store), where the `sync.store`
- * resources keep their backups: a card each, what it is, where, whom it serves, where
- * it is declared, opening its panel; root adds one to the cluster configuration from
- * the plus card, its wizard.
+ * resources keep their backups: a row each, as the pools are listed, its columns
+ * chosen (COLUMNS). A store an object defines, a row of the object, as the Objects
+ * page lists it: its box selecting it, the Actions menu acting on those selected;
+ * opened, its object. The others, a section of the cluster configuration or of a sec,
+ * root's box selecting them, deleted with the others selected; opened, their panel. Root adds one to the cluster configuration, its wizard.
  */
 export default function Stores() {
     const {t} = useTranslation();
@@ -133,7 +123,7 @@ export default function Stores() {
         void refresh();
     }, [refresh]);
 
-    // Read again as runs and prunes change them: a failure keeps the cards shown.
+    // Read again as runs and prunes change them: a failure keeps the rows shown.
     const changes = useStoreChanges();
     useEffect(() => {
         if (changes === 0) return undefined;
@@ -157,6 +147,12 @@ export default function Stores() {
         select(undefined);
         await settle(refresh, (items) => !items.some((s) => storeRef(s) === name));
     };
+    // Those of the selection deleted: the panel of one closed, the list read until none is there.
+    const sectionsDeleted = async (gone) => {
+        const refs = gone.map((g) => g.ref);
+        if (refs.includes(sel)) select(undefined);
+        await settle(refresh, (items) => !items.some((s) => refs.includes(storeRef(s))));
+    };
     const startAdding = async () => {
         let nodes = [];
         try {
@@ -167,9 +163,102 @@ export default function Stores() {
         setAdding({nodes});
     };
 
-    const sorted = [...(stores ?? [])].sort((a, b) => storeRef(a).localeCompare(storeRef(b)));
+    // Sorted by a column, the name at first, then by the reference of the store.
+    const [sortColumn, setSortColumn] = useState("name");
+    const [sortDirection, setSortDirection] = useState("asc");
+    const sorted = useMemo(() => {
+        const value = SORT_VALUES[sortColumn] ?? SORT_VALUES.name;
+        return [...(stores ?? [])].sort((a, b) => {
+            const diff = compare(value(a), value(b)) || storeRef(a).localeCompare(storeRef(b));
+            return sortDirection === "asc" ? diff : -diff;
+        });
+    }, [stores, sortColumn, sortDirection]);
+    const handleSort = (column) => {
+        if (sortColumn === column) setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
+        else {
+            setSortColumn(column);
+            setSortDirection("asc");
+        }
+    };
+
+    // The columns chosen, of all the list has; the column sorted on hidden, sorted on the name again.
+    const allColumns = useMemo(() => COLUMNS.map((c) => ({...c, label: t(c.labelKey)})), [t]);
+    const {hidden, shown: showsColumn, picker} = useColumnChoice("stores", allColumns);
+    const columns = COLUMNS.filter((c) => showsColumn(c.key));
+    useEffect(() => {
+        if (hidden.includes(sortColumn)) {
+            setSortColumn("name");
+            setSortDirection("asc");
+        }
+    }, [hidden, sortColumn]);
+
+    // The stores an object defines, as the Objects page lists them: a box each,
+    // selected, acted on together; opened, their object. Those of a section, of the
+    // cluster configuration or of a sec, their panel.
+    const peek = usePeek();
+    const objectPaths = useMemo(() => sorted.map(objectPathOf).filter(Boolean), [sorted]);
+    // Those of a section, root's, selected too, deleted together.
+    const sections = useMemo(() => (isRoot ? sorted.map(sectionOf).filter(Boolean) : []), [sorted, isRoot]);
+    const objects = useObjectSelection(objectPaths, sections, {onSectionsDeleted: sectionsDeleted});
+    const boxes = objects.selectAll !== null;
+    const bytes = useBytes();
+    const dash = "–";
+
+    /** The cell of a column of a store. */
+    const cell = (key, store) => {
+        const stats = store.stats;
+        const source = storeSource(storeRef(store));
+        switch (key) {
+            case "object":
+                return source.kind === "object" ? <CrossLink kind="object" id={source.path}>{source.path}</CrossLink>
+                    : source.kind === "sec" ? <CrossLink kind="object" id={source.sec}>{t("stores.card.sec", {sec: source.sec})}</CrossLink>
+                    : <span className="text-ink-muted" title={t("stores.card.cluster")}>{dash}</span>;
+            case "type":
+                return store.type || dash;
+            case "url":
+                return <span className="font-mono text-data">{store.url || dash}</span>;
+            case "snapshots":
+                return stats?.runs ?? dash;
+            case "objects":
+                return stats?.objects ?? dash;
+            case "latest":
+                return stats?.last_created_at ? <AgeTime value={stats.last_created_at}/> : dash;
+            case "free": {
+                // A store of each node's own: the node with the least, the one to fill first.
+                const free = freeOf(store);
+                if (free === undefined) return dash;
+                return free.node ? <>{bytes(free.bytes)} <span className="text-ink-muted">{free.node}</span></> : bytes(free.bytes);
+            }
+            case "saved":
+                return stats?.logical_bytes > 0 ? bytes(stats.logical_bytes) : dash;
+            case "incomplete":
+                return stats?.incomplete > 0 ? <span className="text-state-warn">{stats.incomplete}</span> : stats ? 0 : dash;
+            case "share": {
+                const share = store.share?.includes("*") ? [t("stores.everyNamespace")] : (store.share ?? []);
+                return share.length === 0 ? <span className="text-ink-muted">{t("stores.none")}</span> : share.join(", ");
+            }
+            case "state":
+                return !stats ? <span className="text-ink-muted">{t("stores.panel.noStats")}</span>
+                    : stats.check_error ? <span className="text-state-warn">{t("stores.check.unreached")}</span> : dash;
+            default:
+                return null;
+        }
+    };
+    const NUMERIC = ["snapshots", "objects", "free", "saved", "incomplete"];
+
     return (
         <div className="p-4 space-y-3">
+            {/* The columns chosen, the objects selected and their actions; for root, the new store at the end of the line. */}
+            <div className="flex flex-wrap items-center gap-3">
+                {picker}
+                {objects.tools}
+                {isRoot && (
+                    <Button className="ml-auto" size="sm" variant="create" icon={<PlusIcon className="h-4 w-4"/>} onClick={startAdding}>
+                        {t("stores.add")}
+                    </Button>
+                )}
+            </div>
+            {objects.feedback}
             {error && (
                 <Alert action={<Button size="sm" onClick={() => void refresh()}>{t("common.retry")}</Button>}>
                     {t("stores.loadError", {message: error})}
@@ -178,29 +267,49 @@ export default function Stores() {
             {stores === null ? (
                 <div className="flex justify-center py-8"><Spinner label={t("stores.loading")}/></div>
             ) : (
-                <ul aria-label={t("stores.caption")} className="grid grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] gap-3">
-                    {sorted.map((store) => (
-                        <li key={storeRef(store)} data-store={storeRef(store)} className="min-w-0">
-                            <StoreCard store={store} selected={sel === storeRef(store)} onOpen={() => select(storeRef(store))}/>
-                        </li>
-                    ))}
-                    {/* A new one, root only: a light card, its wizard. A plus card adding to a card list keeps this look, out of the rule of the buttons (`Button`). */}
-                    {isRoot && (
-                        <li className="min-w-0">
-                            <button
-                                type="button"
-                                data-new-store=""
-                                onClick={startAdding}
-                                className="flex h-full min-h-24 w-full items-center justify-center gap-1.5 rounded-(--radius-panel) border border-dashed border-line px-2 py-1.5 text-ink-muted hover:border-accent hover:text-accent"
-                            >
-                                <PlusIcon className="h-4 w-4"/>
-                                {t("stores.add")}
-                            </button>
-                        </li>
-                    )}
-                    {sorted.length === 0 && !isRoot && <li className="text-ink-muted">{t("stores.empty")}</li>}
-                </ul>
+                <Table sticky cards aria-label={t("stores.caption")}>
+                    <thead>
+                        <HeaderRow>
+                            {boxes && <HeaderCell className="w-8">{objects.selectAll}</HeaderCell>}
+                            {columns.map(({key, labelKey}) => (
+                                <SortHeaderCell
+                                    key={key}
+                                    label={t(labelKey)}
+                                    active={sortColumn === key}
+                                    direction={sortDirection}
+                                    onSort={() => handleSort(key)}
+                                />
+                            ))}
+                        </HeaderRow>
+                    </thead>
+                    <tbody>
+                        {sorted.map((store) => {
+                            const ref = storeRef(store);
+                            const path = objectPathOf(store);
+                            const section = sectionOf(store);
+                            return (
+                                <Row
+                                    key={ref}
+                                    data-store={ref}
+                                    onActivate={path ? () => peek("object", path) : () => select(ref)}
+                                    selected={path ? objects.selected.includes(path)
+                                        : sel === ref || objects.selectedSections.some((s) => s.id === section?.id)}
+                                >
+                                    {boxes && <Cell className="w-8">{path ? objects.checkbox(path) : section && sections.length > 0 && objects.checkbox(section.id)}</Cell>}
+                                    <Cell className="font-medium whitespace-nowrap">{storeSource(ref).name}</Cell>
+                                    {columns.slice(1).map(({key}) => (
+                                        <Cell key={key} numeric={NUMERIC.includes(key)} className={key === "url" ? "break-all" : "whitespace-nowrap"}>
+                                            {cell(key, store)}
+                                        </Cell>
+                                    ))}
+                                </Row>
+                            );
+                        })}
+                        {sorted.length === 0 && <EmptyRow colSpan={columns.length + (boxes ? 1 : 0)}>{t("stores.empty")}</EmptyRow>}
+                    </tbody>
+                </Table>
             )}
+            {objects.dialog}
             <StoreDetailPanel name={sel} tab={tab} onTabChange={setTab} onClose={() => select(undefined)} onDeleted={deleted}/>
             {adding && <StoreWizard stores={stores ?? []} nodes={adding.nodes} onClose={() => setAdding(null)} onSaved={added}/>}
         </div>

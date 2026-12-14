@@ -6,11 +6,10 @@ import {retainEventReception} from "../eventSourceManager";
 import {extractNamespace, parseObjectPath} from "../utils/objectUtils.jsx";
 import {ALL_LIST, OBJECT_LISTS, listOfKind} from "../utils/objectLists";
 import {CREATABLE_KINDS} from "../app/object-create";
+import {createDraftKey, createFromKey as fromKey} from "../app/create-drafts";
 
 const STEPS = ["what", "from", "configure"];
 
-/** Where the page was opened from, kept with its draft: Cancel goes back there. */
-const fromKey = (draft) => `om3-webapp.create.${draft}.from`;
 
 const readFrom = (draft) => {
     try {
@@ -74,6 +73,8 @@ export default function CreateObjectPage() {
 
     const kindParam = params.get("kind");
     const defaultKind = CREATABLE_KINDS.includes(kindParam) ? kindParam : "svc";
+    // Asked from the list of a kind alone (the services, the volumes, the configs, the secrets, the registries, the users): that kind, no other offered.
+    const fixedKind = params.get("only") === "kind" && CREATABLE_KINDS.includes(kindParam);
     const defaultNamespace = params.get("ns") || "root";
     const stepParam = params.get("step");
     const step = STEPS.includes(stepParam) ? stepParam : "what";
@@ -114,6 +115,14 @@ export default function CreateObjectPage() {
         if (list === OBJECT_LISTS[0]) search.delete("list");
         else search.set("list", list);
         ["tab", "peek", "peektab", "full"].forEach((key) => search.delete(key));
+        // A namespace configuration, edited in the panel of its namespace, as its line opens it.
+        if (kind === "nscfg") {
+            search.delete("sel");
+            search.set("peek", `namespace:${parseObjectPath(path).namespace}`);
+            search.set("peektab", "config");
+            navigate(`/objects?${search.toString()}`, {replace: true});
+            return;
+        }
         search.set("sel", path);
         if (kind === "cfg" || kind === "sec") search.set("tab", "keys");
         navigate(`/objects?${search.toString()}`, {replace: true});
@@ -123,8 +132,9 @@ export default function CreateObjectPage() {
     return (
         <CreateObject
             key={draft}
-            draftKey={`om3-webapp.create.${draft}`}
+            draftKey={createDraftKey(draft)}
             defaultKind={defaultKind}
+            fixedKind={fixedKind}
             defaultNamespace={defaultNamespace}
             namespaces={namespaces}
             paths={paths}

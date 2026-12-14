@@ -77,6 +77,47 @@ describe('CreateObjectPage', () => {
         expect(screen.getByText('test-ns/svc/test1 already exists.')).toBeInTheDocument();
     });
 
+    test('from the users: a user alone, no other kind offered, made in the system namespace, no other to choose', async () => {
+        renderPage('/create?kind=usr&ns=system&only=kind&draft=u1');
+        await waitFor(() => expect(where()).toMatch(/[?&]draft=u1/));
+        expect(within(region()).queryByRole('group', {name: 'Kind'})).toBeNull();
+        expect(within(region()).queryByRole('group', {name: 'My namespaces'})).toBeNull();
+        expect(region()).toHaveTextContent('Users are made in the system namespace, where om keeps them.');
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'alice'}});
+        expect(region()).toHaveTextContent('system/usr/alice');
+    });
+
+    test.each([['svc', 'test-ns/svc/data'], ['vol', 'test-ns/vol/data'], ['cfg', 'test-ns/cfg/data'], ['sec', 'test-ns/sec/data'], ['registry', 'test-ns/registry/data']])('from the list of the %s: that kind alone, in the namespace chosen', async (kind, path) => {
+        renderPage(`/create?kind=${kind}&ns=test-ns&only=kind&draft=k${kind}`);
+        await waitFor(() => expect(where()).toMatch(/[?&]draft=/));
+        expect(within(region()).queryByRole('group', {name: 'Kind'})).toBeNull();
+        expect(within(region()).getByRole('button', {name: 'test-ns', pressed: true})).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'data'}});
+        expect(region()).toHaveTextContent(path);
+    });
+
+    test('a user, whatever namespace chosen, made in the system one; another kind picked, the namespace chosen back', async () => {
+        renderPage('/create?kind=cfg&ns=test-ns&draft=u2');
+        await waitFor(() => expect(where()).toMatch(/[?&]draft=u2/));
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'bob'}});
+        fireEvent.click(region().querySelector('[data-kind=usr]'));
+        expect(within(region()).queryByRole('group', {name: 'My namespaces'})).toBeNull();
+        expect(region()).toHaveTextContent('system/usr/bob');
+        fireEvent.click(region().querySelector('[data-kind=sec]'));
+        expect(within(region()).getByRole('button', {name: 'test-ns', pressed: true})).toBeInTheDocument();
+        expect(region()).toHaveTextContent('test-ns/sec/bob');
+    });
+
+    test('a draft of another kind, opened again from the users: a user all the same', async () => {
+        const {unmount} = renderPage('/create?kind=svc&ns=test-ns&draft=u3');
+        await waitFor(() => expect(where()).toMatch(/[?&]draft=u3/));
+        fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'carol'}});
+        unmount();
+        renderPage('/create?kind=usr&ns=system&only=kind&draft=u3');
+        await waitFor(() => expect(region()).toHaveTextContent('system/usr/carol'));
+        expect(within(region()).queryByRole('group', {name: 'Kind'})).toBeNull();
+    });
+
     test('each step in the address: Next pushes it, the way back goes a step back', async () => {
         renderPage('/create?kind=svc&ns=test-ns&draft=d1');
         fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'web'}});
@@ -95,6 +136,17 @@ describe('CreateObjectPage', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Create'}));
         await waitFor(() => expect(where()).toBe('/objects?list=any&namespace=test-ns&sel=test-ns%2Fsec%2Ftls&tab=keys'));
         expect(sessionStorage.getItem('om3-webapp.create.d2.from')).toBeNull();
+    });
+
+    test('a namespace configuration created: the panel of its namespace opened on its configuration', async () => {
+        sessionStorage.setItem('om3-webapp.create.n1.from', '/objects?list=any&sel=test-ns%2Fsvc%2Ftest1');
+        renderPage('/create?kind=nscfg&ns=prod&draft=n1');
+        fireEvent.click(screen.getByRole('button', {name: 'Next'}));
+        await waitFor(() => expect(where()).toContain('step=from'));
+        fireEvent.click(screen.getByRole('button', {name: 'Next'}));
+        await waitFor(() => expect(where()).toContain('step=configure'));
+        fireEvent.click(screen.getByRole('button', {name: 'Create'}));
+        await waitFor(() => expect(where()).toBe('/objects?list=any&peek=namespace%3Aprod&peektab=config'));
     });
 
     test('created from a list of another kind, or from nowhere: over the list of its own', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { buildBoard, marker, mixedStates, plainMarker, resourceNotes, splitLabels, statusSpanOf, words, type Board, type ObjectData, type Text } from "../statusboard";
+import { buildBoard, marker, mixedStates, plainMarker, resourceNotes, splitLabels, statusGroups, statusSpanOf, words, type Board, type ObjectData, type Text } from "../statusboard";
 import { selectionEdges } from "../StatusBoard";
 import dns from "./fixtures/system-svc-dns.json";
 import foo001 from "./fixtures/root-svc-foo001.json";
@@ -477,5 +477,25 @@ describe("the states of an instance", () => {
 
   test("a status om does not draw an icon for: said as it is", () => {
     expect(statusSpanOf("thawing", { quiet: false, placementNonOptimal: false })).toEqual({ text: "thawing", status: "thawing" });
+  });
+});
+
+describe("statusGroups", () => {
+  test("the groups the agent aggregates, in the order the actions run them, an unknown one last", () => {
+    expect(
+      statusGroups({ status_group: { sync: "n/a", fs: "up", zzz: "warn", ip: "up", disk: "stdby up", abc: "down" } }),
+    ).toEqual([
+      ["ip", "up"],
+      ["disk", "stdby up"],
+      ["fs", "up"],
+      ["sync", "n/a"],
+      ["abc", "down"],
+      ["zzz", "warn"],
+    ]);
+  });
+
+  test("none said by an agent that predates it, nor without a status", () => {
+    expect(statusGroups({ avail: "up", resource: { "fs#1": { status: "up" } } })).toEqual([]);
+    expect(statusGroups(undefined)).toEqual([]);
   });
 });

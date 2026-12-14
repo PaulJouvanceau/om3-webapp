@@ -9,7 +9,7 @@ import {FrozenMark} from '../ui/components/FrozenMark';
 import {ObjectIcon, om3ObjectKind} from '../ui/components/ObjectIcon';
 import {BoltIcon} from '../ui/icons';
 import {NotProvisionedMark} from '../ui/components/StateMarks';
-import {KEY_KINDS, OBJECT_ACTIONS, actionLabel, objectActionsFor} from '../constants/actions';
+import {OBJECT_ACTIONS, STATUSLESS_KINDS, actionLabel, objectActionsFor} from '../constants/actions';
 import {OrchestrationBadge} from './OrchestrationBadge';
 import {isActionAllowedForSelection} from '../utils/objectUtils';
 import {explainedMenu} from "../app/action-menu";
@@ -44,7 +44,7 @@ const HeaderSection = ({
     const isNotProvisioned = globalStatus?.provisioned === "false" || globalStatus?.provisioned === false;
     const {avail, frozen, globalExpect, orchestrationId} = getObjectStatus();
     const badge = statusBadge(avail);
-    const hasStatus = !KEY_KINDS.includes(kind);
+    const hasStatus = !STATUSLESS_KINDS.includes(kind);
     // Some actions only apply to some kinds (enable and disable to services).
     const allowedActions = objectActionsFor(kind, OBJECT_ACTIONS);
 

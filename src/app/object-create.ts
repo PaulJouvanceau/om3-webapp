@@ -15,6 +15,12 @@ import { sectionHeaders } from "./ini";
 export const CREATABLE_KINDS = ["svc", "vol", "cfg", "sec", "usr", "registry", "store", "nscfg"] as const;
 
 /**
+ * The namespace a kind is made in whatever is chosen: a user, in the system
+ * namespace, where om keeps them and its grants and the key sources read them.
+ */
+export const FIXED_NAMESPACE: Partial<Record<string, string>> = { usr: "system" };
+
+/**
  * What om refuses in the `server` of a registry: none, or one written with a scheme
  * or a path. A host, an address, `[ipv6]`, each with a `:port` or not; the key of
  * what is wrong under `createObject.errors`, null when it is valid.
@@ -111,6 +117,18 @@ export function objectPath(namespace: string, kind: string, name: string): strin
 export function knownPath(key: string): string {
   if (!key.endsWith("/")) return key;
   return objectPath(key === "/" ? "root" : key.slice(0, -1), "nscfg", "");
+}
+
+/**
+ * The key the daemon reports an object under, of the path made here: a namespace
+ * configuration `<namespace>/`, `/` the root one's (knownPath, the other way); any
+ * other, its path.
+ */
+export function storeKey(path: string): string {
+  const nscfg = /^(?:([^/]+)\/)?nscfg\/[^/]+$/.exec(path);
+  if (!nscfg) return path;
+  const ns = nscfg[1] ?? "root";
+  return ns === "root" ? "/" : `${ns}/`;
 }
 
 const ID_LINE = /^\s*id\s*=/;

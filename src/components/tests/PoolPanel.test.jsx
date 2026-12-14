@@ -4,6 +4,7 @@ import '@testing-library/jest-dom';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
 import {MemoryRouter, useLocation} from 'react-router-dom';
 import {PoolConfig, PoolOverview, PoolVolumes} from '../PoolPanel';
+import {useMenuState} from '../../hooks/useSidebarAlerts';
 
 // The grants of the user: root edits and deletes a pool.
 const mockGrants = vi.hoisted(() => ({value: {}}));
@@ -75,6 +76,7 @@ describe('the pool panel', () => {
             const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
             if (options.method === 'PATCH') return json({});
             if (u.startsWith('/api/cluster/config/file')) return new Response(file, {status: 200});
+            if (u.startsWith('/api/object/path/system/pool/drbdz/config/file')) return new Response('[DEFAULT]\nid = 1\ntype = drbd\nvg = objdata\n', {status: 200});
             if (u.startsWith('/api/pool/volume')) return json({items: VOLUMES});
             if (u === '/api/node') return json({items: [{meta: {node: 'n1'}}, {meta: {node: 'n2'}}]});
             if (u.startsWith('/api/pool?name=drbdz&node=')) {
@@ -86,7 +88,23 @@ describe('the pool panel', () => {
     });
 
     afterEach(() => {
+        useMenuState.setState({objects: {}});
         vi.restoreAllMocks();
+    });
+
+    test('a pool an object defines: its configuration there, linked; its keywords read of it, its section none', async () => {
+        useMenuState.setState({objects: {'system/pool/drbdz': {avail: 'n/a'}}});
+        renderIn(<PoolConfig name="drbdz"/>);
+        expect(screen.getByText('Configured in its pool object:')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'system/pool/drbdz'}));
+        const search = decodeURIComponent(screen.getByTestId('search').textContent);
+        expect(search).toContain('peek=object:system/pool/drbdz');
+        expect(search).toContain('peektab=config');
+        expect(screen.queryByLabelText('Configuration of the pool drbdz')).toBeNull();
+        renderIn(<PoolOverview name="drbdz"/>);
+        const sketch = await screen.findByRole('group', {name: 'Sketch of the pool drbdz over 2 nodes'});
+        expect(sketch.querySelector('[data-band]')).toHaveTextContent('vg objdata');
+        expect(requests.some((r) => r.url.startsWith('/api/cluster/config/file'))).toBe(false);
     });
 
     test('the overview: its usage a ring in bytes; its sketch, each node its own use, the volumes by the nodes of their consumers', async () => {

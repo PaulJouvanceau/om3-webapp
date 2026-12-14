@@ -177,9 +177,13 @@ describe('HeaderSection Component', () => {
             expect(await openMenuLabels()).toEqual(['Delete', 'Edit', 'Snapshot']);
         });
 
-        test('other kinds show only actions without a kinds restriction', async () => {
-            render(<HeaderSection {...defaultProps} kind="ccfg"/>);
-            expect(await openMenuLabels()).toEqual(['Delete', 'Edit']);
+        test('the cluster object: an object\'s actions left out, not greyed (the cluster\'s freeze and unfreeze alone)', async () => {
+            render(<HeaderSection {...defaultProps} decodedObjectName="cluster" kind="ccfg"/>);
+            await userEvent.click(screen.getByRole('button', {name: /Object actions/}));
+            // The actions of this file (OBJECT_ACTIONS mocked) have no freeze: none left.
+            expect(screen.queryByRole('menuitem', {name: 'Delete'})).toBeNull();
+            expect(screen.queryByRole('menuitem', {name: 'Edit'})).toBeNull();
+            expect(screen.queryAllByRole('menuitem')).toEqual([]);
         });
 
         test.each(['cfg', 'sec', 'usr'])('%s, on all the nodes, shows no status and only deletes', async (kind) => {
