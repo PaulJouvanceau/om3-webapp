@@ -439,8 +439,8 @@ describe('ClusterView', () => {
         // The resource down on a passive node apart, gray, as Problems only leaves it out: every one down counted.
         expect(labels(ring)).toEqual(['down 1', 'warn 1', 'down, no issue 1', 'ok 3']);
         // The problems on the resources page filtered so; every one down, of no issue among them; the others by their statuses.
-        expect(within(ring).getByRole('link', {name: 'Open the page filtered on down: 1'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&problems=1');
-        expect(within(ring).getByRole('link', {name: 'Open the page filtered on warn: 1'})).toHaveAttribute('href', '/resources?status=warn&problems=1');
+        expect(within(ring).getByRole('link', {name: 'Open the page filtered on down: 1'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&problem=yes');
+        expect(within(ring).getByRole('link', {name: 'Open the page filtered on warn: 1'})).toHaveAttribute('href', '/resources?status=warn&problem=yes');
         expect(within(ring).getByRole('link', {name: 'Open the page filtered on down, no issue: 1'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&reason=optional%2Cdisabled%2Cstopped%2Cpassive%2Cunused');
         expect(within(ring).getByRole('link', {name: 'Open the page filtered on ok: 3'})).toHaveAttribute('href', '/resources?status=up');
         expect(within(ring).getAllByRole('link')).toHaveLength(4);
@@ -457,7 +457,7 @@ describe('ClusterView', () => {
         render(<ClusterView/>, {wrapper: MemoryRouter});
         const ring = () => card('resources').querySelector('[data-ring=resources]');
         await waitFor(() => expect(labels(ring())).toEqual(['down 2', 'warn 1', 'down, no issue 1', 'ok 3']));
-        expect(within(ring()).getByRole('link', {name: 'Open the page filtered on down: 2'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&problems=1');
+        expect(within(ring()).getByRole('link', {name: 'Open the page filtered on down: 2'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&problem=yes');
         expect(within(ring()).getByRole('link', {name: 'Open the page filtered on down, no issue: 1'})).toHaveAttribute('href', '/resources?status=down%2Cstdby+down&reason=optional%2Cdisabled%2Cstopped%2Cpassive%2Cunused');
         expect(within(ring()).getByRole('link', {name: 'Open the page filtered on ok: 3'})).toHaveAttribute('href', '/resources?status=up');
     });

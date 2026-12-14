@@ -20,7 +20,7 @@ import {actionIcon, useActionRunner} from "./InstanceActions";
 import {CrossLink} from "../app/CrossLink";
 import {instanceId} from "../app/peek";
 import {usePeek} from "../app/panel-search";
-import {facetCounts, matches, toggled} from "../app/facets";
+import {exclusive, facetCounts, matches, toggled} from "../app/facets";
 import {NARROW_QUERY, useMediaQuery} from "../ui/lib/media";
 import {NarrowListTools} from "./NarrowListTools";
 import {FilterRail, FilterToolbar} from "./FilterRail";
@@ -43,7 +43,7 @@ import {useColumnChoice} from "./ColumnPicker";
  * address too, for a link to open the list filtered. Live, from the event stream the
  * objects list reads too: no request of its own.
  * Selected, the instances are acted on together: an action every one of them takes.
- * Problems only keeps those down for no reason that is none (stopped on purpose, or
+ * The Problems filter keeps, with a problem, those down for no reason that is none (stopped on purpose, or
  * passive, their object up on another node), in warn, or whose monitor failed.
  * Its columns chosen (ColumnPicker), the object and the node ever shown: they say
  * which instance a line is.
@@ -162,7 +162,7 @@ const Instances = () => {
     const fromAddress = (key) => (params.get(key) ?? "").split(",").filter(Boolean);
     // An address of before, "problems=1", the instances with a problem.
     const [chosen, setChosen] = useState(() => Object.fromEntries(INSTANCE_FILTERS.map((key) => [key,
-        key === "problem" && params.get("problems") === "1" ? ["yes"] : fromAddress(key)])));
+        key === "problem" ? (params.get("problems") === "1" ? ["yes"] : fromAddress(key).slice(0, 1)) : fromAddress(key)])));
     // Then written back as they change, the other parameters kept: a panel open, say.
     useEffect(() => {
         setParams((prev) => {
@@ -291,7 +291,8 @@ const Instances = () => {
         options: options[key].map((value) => ({value, text: text(value), mark: mark?.(value)})),
         selected: chosen[key],
         counts: counts[key] ?? {},
-        onToggle: (value) => setFilterValues(key)((prev) => toggled(prev, value)),
+        // Problems, one value or none: both keep every line, no choice to make.
+        onToggle: (value) => setFilterValues(key)((prev) => (key === "problem" ? exclusive(prev, value) : toggled(prev, value))),
         onClear: () => setFilterValues(key)(() => []),
     });
     const facets = [

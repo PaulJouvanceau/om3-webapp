@@ -273,6 +273,13 @@ describe('Instances', () => {
         fireEvent.click(within(problems).getByRole('checkbox', {name: /with a problem/}));
         expect(keys()).toEqual(['ns1/svc/db@n1']);
         expect(screen.getByTestId('search')).toHaveTextContent('problem=yes');
+        // One value at most: the other chosen, the first unchosen; chosen again, none.
+        fireEvent.click(within(problems).getByRole('checkbox', {name: /no problem/}));
+        expect(within(problems).getByRole('checkbox', {name: /with a problem/})).not.toBeChecked();
+        expect(keys()).not.toContain('ns1/svc/db@n1');
+        expect(screen.getByTestId('search')).toHaveTextContent('problem=no');
+        fireEvent.click(within(problems).getByRole('checkbox', {name: /no problem/}));
+        expect(keys()).toHaveLength(4);
         cleanup();
         // Those with none.
         renderView('/instances?problem=no');

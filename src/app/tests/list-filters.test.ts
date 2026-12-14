@@ -42,15 +42,14 @@ describe("listFiltersEntry", () => {
     );
     expect(
       told("resources", {
-        chosen: { status: ["down"], node: ["dev5n1"], group: ["fs", "disk"], reason: ["none", "stopped"] },
-        flags: ["problems"],
+        chosen: { status: ["down"], node: ["dev5n1"], group: ["fs", "disk"], reason: ["none", "stopped"], problem: ["yes"] },
         contains: { text: "lake" },
         offered: { node: ["dev5n1", "dev5n2"], group: ["fs", "disk", "ip"] },
       }),
     ).toBe(
       "resources; status is down; node is dev5n1; driver group is fs or disk; " +
         "only the resources down for no reason the webapp excuses, a problem or because its instance was stopped on purpose, as the webapp tells it; " +
-        "problems only, as the webapp tells them: in warn, or down and neither optional, disabled, stopped, passive nor unused; " +
+        "only the resources with a problem, as the webapp tells them: in warn, or down and neither optional, disabled, stopped, passive nor unused; " +
         "object, rid, type, label or node contains lake",
     );
     expect(told("nodes", { chosen: { frozen: ["frozen"], label: ["zone=a"], version: ["3.0.0-rc71"] }, contains: { name: "n1" } })).toBe(

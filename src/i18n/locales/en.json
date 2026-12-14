@@ -3247,7 +3247,6 @@
     "count": "{{shown}} / {{total}}",
     "empty": "No instance reported.",
     "noMatch": "No instance matches.",
-    "problemsOnly": "Problems only",
     "problem": {
       "title": "Problems",
       "yes": "with a problem",
@@ -3281,6 +3280,11 @@
     }
   },
   "resources": {
+    "problem": {
+      "title": "Problems",
+      "yes": "with a problem",
+      "no": "no problem"
+    },
     "caption": "The resources of the cluster",
     "loading": "Reading the resources",
     "loadError": "The resources could not be read: {{message}}",
@@ -3296,7 +3300,6 @@
     "passiveHint": "Its object runs on another node: this one waits, as it should. No issue.",
     "reason": "Why down",
     "reasonNone": "none, a problem",
-    "problemsOnly": "Problems only",
     "problemsOnlyHint": "Keep the resources in warn, and those down but not for a reason that is none (optional, disabled, stopped, passive node, unused volume)",
     "restarts_one": "{{count}} restart left",
     "restarts_other": "{{count}} restarts left",
@@ -3922,7 +3925,7 @@
       "stores": "Backup stores hold copies (snapshots) of your services' data and configuration, so you can restore them later, even on another node.",
       "arrays": "The storage arrays on which the cluster creates the disks of its Pure, Symmetrix, TrueNAS… pools. Each one is declared in the cluster configuration, with the address the nodes reach it at and the credentials to use.",
       "instances": "An instance is an object on one node: a service or a volume has one on each node it may run on. This lists every instance of every object, one line each, with its state, what the daemon is doing with it and when it last started. Click a line for the details of the instance.",
-      "resources": "This lists every resource of every service and volume, on every node: filesystems, IP addresses, disks, containers, applications. Problems only keeps what is down or in warn, leaving out the passive nodes of a failover service, down as they should be.",
+      "resources": "This lists every resource of every service and volume, on every node: filesystems, IP addresses, disks, containers, applications. The Problems filter, with a problem, keeps what is down or in warn, leaving out the passive nodes of a failover service, down as they should be.",
       "relay": "A relay is a third server the nodes of a cluster send their heartbeats through when they cannot reach each other directly, across sites for example. Any node can serve as a relay to other clusters: this page lists, for the node answering, the clusters and nodes writing to it, and whether they wrote lately.",
       "objects-services": "Services (svc) are the applications the cluster keeps running. Each one is built from resources, such as an IP address, a filesystem and a container. A service has one instance on each node it is allowed to run on.",
       "objects-volumes": "Volumes (vol) are storage that a service asks for. The cluster creates each volume in a storage pool when the service is provisioned.",

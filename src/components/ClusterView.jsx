@@ -72,7 +72,7 @@ const RESOURCE_STATES = [
 const QUIET_URL = `/resources?${new URLSearchParams({status: DOWN_STATUSES.join(","), reason: DOWN_REASONS.filter((r) => r !== "none").join(",")})}`;
 
 /** The problems of a state on the resources page: those down, standby or not; those in warn. */
-const problemsUrl = (state) => `/resources?${new URLSearchParams({status: state === "down" ? DOWN_STATUSES.join(",") : state, problems: "1"})}`;
+const problemsUrl = (state) => `/resources?${new URLSearchParams({status: state === "down" ? DOWN_STATUSES.join(",") : state, problem: "yes"})}`;
 
 /** The reports of the instances, which tell a resource down on a passive node. */
 const INSTANCE_EVENTS = ["InstanceStatusUpdated"];

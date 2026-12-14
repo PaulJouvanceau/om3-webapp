@@ -32,7 +32,7 @@ export interface AppliedFilters {
   reversed?: readonly string[];
   /** A count typed in for a field, as `>= 1` (parseCount), by its key. */
   counts?: Readonly<Record<string, string>>;
-  /** The keys of the switches on, as Problems only. */
+  /** The keys of the switches on, as a list may have. */
   flags?: readonly string[];
   /** The words searched, as the list searches them, by the key of the search. */
   contains?: Readonly<Record<string, string>>;
@@ -141,8 +141,17 @@ export const LISTS: Readonly<Record<ListName, ListRule>> = {
         // resources down and those optional, a wider set.
         says: (values) => `only the resources down ${values.join(" or ")}, as the webapp tells it`,
       },
+      // A problem or not, as the webapp tells it (isProblem).
+      problem: {
+        word: "problem",
+        values: ["yes", "no"],
+        labels: {
+          yes: "a problem, as the webapp tells them: in warn, or down and neither optional, disabled, stopped, passive nor unused",
+          no: "no problem, as the webapp tells them: neither in warn nor down for no reason it excuses",
+        },
+        says: (values) => `only the resources with ${values.join(" or with ")}`,
+      },
     },
-    flags: { problems: "problems only, as the webapp tells them: in warn, or down and neither optional, disabled, stopped, passive nor unused" },
     contains: { text: "object, rid, type, label or node contains" },
   },
   nodes: {

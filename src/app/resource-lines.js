@@ -1,6 +1,6 @@
 /*
  * The resources as the Resources page lists them and the cluster page counts them:
- * a line each, and what makes one a problem (Problems only): down, but for a reason
+ * a line each, and what makes one a problem (the Problems filter): down, but for a reason
  * that is none, or in warn.
  */
 
