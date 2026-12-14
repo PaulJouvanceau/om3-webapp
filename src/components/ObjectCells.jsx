@@ -198,10 +198,12 @@ export const PropertyCells = ({objectName, narrow = false, columns = ["orchestra
     const flexTarget = useEventStore((s) => status(s)?.flex?.target);
     const isFlex = topology === "flex" && flexMin !== undefined && flexMax !== undefined;
 
-    if (narrow) return none ? <Cell/> : <UpCell objectName={objectName}/>;
+    // Narrow, the instances up alone, as the column of the nodes gone says them.
+    const shown = narrow ? ["up"] : columns;
     return (
         <>
-            {columns.map((column) => column === "orchestrate" ? <Cell key={column} className="whitespace-nowrap">{orchestrate}</Cell>
+            {shown.map((column) => column === "up" ? (none ? <Cell key={column}/> : <UpCell key={column} objectName={objectName}/>)
+                : column === "orchestrate" ? <Cell key={column} className="whitespace-nowrap">{orchestrate}</Cell>
                 : column === "size" ? <SizeCell key={column} objectName={objectName}/>
                 : column === "used" ? <UsedCell key={column} objectName={objectName}/>
                 : (

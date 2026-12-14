@@ -178,8 +178,17 @@ const VOLUME_PROPERTY_COLUMNS = [
     {key: "used", labelKey: "objects.columns.used", numeric: true, value: (_status, _sizes, _name, instances) => volumeUsage(instances)?.used},
 ];
 
-/** The property columns of a list: narrow, the instances up; the volumes, their own. */
-const propertyColumnsOf = (list, narrow) => (narrow ? NARROW_PROPERTY_COLUMNS : list === "volumes" ? VOLUME_PROPERTY_COLUMNS : PROPERTY_COLUMNS);
+/**
+ * The property columns of a list: the volumes, their own. Narrow, the instances up
+ * alone. No room for the nodes (`compact`), the instances up in place of their
+ * columns, the orchestrate and the topology a badge by the path; the other columns
+ * of the list kept, the sizes of the volumes.
+ */
+const propertyColumnsOf = (list, narrow, compact = narrow) => {
+    if (narrow) return NARROW_PROPERTY_COLUMNS;
+    const own = list === "volumes" ? VOLUME_PROPERTY_COLUMNS : PROPERTY_COLUMNS;
+    return compact ? [...own.filter((c) => !BADGE_PARTS.includes(c.key)), ...NARROW_PROPERTY_COLUMNS] : own;
+};
 
 /**
  * The property columns of a narrow list: the orchestrate and the topology a badge by
@@ -230,9 +239,11 @@ const choosableColumnsOf = (list, t, narrow, nodes) => [
     ...(NAMES_ONLY_LISTS.includes(list)
         ? namesOnlyColumnsOf(list).map((key) => ({key, label: namesOnlyColumnLabel(t, list, key)}))
         : [
-            ...(narrow
-                ? [...propertyColumnsOf(list, false).filter((c) => BADGE_PARTS.includes(c.key)), ...NARROW_PROPERTY_COLUMNS]
-                : propertyColumnsOf(list, false)).map(({key, labelKey}) => ({key, label: t(labelKey)})),
+            // No room for the nodes: the parts of the badge, then the columns shown.
+            ...(nodes
+                ? propertyColumnsOf(list, false)
+                : [...propertyColumnsOf(list, false).filter((c) => BADGE_PARTS.includes(c.key)), ...propertyColumnsOf(list, narrow, true)]
+            ).map(({key, labelKey}) => ({key, label: t(labelKey)})),
             {key: "status", label: t("common.status")},
             ...(nodes ? [{key: "nodes", label: t("common.nodes")}] : []),
         ]),
@@ -601,7 +612,7 @@ const TableRowComponent = React.memo(({
             {namesOnly && (configList
                 ? <ConfigObjectCells objectName={objectName} list={configList} columns={datastoreColumns}/>
                 : <DatastoreCells objectName={objectName} columns={datastoreColumns}/>)}
-            {!namesOnly && columns.length > 0 && <PropertyCells objectName={objectName} narrow={isNarrow} columns={columns}/>}
+            {!namesOnly && columns.length > 0 && <PropertyCells objectName={objectName} columns={columns}/>}
             {!namesOnly && showStatus && (
                 <Cell className="whitespace-nowrap">
                     <StatusMarks
@@ -740,6 +751,9 @@ const Objects = () => {
     const [searchQuery, setSearchQuery] = useState(rawSearchQuery);
     const isWideScreen = useMediaQuery(WIDE_QUERY);
     const isMobile = useMediaQuery(MOBILE_QUERY);
+    // No room for the nodes: the instances up in their place, the orchestrate and the
+    // topology a badge under the path, as narrow.
+    const compact = !isWideScreen;
     // A phone's width: the tools on two lines, the selection in a bar (NarrowListTools).
     const narrowTools = useMediaQuery(NARROW_QUERY);
     // The columns chosen, of those the list shows at this width: one hidden, gone at
@@ -755,8 +769,8 @@ const Objects = () => {
     const volumeSizes = useVolumeSizes(list === "volumes" && !isMobile && showsColumn("size"));
     // Narrow, the orchestrate is a badge by the path: no column for it.
     const propertyColumns = useMemo(
-        () => propertyColumnsOf(list, isMobile).filter((c) => showsColumn(c.key)),
-        [list, isMobile, showsColumn]
+        () => propertyColumnsOf(list, isMobile, compact).filter((c) => showsColumn(c.key)),
+        [list, isMobile, compact, showsColumn]
     );
     const propertyColumnKeys = useMemo(() => propertyColumns.map((c) => c.key), [propertyColumns]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
@@ -1442,7 +1456,7 @@ const Objects = () => {
                                                 selectedCount={members.filter((name) => selectedObjects.includes(name)).length}
                                                 onToggle={handleSelectNamespace}
                                                 onOpen={handleObjectClick}
-                                                narrow={isMobile}
+                                                narrow={compact}
                                             />
                                         )}
                                         {/* A configuration alone in its namespace: its line, the namespace's, alone. */}
@@ -1456,7 +1470,7 @@ const Objects = () => {
                                             showNodes={showNodes}
                                             showStatus={showStatus}
                                             badgeParts={badgeParts}
-                                            isNarrow={isMobile}
+                                            isNarrow={compact}
                                             namesOnly={namesOnly}
                                             configList={configList}
                                             columns={propertyColumnKeys}

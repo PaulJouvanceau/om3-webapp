@@ -2659,6 +2659,31 @@ describe('Objects Component', () => {
         expect(screen.queryByRole('columnheader', {name: /node1/})).not.toBeInTheDocument();
     });
 
+    test('no room for the nodes: the instances up in their place, the orchestrate and the topology a badge under the path', async () => {
+        setup({
+            objectStatus: {'test-ns/svc/web': {avail: 'up', orchestrate: 'ha', topology: 'failover', up_instances_count: 1, scale_target: 1}},
+            objectInstanceStatus: {'test-ns/svc/web': {node1: {avail: 'up'}}},
+        }, '', {isWideScreen: false, isMobile: false});
+        await waitForLoad();
+        expect(screen.queryByRole('columnheader', {name: /node1/})).not.toBeInTheDocument();
+        expect(screen.getByRole('columnheader', {name: /^Up/})).toBeInTheDocument();
+        expect(screen.queryByRole('columnheader', {name: /^Orchestrate/})).not.toBeInTheDocument();
+        expect(screen.queryByRole('columnheader', {name: /^Topology/})).not.toBeInTheDocument();
+        const name = rowCells(objectRow('test-ns/svc/web'))[1];
+        expect(name.querySelector('[data-badge-line]').previousSibling.textContent).toBe('test-ns/svc/web');
+        expect(name.querySelector('[data-badge-line]')).toHaveTextContent('ha · failover');
+    });
+
+    test('no room for the nodes, the volumes: their sizes kept, the instances up after them', async () => {
+        setup({
+            objectStatus: {'test-ns/vol/data': {avail: 'up', topology: 'failover'}},
+            objectInstanceStatus: {'test-ns/vol/data': {node1: {avail: 'up'}}},
+        }, '?list=volumes', {isWideScreen: false, isMobile: false});
+        await waitForLoad();
+        const headers = within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent.replace(/[▲▼]/g, '').trim()).filter(Boolean);
+        expect(headers).toEqual(['Object', 'Size', 'Used', 'Up', 'Status']);
+    });
+
     test('no objects at all renders empty state', async () => {
         setup(
             {objectStatus: {}, objectInstanceStatus: {}},
