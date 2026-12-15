@@ -3,10 +3,9 @@ import {Link} from "react-router-dom";
 import {useShallow} from "zustand/react/shallow";
 import {useTranslation} from "react-i18next";
 import {URL_CLUSTER_STATUS_NODES, URL_RESOURCES, URL_STORE} from "../config/apiPath.js";
-import {servedSlots, slotCounts} from "../app/heartbeat-relays";
+import {RELAY_POLL_MS, slotCounts} from "../app/heartbeat-relays";
+import {readServedSlots} from "./HeartbeatRelays";
 
-/** What the node answering holds as a relay: the slots of the clusters writing to it. */
-const URL_RELAY_STATUS = "/api/relay/status";
 import {clusterFacts} from "../app/cluster-facts";
 import {CopyButton} from "../ui/components/CopyButton";
 import {groupState, meshLinks} from "../app/heartbeat-mesh";
@@ -281,6 +280,31 @@ function usePolled(url) {
     return state;
 }
 
+/**
+ * The slots the node answering holds as a relay, read as often as a heartbeat writes
+ * them, aged at each answer on the clock of the relay: undefined while read, or why
+ * not. Aged at each render instead, an answer kept 30s grew stale between two reads,
+ * the card flipping from active to stale at the pace of the events.
+ */
+function useRelaySlots() {
+    const [state, setState] = useState({slots: undefined, error: null});
+    useEffect(() => {
+        let live = true;
+        const load = () => readServedSlots().then(
+            (slots) => live && setState({slots, error: null}),
+            // The slots of the last read kept; none read, none: not an empty list.
+            (err) => live && setState((s) => ({slots: s.slots, error: err.message})),
+        );
+        void load();
+        const timer = setInterval(load, RELAY_POLL_MS);
+        return () => {
+            live = false;
+            clearInterval(timer);
+        };
+    }, []);
+    return state;
+}
+
 /** A rotation of the certificate authority this recent, told on the card of the cluster. */
 const RECENT_CA_DAYS = 90;
 
@@ -481,8 +505,8 @@ export default function ClusterView() {
     const {t, i18n} = useTranslation();
     const {objects, nodeStatus, heartbeatStatus, pools, networks, usageReads, volChildren, ready} = useMenuState();
     const stores = usePolled(URL_STORE);
-    const relay = usePolled(URL_RELAY_STATUS);
-    const relaySlots = slotCounts(servedSlots(relay.items ?? [], Date.now()));
+    const relay = useRelaySlots();
+    const relaySlots = slotCounts(relay.slots ?? []);
     const clusterInfo = useClusterFacts();
     const resources = usePolled(URL_RESOURCES);
 
@@ -637,7 +661,7 @@ export default function ClusterView() {
 
                 {/* The slots this node holds as a relay; not one, the usual case, said plainly. */}
                 <Card id="relay" icon="heartbeat" title={t("nav.sections.relay")} to="/relay">
-                    {relay.items === undefined && !relay.error ? (
+                    {relay.slots === undefined && !relay.error ? (
                         <p className="text-data text-ink-muted">{t("clusterView.reading")}</p>
                     ) : relay.error ? (
                         <p className="text-data text-ink-muted">{t("clusterView.relay.unread")}</p>

@@ -34,6 +34,8 @@ const pgPage = (memory, usec, told = true) => [
 const labels = (ring) => [...ring.querySelectorAll('[data-label] text')].map((text) => text.textContent);
 
 let relaySlots = [];
+// The clock of the relay, as the Date of its answer says it; none, no Date said.
+let relayDate = null;
 
 describe('ClusterView', () => {
     let resourcesFail;
@@ -47,6 +49,7 @@ describe('ClusterView', () => {
         moreResources = [];
         storesFail = false;
         relaySlots = [];
+        relayDate = null;
         pgTold = true;
         resetPgUsage();
         clusterNodes.current = ['n1', 'n2', 'n3'];
@@ -83,7 +86,12 @@ describe('ClusterView', () => {
                     {store: 'from test/sec/stores store#tar2', type: 'tar', url: 'sftp://x', share: ['test'], stats: {runs: 11, check_error: 'refused'}},
                 ]});
             }
-            if (u === '/api/relay/status') return json({items: relaySlots});
+            if (u === '/api/relay/status') {
+                return new Response(JSON.stringify({items: relaySlots}), {
+                    status: 200,
+                    headers: {'Content-Type': 'application/json', ...(relayDate ? {Date: relayDate.toUTCString()} : {})},
+                });
+            }
             if (u.startsWith('/api/cluster/status')) {
                 return json({cluster: {
                     config: {id: '82e47bfb-182f', ca_sec_paths: [`system/sec/ca-former-${new Date(Date.now() - 10 * 86400000).toISOString().slice(0, 10).replaceAll('-', '')}`]},
@@ -241,6 +249,33 @@ describe('ClusterView', () => {
         render(<ClusterView/>, {wrapper: MemoryRouter});
         await waitFor(() => expect(card('relay')).toHaveTextContent('Not a relay: the usual case.'));
         expect(card('relay').querySelector('.text-state-warn, .text-state-down')).toBeNull();
+    });
+
+    test('the relay: its slots aged at the answer, not again at each render between two reads', async () => {
+        relaySlots = [
+            {relay: '', cluster_name: 'prod', nodename: 'p1', updated_at: new Date(Date.now() - 2000).toISOString()},
+            {relay: '', cluster_name: 'prod', nodename: 'p2', updated_at: new Date(Date.now() - 5000).toISOString()},
+        ];
+        render(<ClusterView/>, {wrapper: MemoryRouter});
+        const slots = () => card('relay').querySelector('[data-relay-slots]');
+        await waitFor(() => expect(slots()).toHaveTextContent('Active slots2Stale slots0'));
+        // 20s later, before the next read, the overview rendered again by an event.
+        const later = Date.now() + 20000;
+        vi.spyOn(Date, 'now').mockImplementation(() => later);
+        act(() => useMenuState.setState({pools: [{name: 'default', size: 100, used: 31}]}));
+        expect(slots()).toHaveTextContent('Active slots2Stale slots0');
+        expect(slots().querySelector('.text-state-warn')).toBeNull();
+    });
+
+    test('the relay: its slots aged on its clock, the browser ahead of it', async () => {
+        // The browser 8s ahead of the relay: a slot written 9s before by the relay's clock, 17s by the browser's.
+        relayDate = new Date(Date.now() - 8000);
+        relaySlots = [
+            {relay: '', cluster_name: 'prod', nodename: 'p1', updated_at: new Date(Date.now() - 17000).toISOString()},
+            {relay: '', cluster_name: 'prod', nodename: 'p2', updated_at: new Date(Date.now() - 60000).toISOString()},
+        ];
+        render(<ClusterView/>, {wrapper: MemoryRouter});
+        await waitFor(() => expect(card('relay').querySelector('[data-relay-slots]')).toHaveTextContent('Active slots1Stale slots1'));
     });
 
     test('the cluster configuration, a card as the others, first: the cluster object opened over the overview; frozen, said', () => {

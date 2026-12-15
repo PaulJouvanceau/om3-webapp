@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { servedSlots, slotCounts } from "../heartbeat-relays";
+import { relayClock, servedSlots, slotCounts } from "../heartbeat-relays";
 
 describe("the slots a relay holds", () => {
   const now = Date.parse("2026-10-30T10:00:30Z");
@@ -27,5 +27,20 @@ describe("the slots a relay holds", () => {
 
   test("none held: relaying for no cluster", () => {
     expect(slotCounts(servedSlots([], now))).toEqual({ active: 0, stale: 0 });
+  });
+
+  test("aged on the clock of the relay: the browser ahead, a slot written lately still active", () => {
+    // The browser 8s ahead: the relay answered at 10:00:22, by its Date, to the second.
+    const relayNow = relayClock("Fri, 30 Oct 2026 10:00:22 GMT", now);
+    expect(relayNow).toBe(Date.parse("2026-10-30T10:00:22.500Z"));
+    const slot = [{ relay: "", cluster_name: "prod", nodename: "p1", updated_at: "2026-10-30T10:00:13Z" }];
+    expect(servedSlots(slot, now)[0].state).toBe("stale");
+    expect(servedSlots(slot, relayNow)[0].state).toBe("active");
+  });
+
+  test("no Date said, or not one: the clock of the browser", () => {
+    expect(relayClock(null, now)).toBe(now);
+    expect(relayClock(undefined, now)).toBe(now);
+    expect(relayClock("soon", now)).toBe(now);
   });
 });

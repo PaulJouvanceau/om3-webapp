@@ -3,7 +3,7 @@ import {useTranslation} from "react-i18next";
 import {getResponseErrorMessage} from "../services/api.jsx";
 import {readClusterStatus} from "../hooks/clusterStatusOnce";
 import {usePagePoll} from "../hooks/usePagePoll";
-import {servedSlots} from "../app/heartbeat-relays";
+import {RELAY_POLL_MS, relayClock, servedSlots} from "../app/heartbeat-relays";
 import {Alert} from "../ui/components/Alert";
 import {Button} from "../ui/components/Button";
 import {StatusBadge} from "../ui/components/StatusBadge";
@@ -12,22 +12,27 @@ import {Table, HeaderRow, HeaderCell, Row, Cell, EmptyRow} from "../ui/component
 import {RefreshIcon} from "../ui/icons";
 import {authFetch} from "../services/auth-fetch.js";
 
-/** How often the relays are asked again while the page is seen: as often as a heartbeat writes. */
-export const RELAY_POLL_MS = 10_000;
+export {RELAY_POLL_MS};
 
 const URL_RELAY_STATUS = "/api/relay/status";
 
 /** The state of a slot held, as its badge shows it: written lately, or not. */
 const SERVED_MARK = {active: "up", stale: "warn"};
 
-async function readJson(url) {
-    const response = await authFetch(url, {cache: "no-cache"});
+/**
+ * The slots the node answering holds as a relay, aged once, at its answer, on its own
+ * clock: shown until the next read, not aged again at each render. A refusal thrown
+ * with its status.
+ */
+export async function readServedSlots() {
+    const response = await authFetch(URL_RELAY_STATUS, {cache: "no-cache"});
     if (!response.ok) {
         const error = new Error((await getResponseErrorMessage(response)) || `HTTP ${response.status}`);
         error.status = response.status;
         throw error;
     }
-    return response.json();
+    const now = relayClock(response.headers?.get("Date"), Date.now());
+    return servedSlots((await response.json())?.items ?? [], now);
 }
 
 /**
@@ -43,9 +48,8 @@ export const isRefused = (error) => error?.status === 401 || error?.status === 4
  */
 async function readRelays() {
     const status = await readClusterStatus();
-    const now = Date.now();
-    const served = servedSlots((await readJson(URL_RELAY_STATUS))?.items ?? [], now);
-    return {served, node: status?.daemon?.nodename ?? "", readAt: now};
+    const served = await readServedSlots();
+    return {served, node: status?.daemon?.nodename ?? ""};
 }
 
 /**
