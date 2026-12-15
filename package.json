@@ -89,7 +89,7 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^4.1.1",
     "typescript": "^5.7.3",
-    "vite": "^6.2.5",
+    "vite": "^6.4.6",
     "vite-plugin-singlefile": "^2.2.0",
     "vite-plugin-svgr": "^4.3.0",
     "vitest": "^1.6.0",
