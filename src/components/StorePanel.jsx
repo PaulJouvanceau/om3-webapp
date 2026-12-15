@@ -114,10 +114,17 @@ export function useSnapshotPages(ref, filters = {}, changes = 0) {
     const query = snapshotQuery(filters);
     // A store's, or, none given, every store's.
     const pageUrl = useCallback((before) => `${URL_STORE_SNAPSHOT}?${ref ? `store=${encodeURIComponent(ref)}&` : ""}limit=${SNAPSHOT_PAGE}${query}${before ? `&before=${encodeURIComponent(before)}` : ""}`, [ref, query]);
+    // The query of the list shown: an answer to another, the filters changed while it
+    // was read, dropped. Applied late, a first page of the filters before replaced the
+    // list, a next page of them was added to it, and the list said read meanwhile.
+    const shownQuery = useRef(pageUrl);
+    shownQuery.current = pageUrl;
     const load = useCallback(async (before) => {
+        const current = () => shownQuery.current === pageUrl;
         setState((s) => ({...s, loading: true}));
         try {
             const data = await read(pageUrl(before));
+            if (!current()) return;
             setState((s) => {
                 const head = before ? s.items ?? [] : [];
                 const ids = new Set(head.map((x) => x.id));
@@ -129,6 +136,7 @@ export function useSnapshotPages(ref, filters = {}, changes = 0) {
                 };
             });
         } catch (err) {
+            if (!current()) return;
             setState((s) => ({...s, items: s.items ?? [], error: err.message, loading: false}));
         }
     }, [pageUrl]);
