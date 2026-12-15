@@ -86,13 +86,14 @@
     "glob": "^13.0.6",
     "globals": "^14.0.0",
     "identity-obj-proxy": "^3.0.0",
+    "jsdom": "^25.0.1",
     "postcss": "^8.4.49",
     "tailwindcss": "^4.1.1",
     "typescript": "^5.7.3",
     "vite": "^6.4.6",
     "vite-plugin-singlefile": "^2.2.0",
     "vite-plugin-svgr": "^4.3.0",
-    "vitest": "^1.6.0",
+    "vitest": "^3.2.7",
     "vitest-axe": "^0.1.0"
   },
   "resolutions": {
