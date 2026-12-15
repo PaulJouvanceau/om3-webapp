@@ -98,6 +98,47 @@ describe('CreateObject, its less trodden paths', () => {
             }
         });
 
+        test('opened before the grants are read: once they are, its namespace picked, no new one asked for', () => {
+            grants.current = {};
+            const {rerender} = open({defaultNamespace: 'ns1'});
+            expect(screen.queryByLabelText('Name of the new namespace')).toBeNull();
+            grants.current = {root: null};
+            rerender(<CreateObject onClose={vi.fn()} namespaces={['ns1', 'root']} paths={[]} onCreated={onCreated} defaultNamespace="ns1"/>);
+            const mine = screen.getByRole('group', {name: 'My namespaces'});
+            expect(within(mine).getByRole('button', {name: 'ns1'})).toHaveAttribute('aria-pressed', 'true');
+            expect(within(mine).getByRole('button', {name: 'New namespace'})).toHaveAttribute('aria-pressed', 'false');
+            expect(screen.queryByLabelText('Name of the new namespace')).toBeNull();
+        });
+
+        test('a namespace of none of the list, one may be made: the name of a new one, as it was typed', () => {
+            open({defaultNamespace: 'team9'});
+            expect(screen.getByLabelText('Name of the new namespace')).toHaveValue('team9');
+            expect(within(screen.getByRole('group', {name: 'My namespaces'})).getByRole('button', {name: 'New namespace'}))
+                .toHaveAttribute('aria-pressed', 'true');
+        });
+
+        test('in a narrow window, the namespace not offered: a choice asked for, the only one offered picked', () => {
+            vi.stubGlobal('matchMedia', vi.fn((query) => ({matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+            try {
+                grants.current = {};
+                const {rerender} = open();
+                grants.current = {admin: ['ns1']};
+                rerender(<CreateObject onClose={vi.fn()} namespaces={['ns1', 'root']} paths={[]} onCreated={onCreated}/>);
+                const select = screen.getByRole('combobox', {name: 'Namespace'});
+                expect([...select.options].map((o) => o.textContent)).toEqual(['Choose a namespace', 'ns1']);
+                expect(select.options[0]).toBeDisabled();
+                expect(select.selectedIndex).toBe(0);
+                expect(screen.queryByLabelText('Name of the new namespace')).toBeNull();
+                fireEvent.change(select, {target: {value: 'ns1'}});
+                expect(select).toHaveValue('ns1');
+                expect([...select.options].map((o) => o.textContent)).toEqual(['ns1']);
+                type('Name', 'web');
+                expect(screen.getByText('ns1/svc/web')).toBeInTheDocument();
+            } finally {
+                vi.unstubAllGlobals();
+            }
+        });
+
         test('a card of the list clicked: that namespace picked, a new one proposed given up', () => {
             open({defaultNamespace: 'ns1'});
             const mine = screen.getByRole('group', {name: 'My namespaces'});

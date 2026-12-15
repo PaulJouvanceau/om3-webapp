@@ -1841,6 +1841,7 @@
     },
     "myNamespaces": "My namespaces",
     "newNamespace": "New namespace",
+    "pickNamespace": "Choose a namespace",
     "newNamespaceName": "Name of the new namespace",
     "noNamespace": "You administer no namespace: ask for the admin grant of one.",
     "fixedNamespace": {
