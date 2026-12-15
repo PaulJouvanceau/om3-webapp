@@ -1402,7 +1402,7 @@ const Objects = () => {
                                 {!namesOnly && propertyColumns.map(({key, labelKey, term, clipped}) => (
                                     <SortHeaderCell
                                         key={key}
-                                        // In the button of the sort, the click is the sort's: the term said on hover alone.
+                                        // In the button of the sort: the term said on hover, or clicked under the help cursor; the rest of the button sorts.
                                         label={term
                                             ? <Term term={term} inert>{t(labelKey)}</Term>
                                             : clipped ? <ClippedTitle>{t(labelKey)}</ClippedTitle> : t(labelKey)}

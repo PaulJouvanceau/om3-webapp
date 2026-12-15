@@ -12,9 +12,13 @@ export const LONG_PRESS_MS = 500;
 /**
  * The details of what it wraps, in a card under it: once the pointer has stayed on
  * it a moment, gone with the pointer; at once by a click, Enter or Space, kept then
- * until the same again, Escape, the focus leaving or a scroll. The click stays there,
- * not reaching a row it sits in. With `inert`, in a button whose click is its own,
- * the hover alone, and the click left to the button.
+ * until the same again, Escape, the focus leaving, a click elsewhere or a scroll. The
+ * click stays there, not reaching a row it sits in. With `inert`, in a row or a button
+ * whose click is its own: no button of its own, never focused, the keys the row's or
+ * the button's; a click of a mouse on it, under the help cursor, shows the card at
+ * once all the same, the row or the button not reached; a tap the row's, the card
+ * shown by a long press. With `hoverOnly`, what it wraps clicked as it is (a link):
+ * the hover alone.
  *
  * On a touch screen, no pointer to stay: a long press shows it, kept until a touch
  * elsewhere, the tap that would follow it, and the menu of the browser, held back.
@@ -29,17 +33,19 @@ export const LONG_PRESS_MS = 500;
 export function HoverCard({
   card,
   inert = false,
+  hoverOnly = false,
   pressOnly = false,
   className,
   children,
 }: {
   card: ReactNode;
   inert?: boolean;
+  hoverOnly?: boolean;
   pressOnly?: boolean;
   className?: string;
   children: ReactNode;
 }) {
-  const quiet = inert || pressOnly;
+  const quiet = inert || hoverOnly || pressOnly;
   const id = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number; right: number } | null>(null);
@@ -51,6 +57,8 @@ export function HoverCard({
   // A finger pressing, and whether it pressed long enough: the tap after it held back.
   const press = useRef<number | undefined>(undefined);
   const pressedLong = useRef(false);
+  // The pointer pressing it last, a mouse, a pen or a finger: a tap, in a row, the row's.
+  const pointer = useRef("");
 
   const open = place !== null;
   const show = () => {
@@ -79,15 +87,23 @@ export function HoverCard({
     window.clearTimeout(timer.current);
     window.clearTimeout(press.current);
   }, []);
-  // Shown by a long press: a touch elsewhere hides it, as a scroll does.
+  // Kept, by a long press or a click on it, never focused when inert: a touch or a
+  // click elsewhere hides it, as Escape and a scroll do.
   useEffect(() => {
     if (!open) return undefined;
-    const away = (event: TouchEvent) => {
+    const away = (event: Event) => {
       if (!anchor.current?.contains(event.target as Node)) hide();
     };
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") hide();
+    };
     document.addEventListener("touchstart", away, true);
+    document.addEventListener("mousedown", away, true);
+    document.addEventListener("keydown", escape);
     return () => {
       document.removeEventListener("touchstart", away, true);
+      document.removeEventListener("mousedown", away, true);
+      document.removeEventListener("keydown", escape);
     };
   }, [open]);
   useEffect(() => {
@@ -107,6 +123,9 @@ export function HoverCard({
       role={quiet ? undefined : "button"}
       aria-expanded={quiet ? undefined : open}
       aria-describedby={open ? id : undefined}
+      onPointerDown={(event) => {
+        pointer.current = event.pointerType;
+      }}
       onMouseEnter={() => {
         if (!pressOnly) timer.current = window.setTimeout(show, HOVER_CARD_DELAY_MS);
       }}
@@ -115,6 +134,7 @@ export function HoverCard({
         if (!kept.current) setPlace(null);
       }}
       onTouchStart={() => {
+        pointer.current = "touch";
         pressedLong.current = false;
         window.clearTimeout(press.current);
         press.current = window.setTimeout(() => {
@@ -143,8 +163,13 @@ export function HoverCard({
       }}
       onClick={(event) => {
         if (pressOnly) return;
-        if (inert) hide();
-        else toggle(event);
+        if (hoverOnly || (inert && pointer.current === "touch")) {
+          hide();
+          return;
+        }
+        // In a row or a button: the click the card's, the button's own held back too.
+        if (inert) event.preventDefault();
+        toggle(event);
       }}
       onBlur={hide}
       onKeyDown={(event) => {

@@ -57,7 +57,7 @@ export const StatusMarks = React.memo(({avail, isDegraded, isNotProvisioned, fro
     const {t} = useTranslation();
     const state = markState(avail);
     // Each mark said on hover, or a long press on a touch screen, as the legend of the
-    // symbols says it; the click the row's.
+    // symbols says it; clicked by a mouse, at once, the row not opened; a tap the row's.
     return (
         <span className="inline-flex items-center gap-1.5">
             <span data-state={state} className={`font-semibold ${AVAIL_INK[state]}`}>{avail || "n/a"}</span>

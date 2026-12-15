@@ -107,3 +107,61 @@ describe("HoverCard, a long press", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });
+
+/*
+ * In a row or a button (`inert`), under the help cursor: a click of a mouse shows the
+ * card at once, the row or the button left alone; what it wraps clicked as it is, a
+ * link (`hoverOnly`), the hover alone.
+ */
+describe("HoverCard, clicked in a row", () => {
+  const card = () => screen.queryByRole("tooltip");
+
+  test("inert, clicked by a mouse: the card at once, kept, the row not reached; again, gone", () => {
+    const onRow = vi.fn();
+    render(
+      <button type="button" onClick={onRow}>
+        <HoverCard inert card="Frozen">
+          <span>*</span>
+        </HoverCard>
+      </button>,
+    );
+    const symbol = screen.getByText("*");
+    expect(symbol.parentElement).not.toHaveAttribute("tabindex");
+    fireEvent.pointerDown(symbol, { pointerType: "mouse" });
+    fireEvent.click(symbol);
+    expect(card()).toHaveTextContent("Frozen");
+    expect(onRow).not.toHaveBeenCalled();
+    fireEvent.mouseLeave(symbol.parentElement as HTMLElement);
+    expect(card()).not.toBeNull();
+    fireEvent.click(symbol);
+    expect(card()).toBeNull();
+    expect(onRow).not.toHaveBeenCalled();
+  });
+
+  test("inert in a link: clicked by a mouse, the card, the link not followed", () => {
+    render(
+      <a href="/elsewhere">
+        <HoverCard inert card="Frozen">
+          <span>*</span>
+        </HoverCard>
+      </a>,
+    );
+    const followed = fireEvent.click(screen.getByText("*"));
+    expect(followed).toBe(false);
+    expect(card()).not.toBeNull();
+  });
+
+  test("hoverOnly: a click is what it wraps', no card", () => {
+    const onRow = vi.fn();
+    render(
+      <button type="button" onClick={onRow}>
+        <HoverCard hoverOnly card="Its notes">
+          <span>fs#1</span>
+        </HoverCard>
+      </button>,
+    );
+    fireEvent.click(screen.getByText("fs#1"));
+    expect(onRow).toHaveBeenCalledTimes(1);
+    expect(card()).toBeNull();
+  });
+});

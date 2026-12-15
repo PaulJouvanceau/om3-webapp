@@ -346,7 +346,7 @@ export function NotesList({ notes, className = "max-w-sm" }: { notes: RowNote[];
 function ResourceNotes({ notes, children }: { notes: RowNote[]; children: ReactNode }) {
   if (notes.length === 0) return <>{children}</>;
   return (
-      <HoverCard inert className="flex min-w-0 flex-1" card={<NotesList notes={notes} />}>
+      <HoverCard hoverOnly className="flex min-w-0 flex-1" card={<NotesList notes={notes} />}>
         <span data-resource-notes="" className="flex min-w-0 flex-1 items-center">{children}</span>
       </HoverCard>
   );
@@ -355,7 +355,8 @@ function ResourceNotes({ notes, children }: { notes: RowNote[]; children: ReactN
 /**
  * What a cell holds: the status glyph, the marks, the flags, the markers of the notes.
  * The symbols said on demand, a marker by its note (`notes`, those of the cell);
- * `inert` in a button, the click being the button's.
+ * `inert` in a row or a button: a symbol clicked by a mouse says itself, the row's or
+ * the button's click held back; a tap the row's.
  */
 function Pieces({ text, kind, inert = false, notes = [] }: { text: Text; kind: BoardRow["kind"]; inert?: boolean; notes?: RowNote[] }) {
   const { t } = useTranslation();
@@ -414,7 +415,8 @@ function Pieces({ text, kind, inert = false, notes = [] }: { text: Text; kind: B
 
 /**
  * The state of an instance as the instance line of the board draws it: its icon,
- * then its marks (`instanceState`); `inert` in a button, the click being the button's.
+ * then its marks (`instanceState`); `inert` in a button: a symbol clicked by a mouse
+ * says itself, the button's click held back.
  */
 export function InstanceState({ state, inert = false }: { state: Text; inert?: boolean }) {
   return <Pieces text={state} kind="instance" inert={inert} />;
