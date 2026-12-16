@@ -411,6 +411,55 @@ describe('useSidebarAlerts', () => {
         expect(result.current['objects-any'].alert).toBeNull();
     });
 
+    test('reconnected, a replay slower than a flush: the configuration of the cluster kept until it says it again', async () => {
+        const config = {id: 'cluster-id', name: 'dev5', nodes: ['n1'], ai: {agent_url: 'https://a.example.com'}};
+        renderHook(() => useSidebarAlerts());
+        act(() => {
+            sources[0].emit('ClusterConfigUpdated', {cluster_config: config});
+        });
+        await flush();
+        expect(useMenuState.getState().clusterConfig).toEqual(config);
+
+        act(() => {
+            sources[0].onerror({status: 502});
+        });
+        await act(async () => {
+            vi.advanceTimersByTime(SIDEBAR_RECONNECT_MS);
+        });
+        // The replay begun, its configuration not come yet when the state is flushed.
+        act(() => {
+            sources[1].emit('NodeStatusUpdated', {node: 'n1', node_status: {}});
+        });
+        await flush();
+        expect(useMenuState.getState().clusterConfig).toEqual(config);
+        expect(Object.keys(useMenuState.getState().nodeStatus)).toEqual(['n1']);
+
+        // Said again, changed: the new one.
+        act(() => {
+            sources[1].emit('ClusterConfigUpdated', {cluster_config: {...config, name: 'dev6'}});
+        });
+        await flush();
+        expect(useMenuState.getState().clusterConfig.name).toBe('dev6');
+    });
+
+    test('a session ended: the configuration of the cluster not kept for the next one\'s stream', async () => {
+        renderHook(() => useSidebarAlerts());
+        act(() => {
+            sources[0].emit('ClusterConfigUpdated', {cluster_config: {id: 'cluster-id', name: 'dev5', nodes: ['n1']}});
+        });
+        await flush();
+        act(() => endSession());
+        expect(useMenuState.getState().clusterConfig).toBeNull();
+        await act(async () => {
+            vi.advanceTimersByTime(SIDEBAR_RECONNECT_MS);
+        });
+        act(() => {
+            sources[1].emit('NodeStatusUpdated', {node: 'n1', node_status: {}});
+        });
+        await flush();
+        expect(useMenuState.getState().clusterConfig).toBeNull();
+    });
+
     test('the page left, its stream closed before the browser cuts it; back from the back-forward cache, opened again', async () => {
         const page = (type, persisted = false) => window.dispatchEvent(Object.assign(new Event(type), {persisted}));
         renderHook(() => useSidebarAlerts());
