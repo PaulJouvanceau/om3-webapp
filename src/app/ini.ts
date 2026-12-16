@@ -31,7 +31,7 @@ export const surrounded = (s: string, quote: string): boolean =>
 export function lineValue(raw: string): string {
   const line = trimStart(raw);
   for (const quote of ['"""', "`"]) {
-    if (line.startsWith(quote) && (quote === "`" || line.length > 3)) {
+    if (line.startsWith(quote)) {
       const end = line.lastIndexOf(quote);
       return end >= quote.length ? line.slice(quote.length, end) : trimEnd(line);
     }
@@ -60,8 +60,9 @@ function uncommented(value: string): string {
 function valueSpan(rest: string): "indented" | "backslash" | "none" | { quote: string } {
   const line = trimStart(rest);
   if (line === "") return "indented";
+  // om reads the line with its newline: a bare """ opens a value too.
   for (const quote of ['"""', "`"]) {
-    if (line.startsWith(quote) && (quote === "`" || line.length > 3)) {
+    if (line.startsWith(quote)) {
       return line.lastIndexOf(quote) >= quote.length ? "none" : { quote };
     }
   }

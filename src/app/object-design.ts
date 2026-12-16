@@ -366,7 +366,8 @@ export function readValue(rest: string, following: readonly string[]): { value: 
   };
   const line = rest.trimStart();
   if (line === "") return terminated ? continued("") : { value: "", taken: 0 };
-  const quote = line.length > 3 && line.startsWith('"""') ? '"""' : line[0] === "`" ? "`" : "";
+  // om reads the line with its newline: a bare """ opens a value too, unless it ends the file.
+  const quote = line.startsWith('"""') && (line.length > 3 || terminated) ? '"""' : line[0] === "`" ? "`" : "";
   if (quote !== "") {
     const body = line.slice(quote.length);
     const pos = body.lastIndexOf(quote);
