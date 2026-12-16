@@ -62,7 +62,7 @@ beforeEach(() => {
         const method = options.method ?? 'GET';
         requests.push({url, method, body: options.body});
         if (url === '/api/auth/whoami') return new Response(JSON.stringify({grant}), {status: 200});
-        if (url === '/api/node/name/n1/metrics/pg') {
+        if (url === '/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks') {
             return new Response(`opensvc_pg_cgroup_memory_current_bytes{namespace="prod",path="prod/svc/web"} ${GiB}`, {status: 200});
         }
         if (method !== 'GET') {

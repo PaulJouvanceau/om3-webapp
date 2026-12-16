@@ -117,7 +117,7 @@ beforeEach(() => {
     // One node, read through the API.
     useEventStore.setState({objectStatus: structuredClone(OBJECTS), nodeStatus: {n1: {}}, objectInstanceStatus: {}});
     global.fetch = vi.fn(async (url) => {
-        if (url === '/api/node/name/n1/metrics/pg') {
+        if (url === '/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks') {
             pgReadings += 1;
             // Five seconds of cpu between two readings a period apart: a third of a cpu.
             return new Response(pg(pgReadings * 5000000), {status: 200});

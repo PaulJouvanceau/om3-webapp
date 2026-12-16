@@ -56,7 +56,7 @@ describe('NamespaceMetrics', () => {
         useEventStore.setState({nodeStatus: {n1: {}, n2: {}}, objectInstanceStatus: {}});
         pages = {n1: [page({web: 0})], n2: [page({web: 0, db: null})]};
         global.fetch = vi.fn((url) => {
-            const node = /\/api\/node\/name\/([^/]+)\/metrics\/pg$/.exec(url)?.[1];
+            const node = /\/api\/node\/name\/([^/]+)\/metrics\/pg(?:\?|$)/.exec(url)?.[1];
             const list = pages[node];
             if (!list) return respond('', false, 404);
             // The next page once queued; the last one again until then.
@@ -75,10 +75,10 @@ describe('NamespaceMetrics', () => {
     test('reads every node of the cluster through the API, with the token', async () => {
         render(<NamespaceMetrics namespace="prod"/>);
         await screen.findByRole('row', {name: /prod\/svc\/web/});
-        expect(global.fetch).toHaveBeenCalledWith('/api/node/name/n1/metrics/pg', expect.objectContaining({
+        expect(global.fetch).toHaveBeenCalledWith('/api/node/name/n1/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks', expect.objectContaining({
             headers: {Authorization: 'Bearer tok'},
         }));
-        expect(global.fetch).toHaveBeenCalledWith('/api/node/name/n2/metrics/pg', expect.anything());
+        expect(global.fetch).toHaveBeenCalledWith('/api/node/name/n2/metrics/pg?collect[]=cpu&collect[]=io&collect[]=memory&collect[]=tasks', expect.anything());
     });
 
     test('each object summed over its instances: the memory and the limits add up, unlimited if one is', async () => {

@@ -43,8 +43,11 @@ afterAll(() => {
     global.performance = originalPerformance;
 });
 
+// The timers alone, as vitest faked them before 3: the clock of the page and its
+// frames are this file's own (performance.now above, requestAnimationFrame in the
+// tests), which faking them all would replace.
 beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'Date']});
 });
 
 afterEach(() => {
