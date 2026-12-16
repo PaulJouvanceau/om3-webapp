@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {URL_AUTH_WHOAMI} from "../config/apiPath.js";
 import {authFetch} from "../services/auth-fetch.js";
+import {onSessionEnd} from "../app/session-end.js";
 
 /**
  * The grants of the user, as /auth/whoami says them ({"root": null, "admin":
@@ -9,12 +10,34 @@ import {authFetch} from "../services/auth-fetch.js";
  */
 let cache = {token: null, read: null, value: undefined};
 
+/**
+ * The grants last read, and whose they are (whoOf): a token renewed, the same
+ * user's, keeps them while its own are read, root's Add and Edit not gone at
+ * each renewal. Another user's token, or one not read, none of them.
+ */
+let held = {who: null, grants: undefined};
+
 /** The wait before the read of a view is tried again, doubled at each failure up to the last. */
 export const RETRY_DELAYS = [1000, 2000, 5000, 10000, 30000];
 
-/** Forgets what was read: for the tests. */
+/** Forgets what was read: for the tests, and at the end of a session. */
 export const clearGrants = () => {
     cache = {token: null, read: null, value: undefined};
+    held = {who: null, grants: undefined};
+};
+
+// Signed out: the grants of the user gone with the session.
+onSessionEnd(clearGrants);
+
+/** Whose a token is: its issuer and its subject; null, a token not read. */
+const whoOf = (token) => {
+    try {
+        const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const {iss, sub} = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, "=")));
+        return typeof sub === "string" && sub !== "" ? `${iss ?? ""}/${sub}` : null;
+    } catch {
+        return null;
+    }
 };
 
 /**
@@ -31,7 +54,10 @@ function readGrants(token) {
             })
             .then((whoami) => {
                 const grants = whoami?.grant ?? {};
-                if (cache.read === read) cache.value = grants;
+                if (cache.read === read) {
+                    cache.value = grants;
+                    held = {who: whoOf(token), grants};
+                }
                 return grants;
             })
             .catch(() => {
@@ -46,8 +72,15 @@ function readGrants(token) {
 /** No grant: one object, the same from a render to the next. */
 const NONE = Object.freeze({});
 
-/** The grants read for `token`, undefined while they are not. */
-const readFor = (token) => (cache.token === token ? cache.value : undefined);
+/**
+ * The grants read for `token`, undefined while they are not; until they are,
+ * those read last if of the same user, the token renewed.
+ */
+const readFor = (token) => {
+    if (cache.token === token && cache.value !== undefined) return cache.value;
+    const who = token ? whoOf(token) : null;
+    return who !== null && held.who === who ? held.grants : undefined;
+};
 
 /**
  * The grants of the user, and whether they are read: until they are, the grants
@@ -56,7 +89,7 @@ const readFor = (token) => (cache.token === token ? cache.value : undefined);
 function useGrantsState() {
     const token = localStorage.getItem("authToken") || "";
     const [state, setState] = useState(() => ({token, grants: readFor(token)}));
-    // Another token: its own grants, none of the one before.
+    // Another token: its own grants, or the same user's read last while they are read.
     const current = state.token === token ? state.grants : readFor(token);
     useEffect(() => {
         if (!token) return undefined;
