@@ -115,7 +115,8 @@ export default function Stores() {
         } catch (err) {
             setError(err.message);
             setStores((current) => current ?? []);
-            return [];
+            // Not read: no store taken for gone (useSettle).
+            return null;
         }
     }, []);
 

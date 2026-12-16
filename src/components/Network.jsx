@@ -61,7 +61,7 @@ const Network = () => {
         }
     }, []);
 
-    /** The networks read, set and answered; none on an error, logged. */
+    /** The networks read, set and answered; null on an error, logged, not an empty list: a network deleted not taken for gone. */
     const fetchNetworks = useCallback(async () => {
         try {
             const response = await authFetch(URL_NETWORK);
@@ -71,7 +71,7 @@ const Network = () => {
             return items;
         } catch (err) {
             logger.error("Error retrieving networks", err);
-            return [];
+            return null;
         }
     }, []);
 
