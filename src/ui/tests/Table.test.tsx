@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { useState } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   Cell,
   EmptyRow,
@@ -339,12 +340,24 @@ describe("Table cards", () => {
     expect(screen.getByRole("table", { name: "Board" })).not.toHaveAttribute("data-cards");
   });
 
-  test("narrow, a row's checkbox at the top left of its card, as in every list, not a line of its own; the lines after it", () => {
+  test("narrow, a row's checkbox in a column of its own down its card, no line beside it, beside its name, the title of the card", () => {
     render(<List rows={["sda"]} cards />);
     const table = screen.getByRole("table", { name: "Disks" });
     const check = "max-md:[&>tbody>tr>td:first-child:has(>input[type=checkbox]:only-child)]";
-    expect(table).toHaveClass("max-md:[&>tbody>tr]:relative", `${check}:absolute`, `${check}:top-1.5`, `${check}:left-0`);
-    expect(table).toHaveClass("max-md:[&>tbody>tr:has(>td:first-child>input[type=checkbox]:only-child)]:pl-8");
+    expect(table).toHaveClass("max-md:[&>tbody>tr]:relative", `${check}:absolute`, `${check}:inset-y-0`, `${check}:left-0`, `${check}:w-8`);
+    expect(table.className).not.toMatch(/border-r/);
+    // The lines of the card after its column.
+    expect(table).toHaveClass("max-md:[&>tbody>tr:has(>td:first-child>input[type=checkbox]:only-child)]:pl-9");
+    // The line after it, the name of the row: the title of the card, no title of its column.
+    const next = "max-md:[&>tbody>tr>td:first-child:has(>input[type=checkbox]:only-child)+*]";
+    expect(table).toHaveClass(`${next}:font-medium`, `${next}:before:hidden`);
+  });
+
+  test("narrow, its columns kept: no line beside the checkboxes", () => {
+    render(<List rows={["sda"]} />);
+    const table = screen.getByRole("table", { name: "Disks" });
+    expect(table.className).not.toMatch(/border-r/);
+    expect(table).not.toHaveAttribute("data-cards");
   });
 });
 
@@ -369,5 +382,140 @@ describe("Table, cards always", () => {
     expect(table).toHaveClass("[&>thead]:hidden");
     expect(table).not.toHaveClass("max-md:[&>thead]:hidden");
     expect(screen.getByRole("cell")).toHaveAttribute("data-label", "Name");
+  });
+});
+
+describe("Table, its checkboxes in a narrow window", () => {
+  /** A narrow window, as a phone's: the query of max-md matching. */
+  const narrow = (matches: boolean) => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: matches && query.includes("max-width"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  };
+  afterEach(() => {
+    // @ts-expect-error jsdom has none: as before.
+    delete window.matchMedia;
+  });
+
+  function Selectable({ initial = [] as string[] }) {
+    const [checked, setChecked] = useState(new Set(initial));
+    return (
+      <Table aria-label="Disks">
+        <thead>
+          <HeaderRow>
+            <HeaderCell>
+              <input type="checkbox" aria-label="Select all" />
+            </HeaderCell>
+            <HeaderCell>Device</HeaderCell>
+          </HeaderRow>
+        </thead>
+        <tbody>
+          {["sda", "sdb"].map((name) => (
+            <Row key={name}>
+              <Cell>
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${name}`}
+                  checked={checked.has(name)}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setChecked((prev) => {
+                      const next = new Set(prev);
+                      if (on) next.add(name);
+                      else next.delete(name);
+                      return next;
+                    });
+                  }}
+                />
+              </Cell>
+              <Cell>{name}</Cell>
+            </Row>
+          ))}
+        </tbody>
+      </Table>
+    );
+  }
+
+  const hiddenClass = "max-md:[&_tr>:first-child:has(>input[type=checkbox]:only-child)]:hidden!";
+
+  test("hidden, a Select button showing them; Cancel unchecking them all and hiding them again", () => {
+    narrow(true);
+    render(<Selectable />);
+    const table = screen.getByRole("table", { name: "Disks" });
+    expect(table).toHaveClass(hiddenClass);
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    expect(table).not.toHaveClass(hiddenClass);
+    expect(screen.queryByRole("button", { name: "Select" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select sda" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select sdb" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("checkbox", { name: "Select sda" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select sdb" })).not.toBeChecked();
+    expect(table).toHaveClass(hiddenClass);
+    expect(screen.getByRole("button", { name: "Select" })).toBeInTheDocument();
+  });
+
+  test("its button beside the choice of the columns of its list, its place (data-select-slot), not above its rows", () => {
+    narrow(true);
+    render(
+      <main>
+        <div data-testid="tools">
+          <button type="button">Columns (2/2)</button>
+          <span data-select-slot="" className="contents" />
+        </div>
+        <Selectable />
+      </main>,
+    );
+    const select = screen.getByRole("button", { name: "Select" });
+    expect(screen.getByTestId("tools")).toContainElement(select);
+    fireEvent.click(select);
+    expect(screen.getByTestId("tools")).toContainElement(screen.getByRole("button", { name: "Cancel" }));
+  });
+
+  test("the place of another page or panel not taken: past its own, above its rows", () => {
+    narrow(true);
+    render(
+      <>
+        <main>
+          <span data-testid="page-slot" data-select-slot="" />
+        </main>
+        <div role="dialog">
+          <Selectable />
+        </div>
+      </>,
+    );
+    expect(screen.getByTestId("page-slot")).toBeEmptyDOMElement();
+    expect(screen.getByRole("button", { name: "Select" })).toBeInTheDocument();
+  });
+
+  test("shown while one is checked: a selection never out of sight", () => {
+    narrow(true);
+    render(<Selectable initial={["sda"]} />);
+    expect(screen.getByRole("table", { name: "Disks" })).not.toHaveClass(hiddenClass);
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  test("a wide window: the checkboxes shown, no button", () => {
+    narrow(false);
+    render(<Selectable />);
+    expect(screen.getByRole("table", { name: "Disks" })).not.toHaveClass(hiddenClass);
+    expect(screen.queryByRole("button", { name: /^(Select|Cancel)$/ })).not.toBeInTheDocument();
+  });
+
+  test("no checkboxes, no button", () => {
+    narrow(true);
+    render(
+      <Table aria-label="Plain">
+        <tbody>
+          <Row>
+            <Cell>prod</Cell>
+          </Row>
+        </tbody>
+      </Table>,
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

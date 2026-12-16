@@ -116,12 +116,13 @@ describe('ObjectStatus', () => {
             expect(help.firstElementChild).toHaveClass('cursor-help');
             expect(cardText()).toBeUndefined();
             fireEvent.click(help);
-            expect(cardText()).toMatch(/^Status: /);
+            // What it means, as the legend of the symbols says it.
+            expect(cardText()).toMatch(/^(Up|Down|Warning|Not applicable|Unknown)/);
             fireEvent.click(help);
             expect(cardText()).toBeUndefined();
         });
 
-        test('in the value that opens a resource: the hover alone, the click still opening it', async () => {
+        test('in the value that opens a resource: a symbol said on hover, or clicked at once, the resource not opened; the value opening it', async () => {
             const openCell = vi.fn();
             answer(structuredClone(dns));
             render(<ObjectStatus path="system/svc/dns" openCell={openCell}/>);
@@ -138,12 +139,20 @@ describe('ObjectStatus', () => {
                 act(() => {
                     vi.advanceTimersByTime(HOVER_CARD_DELAY_MS);
                 });
-                expect(cardText()).toMatch(/^Status: /);
-                fireEvent.click(symbol);
+                expect(cardText()).toMatch(/^(Up|Down|Warning|Not applicable|Unknown)/);
+                fireEvent.mouseLeave(symbol);
+                expect(cardText()).toBeUndefined();
             } finally {
                 vi.useRealTimers();
             }
+            // Clicked under the help cursor: said at once, the resource not opened.
+            fireEvent.click(symbol);
+            expect(cardText()).toMatch(/^(Up|Down|Warning|Not applicable|Unknown)/);
+            expect(openCell).not.toHaveBeenCalled();
+            fireEvent.click(symbol);
             expect(cardText()).toBeUndefined();
+            // The value clicked anywhere else opens it.
+            fireEvent.click(value);
             expect(openCell).toHaveBeenCalledWith('volume#1', 'dev3n2');
         });
     });

@@ -1217,6 +1217,28 @@ describe('KeysSection', () => {
         expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('/root/cfg/cfg1/data/keys'), expect.any(Object));
     });
 
+    test('read again on a change of the configuration, the table stays, no spinner in its place', async () => {
+        mockFetch({keys: [{name: 'existing', node: 'n', size: 9}]});
+        const {rerender} = render(<KeysSection decodedObjectName="root/cfg/cfg1" openSnackbar={openSnackbar} refreshKey={0}/>);
+        const table = await screen.findByRole('table', {name: /keys/i});
+
+        let answer;
+        global.fetch = vi.fn(() => new Promise((resolve) => {
+            answer = resolve;
+        }));
+        rerender(<KeysSection decodedObjectName="root/cfg/cfg1" openSnackbar={openSnackbar} refreshKey={1}/>);
+        await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+        expect(screen.queryByRole('status', {name: 'Loading keys'})).not.toBeInTheDocument();
+        expect(screen.getByRole('table', {name: /keys/i})).toBe(table);
+
+        await act(async () => answer({
+            ok: true,
+            json: () => Promise.resolve({items: [{name: 'existing', node: 'n', size: 9}, {name: 'babar', node: 'n', size: 14}]}),
+        }));
+        expect(await screen.findByRole('rowheader', {name: 'babar'})).toBeInTheDocument();
+        expect(screen.getByRole('table', {name: /keys/i})).toBe(table);
+    });
+
     // ── User-specific tests ───────────────────────────────────────────────
 
     test('the keys of a user are listed, read from its data keys', async () => {

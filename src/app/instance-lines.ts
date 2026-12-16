@@ -1,7 +1,7 @@
 /*
  * The instances as the Instances page lists them: a line per object on each node it
  * has an instance on, from what the event store holds of each (its status, its
- * monitor, its configuration), and what makes one a problem (Problems only).
+ * monitor, its configuration), and what makes one a problem (the Problems filter).
  */
 
 import { statusGroups } from "./statusboard";

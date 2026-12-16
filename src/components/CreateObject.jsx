@@ -63,7 +63,16 @@ function NamespacePicker({namespaces, value, onChange, canCreate, error, onBlur}
     const {t} = useTranslation();
     const narrow = useMediaQuery("(max-width: 39.99rem)");
     const isNew = value !== "" && !namespaces.includes(value);
-    const [proposing, setProposing] = useState(isNew);
+    // A new namespace proposed: as chosen here; until then, a value of none of the list
+    // (a draft's new one) where one may be made. Not fixed at the first render: on a
+    // reload or a new tab, the grants not read yet, the list was empty and its value
+    // taken for a new one, the name of a new namespace asked for good.
+    const [chosen, setProposing] = useState(null);
+    const proposing = chosen ?? (isNew && canCreate);
+    // In the select, a value it offers; else a choice asked for: shown as the first
+    // option, the browser fired no change for it, the only one offered not pickable.
+    const offered = proposing ? canCreate : namespaces.includes(value);
+    const selected = !offered ? PICK : proposing ? NEW : value;
     const propose = () => {
         setProposing(true);
         onChange(isNew ? value : "");
@@ -75,9 +84,10 @@ function NamespacePicker({namespaces, value, onChange, canCreate, error, onBlur}
                 <Select
                     aria-label={t("createObject.namespace")}
                     className="h-8 w-full"
-                    value={proposing ? NEW : value}
+                    value={selected}
                     onChange={(e) => (e.target.value === NEW ? propose() : (setProposing(false), onChange(e.target.value)))}
                 >
+                    {selected === PICK && <option value={PICK} disabled>{t("createObject.pickNamespace")}</option>}
                     {namespaces.map((ns) => <option key={ns} value={ns}>{ns}</option>)}
                     {canCreate && <option value={NEW}>{t("createObject.newNamespace")}</option>}
                 </Select>
@@ -137,6 +147,8 @@ function NamespacePicker({namespaces, value, onChange, canCreate, error, onBlur}
 
 /** The value of the select of a narrow window proposing a new namespace. */
 const NEW = "\u0000new";
+/** The value of the select of a narrow window holding none it offers: a namespace to choose. */
+const PICK = "\u0000pick";
 
 /** The kinds, a card each: its name, and a line on its part in an application. */
 function KindPicker({value, onChange}) {

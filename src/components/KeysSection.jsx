@@ -379,9 +379,15 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
     const showUsers = READ_KINDS.includes(kind) && !keyOnly;
     const keyUsers = useKeyUsers(decodedObjectName, showUsers);
 
-    const [keys, setKeys] = useState([]);
+    // The keys listed, and the object they are of: read again on a change of its
+    // configuration, they stay on display meanwhile, the table neither replaced by
+    // a spinner nor scrolled back; the spinner for the first read only.
+    const [listed, setListed] = useState({path: null, keys: []});
     const [keysLoading, setKeysLoading] = useState(false);
-    const [keysError, setKeysError] = useState(null);
+    // Why the keys could not be read, and of which object.
+    const [keysFailure, setKeysFailure] = useState(null);
+    // The last read of the keys: one before it, arriving late, is dropped.
+    const keysRequest = useRef(0);
 
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -428,35 +434,42 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
     const fetchKeys = useCallback(async () => {
         const {kind} = parseObjectPath(decodedObjectName);
         if (!KEY_KINDS.includes(kind)) {
-            setKeys([]);
+            setListed({path: decodedObjectName, keys: []});
             return;
         }
 
+        const fail = (message) => setKeysFailure({path: decodedObjectName, message});
         const token = getAuthToken();
         if (!token) {
-            setKeysError(t("keys.errors.noToken"));
+            fail(t("keys.errors.noToken"));
             return;
         }
 
+        const request = ++keysRequest.current;
+        const current = () => request === keysRequest.current;
         setKeysLoading(true);
-        setKeysError(null);
         try {
             const baseUrl = buildObjectUrl(decodedObjectName);
             const url = `${baseUrl}/data/keys`;
             const response = await authFetch(url, {cache: "no-cache"});
+            if (!current()) return;
             if (!response.ok) {
                 const errorMessage = await formatResponseError(response, t("keys.errors.fetchKeys", {status: response.status}));
-                setKeysError(errorMessage);
+                if (!current()) return;
+                fail(errorMessage);
                 openSnackbar(errorMessage, "error");
                 return;
             }
             const data = await response.json();
-            setKeys(data.items || []);
+            if (!current()) return;
+            setListed({path: decodedObjectName, keys: data.items || []});
+            setKeysFailure(null);
         } catch (err) {
+            if (!current()) return;
             logger.error(`💥 [fetchKeys] Error: ${err.message}`);
-            setKeysError(err.message);
+            fail(err.message);
         } finally {
-            setKeysLoading(false);
+            if (current()) setKeysLoading(false);
         }
     }, [decodedObjectName, openSnackbar, t]);
 
@@ -753,8 +766,14 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
 
     if (!showKeys) return null;
 
+    // Listed once read for this object; read again, the keys listed stay on display.
+    const keysListed = listed.path === decodedObjectName;
+    const firstLoading = keysLoading && !keysListed;
+    const keysError = keysFailure?.path === decodedObjectName ? keysFailure.message : null;
     const hasKeysError = Boolean(keysError);
-    const safeKeys = Array.isArray(keys) ? keys : [];
+    const safeKeys = keysListed && Array.isArray(listed.keys) ? listed.keys : [];
+    // The table shown as soon as there are keys, kept through a read again and one that failed.
+    const showTable = !firstLoading && safeKeys.length > 0;
     const sortedKeys = [...safeKeys].sort((a, b) => {
         const order = sort.by === "size"
             ? (a.size ?? 0) - (b.size ?? 0) || a.name.localeCompare(b.name)
@@ -1006,7 +1025,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                 </h2>
                 {/* Nothing checked, the help says how; the keys checked, their removal. */}
                 <div className="ml-auto flex items-center max-md:order-last max-md:ml-0 max-md:basis-full">
-                    {!keysLoading && !hasKeysError && safeKeys.length > 0 && (pickedKeys.length > 0 ? (
+                    {showTable && (pickedKeys.length > 0 ? (
                         <Button
                             size="sm"
                             variant="delete"
@@ -1027,12 +1046,12 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                     <SecCertificate
                         path={decodedObjectName}
                         keyNames={safeKeys.map((key) => key.name)}
-                        disabled={actionLoading || keysLoading}
+                        disabled={actionLoading || firstLoading}
                         onWritten={fetchKeys}
                     />
                 )}
                 {safeKeys.length > 0 && (
-                    <KeysInstall path={decodedObjectName} picked={pickedKeys} disabled={actionLoading || keysLoading}/>
+                    <KeysInstall path={decodedObjectName} picked={pickedKeys} disabled={actionLoading || firstLoading}/>
                 )}
                 <IconButton
                     label={t("keys.add")}
@@ -1048,16 +1067,16 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                 </IconButton>
             </div>
 
-            {(keysLoading || hasKeysError || safeKeys.length === 0) && (
+            {(firstLoading || hasKeysError || !showTable) && (
                 <div className="space-y-2 p-3">
-                    {keysLoading && <Spinner label={t("keys.loading")}/>}
+                    {firstLoading && <Spinner label={t("keys.loading")}/>}
                     {hasKeysError && <Alert>{String(keysError)}</Alert>}
-                    {!keysLoading && !hasKeysError && safeKeys.length === 0 && (
+                    {keysListed && !hasKeysError && safeKeys.length === 0 && (
                         <p className="text-ink-muted">{t("keys.empty")}</p>
                     )}
                 </div>
             )}
-            {!keysLoading && !hasKeysError && safeKeys.length > 0 && (
+            {showTable && (
                 <Table aria-label={t("keys.tableAria")} className="rounded-none border-0">
                     <thead>
                     <HeaderRow>
@@ -1114,7 +1133,7 @@ const KeysSection = ({decodedObjectName, openSnackbar, refreshKey, keyOnly, onKe
                     </tbody>
                 </Table>
             )}
-            {showUsers && !keysLoading && !hasKeysError && (
+            {showUsers && keysListed && !hasKeysError && (
                 <KeyUsersNotes uses={keyUsers.uses} unknown={keyUsers.unknown} keyNames={safeKeys.map((key) => key.name)}/>
             )}
 

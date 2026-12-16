@@ -178,10 +178,13 @@ const setup = (customState = {}, locationSearch = '', mediaQuery = true, {fetch}
 
     // The rail of the filters beside the table, asked for alone (`hasRail`): the toolbar's popovers otherwise.
     const hasRail = typeof mediaQuery === 'object' && mediaQuery !== null && mediaQuery.hasRail === true;
+    // A phone's width (NARROW_QUERY), asked for alone (`isNarrow`): the tools on two lines, the selection in a bar.
+    const isNarrow = typeof mediaQuery === 'object' && mediaQuery !== null && mediaQuery.isNarrow === true;
     if (typeof mediaQuery === 'object' && mediaQuery !== null) {
         mockedUseMediaQuery.mockImplementation((query) => {
             if (typeof query === 'string') {
                 if (query.includes('1536px')) return hasRail;
+                if (query.includes('47.95rem')) return isNarrow;
                 if (query.includes('min-width')) {
                     return mediaQuery.isWideScreen;
                 }
@@ -192,7 +195,7 @@ const setup = (customState = {}, locationSearch = '', mediaQuery = true, {fetch}
             return false;
         });
     } else {
-        mockedUseMediaQuery.mockImplementation((query) => (typeof query === 'string' && query.includes('1536px') ? false : mediaQuery));
+        mockedUseMediaQuery.mockImplementation((query) => (typeof query === 'string' && (query.includes('1536px') || query.includes('47.95rem')) ? false : mediaQuery));
     }
 
     global.fetch = fetch ?? vi.fn(() => Promise.resolve({ok: true, json: () => Promise.resolve({})}));
@@ -556,9 +559,9 @@ describe('Objects Component', () => {
             expect(cells('test-ns/svc/fx')[2]).not.toHaveClass('text-state-warn');
             expect(cells('test-ns/usr/c')[2]).toHaveTextContent(/^$/);
             expect(cells('test-ns/svc/fo')).toHaveLength(4);
-            // The badge on its line over the path; kept empty without one, the rows as high.
+            // The badge on its line under the path; kept empty without one, the rows as high.
             const line = cells('test-ns/svc/fo')[1].querySelector('[data-badge-line]');
-            expect(line.nextSibling.textContent).toBe('test-ns/svc/fo');
+            expect(line.previousSibling.textContent).toBe('test-ns/svc/fo');
             expect(cells('test-ns/usr/c')[1].querySelector('[data-badge-line]')).toBeEmptyDOMElement();
         });
 
@@ -669,30 +672,28 @@ describe('Objects Component', () => {
         }
     });
 
-    test('the symbols legend opens from the toolbar: the marks of the node columns explained', async () => {
+    test('no Symbols button, on any list, nor in the rail: each symbol said on hover or a long press', async () => {
         setup({}, '', {isWideScreen: true, isMobile: false});
         await waitForLoad();
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', {name: 'Symbols'}));
-        const dialog = screen.getByRole('dialog', {name: 'What the symbols mean'});
-        expect(dialog.querySelector('[data-legend="marks-frozen"]')).not.toBeNull();
-        expect(within(dialog).getByText(/Stopped on purpose by an operator/)).toBeInTheDocument();
-        expect(within(dialog).getByText(/Not provisioned: its filesystems/)).toBeInTheDocument();
-        fireEvent.click(within(dialog).getByRole('button', {name: 'Close'}));
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-
-    test('the symbols legend at the head of the rail, on a wide screen', async () => {
+        expect(screen.queryByRole('button', {name: 'Symbols'})).not.toBeInTheDocument();
+        cleanup();
         setup({}, '', {isWideScreen: true, isMobile: false, hasRail: true});
         await waitForLoad();
-        const head = screen.getByRole('complementary', {name: 'Filters'}).querySelector('[data-rail-head]');
-        expect(within(head).getByRole('button', {name: 'Symbols'})).toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'Symbols'})).not.toBeInTheDocument();
     });
 
-    test('no symbols legend for the configurations, which have no marks', async () => {
-        setup({}, '?list=configs', {isWideScreen: true, isMobile: false});
+    test('the marks of the status column said as the legend says them, on hover', async () => {
+        setup({
+            objectStatus: {'test-ns/svc/cold': {avail: 'down', overall: 'warn', frozen: 'frozen', provisioned: 'false'}},
+            objectInstanceStatus: {'test-ns/svc/cold': {node1: {avail: 'down'}}},
+        }, '', {isWideScreen: true, isMobile: false});
         await waitForLoad();
-        expect(screen.queryByRole('button', {name: 'Symbols'})).not.toBeInTheDocument();
+        const status = rowCells(objectRow('test-ns/svc/cold')).find((c) => c.querySelector('[data-state]') && c.textContent.startsWith('down'));
+        const helps = status.querySelectorAll('.cursor-help');
+        // Degraded, frozen, not provisioned: each a help of its own.
+        expect(helps).toHaveLength(3);
+        fireEvent.mouseEnter(helps[1].parentElement);
+        await waitFor(() => expect(document.querySelector('[data-symbol-card]')).toHaveTextContent(/^Frozen: the cluster will not start/), {timeout: 2000});
     });
 
     test('per-node cells say an instance in warn and one partly provisioned, as om mon does', async () => {
@@ -853,7 +854,8 @@ describe('Objects Component', () => {
                 'test-ns/vol/data': {avail: 'up', frozen: 'unfrozen', provisioned: 'true'},
             },
         };
-        const configs = ['test-ns/cfg/conf1', 'cluster'];
+        // The cluster object no configuration of keys: in All only, as a switch.
+        const configs = ['test-ns/cfg/conf1'];
 
         test('no tab bar: the menu opens each list, the services by default, the namespaces a view of their own', async () => {
             setup(mixed);
@@ -900,7 +902,7 @@ describe('Objects Component', () => {
             expect(global.fetch.mock.calls.filter(([url]) => String(url).endsWith('/data/keys'))).toHaveLength(0);
         });
 
-        test('the keys of each configuration shown: how many, and their size as stored; the cluster object has none', async () => {
+        test('the keys of each configuration shown: how many, and their size as stored', async () => {
             const state = {...mixed, instanceConfig: {'test-ns/cfg/conf1': {node1: {csum: 'a', updated_at: 't1'}}}};
             const {state: full} = setup(state, '?list=configs');
             await waitForLoad();
@@ -917,8 +919,6 @@ describe('Objects Component', () => {
             const cells = (name) => rowCells(objectRow(name)).map((c) => c.textContent);
             // From a daemon publishing no summary of the keys: read, one row at a time.
             await waitFor(() => expect(cells('test-ns/cfg/conf1').slice(2, 4)).toEqual(['2', '2 KiB']));
-            // The cluster object is no store of keys: a dash, after a refused read.
-            await waitFor(() => expect(cells('cluster').slice(2, 4)).toEqual(['–', '–']));
             // Read once per configuration of the object, whatever the renders.
             const reads = () => global.fetch.mock.calls.filter(([url]) => url.endsWith('/cfg/conf1/data/keys')).length;
             expect(reads()).toBe(1);
@@ -988,6 +988,20 @@ describe('Objects Component', () => {
             await waitForLoad();
             expect([...objectNamesInOrder()].sort()).toEqual([...configs].sort());
             expect(queryFilterGroup('Kind')).not.toBeInTheDocument();
+        });
+
+        test('the cluster object in All only, not with the configurations nor the services', async () => {
+            setup(mixed, '?list=configs');
+            await waitForLoad();
+            expect(objectNamesInOrder()).not.toContain('cluster');
+            cleanup();
+            setup(mixed);
+            await waitForLoad();
+            expect(objectNamesInOrder()).not.toContain('cluster');
+            cleanup();
+            setup(mixed, '?list=any');
+            await waitForLoad();
+            expect(objectNamesInOrder()).toContain('cluster');
         });
 
         test.each([
@@ -2111,6 +2125,27 @@ describe('Objects Component', () => {
 
 
 
+    test('a phone: the filters and the page\'s actions on a line, the count, the columns and Select on the next; selected, a bar of the selection', async () => {
+        setup({}, '', {isWideScreen: false, isMobile: true, isNarrow: true});
+        await waitForLoad();
+        const lines = () => [...document.querySelectorAll('[data-list-line], [data-list-tools]')];
+        expect(lines()).toHaveLength(2);
+        expect(within(lines()[0]).getByRole('link', {name: /New object/})).toBeInTheDocument();
+        expect(within(lines()[1]).getByText(/Columns/)).toBeInTheDocument();
+        // No hint: the Select says how.
+        expect(screen.queryByText('Select objects to act on them')).not.toBeInTheDocument();
+        selectRow('test-ns/svc/test1');
+        const bar = document.querySelector('[data-selection-bar]');
+        expect(bar).toHaveTextContent('1 selected');
+        expect(within(bar).getByRole('button', {name: 'Actions'})).toBeInTheDocument();
+        // Its Cancel the table's: the selection emptied, the bar gone.
+        fireEvent.click(within(bar).getByRole('button', {name: 'Cancel'}));
+        expect(document.querySelector('[data-selection-bar]')).toBeNull();
+        expect(screen.getByRole('button', {name: 'Select'})).toBeInTheDocument();
+        // The page's actions back on the line of the filters.
+        expect(within(lines()[0]).getByRole('link', {name: /New object/})).toBeInTheDocument();
+    });
+
     test('no actions while none is selected: a hint says how to get them', async () => {
         setup();
         await waitForLoad();
@@ -2229,10 +2264,10 @@ describe('Objects Component', () => {
             }
         });
 
-        test('narrow, a small badge over the name of the namespace, its line as high as the others', async () => {
+        test('narrow, a small badge under the name of the namespace, as the objects have theirs, its line as high as the others', async () => {
             setup({objectStatus: {'prod/svc/web': {avail: 'up'}}, objectInstanceStatus: {}}, '', {isWideScreen: false, isMobile: true});
             await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
-            expect(namespaceRows()[0].querySelector('th')).toHaveTextContent(/^namespaceprod/);
+            expect(namespaceRows()[0].querySelector('th')).toHaveTextContent(/^prodnamespace$/);
         });
 
         test('the short paths of the root namespace kept together under it', async () => {
@@ -2610,7 +2645,8 @@ describe('Objects Component', () => {
         openActionsMenu();
         await clickMenuItem('Restart');
         await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
-        fireEvent.click(screen.getByRole('button', {name: /cancel/i}));
+        // The dialog's: a narrow table, a row checked, has a Cancel of its own, its selection's.
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: /cancel/i}));
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(global.fetch).not.toHaveBeenCalled();
     });
@@ -2619,6 +2655,31 @@ describe('Objects Component', () => {
         setup({}, '', {isWideScreen: false, isMobile: false});
         await waitForLoad();
         expect(screen.queryByRole('columnheader', {name: /node1/})).not.toBeInTheDocument();
+    });
+
+    test('no room for the nodes: the instances up in their place, the orchestrate and the topology a badge under the path', async () => {
+        setup({
+            objectStatus: {'test-ns/svc/web': {avail: 'up', orchestrate: 'ha', topology: 'failover', up_instances_count: 1, scale_target: 1}},
+            objectInstanceStatus: {'test-ns/svc/web': {node1: {avail: 'up'}}},
+        }, '', {isWideScreen: false, isMobile: false});
+        await waitForLoad();
+        expect(screen.queryByRole('columnheader', {name: /node1/})).not.toBeInTheDocument();
+        expect(screen.getByRole('columnheader', {name: /^Up/})).toBeInTheDocument();
+        expect(screen.queryByRole('columnheader', {name: /^Orchestrate/})).not.toBeInTheDocument();
+        expect(screen.queryByRole('columnheader', {name: /^Topology/})).not.toBeInTheDocument();
+        const name = rowCells(objectRow('test-ns/svc/web'))[1];
+        expect(name.querySelector('[data-badge-line]').previousSibling.textContent).toBe('test-ns/svc/web');
+        expect(name.querySelector('[data-badge-line]')).toHaveTextContent('ha · failover');
+    });
+
+    test('no room for the nodes, the volumes: their sizes kept, the instances up after them', async () => {
+        setup({
+            objectStatus: {'test-ns/vol/data': {avail: 'up', topology: 'failover'}},
+            objectInstanceStatus: {'test-ns/vol/data': {node1: {avail: 'up'}}},
+        }, '?list=volumes', {isWideScreen: false, isMobile: false});
+        await waitForLoad();
+        const headers = within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent.replace(/[▲▼]/g, '').trim()).filter(Boolean);
+        expect(headers).toEqual(['Object', 'Size', 'Used', 'Up', 'Status']);
     });
 
     test('no objects at all renders empty state', async () => {
@@ -2646,11 +2707,11 @@ describe('Objects Component', () => {
     });
 
     test('the cluster object is frozen as the cluster, on all the nodes', async () => {
-        // The cluster object is listed with the configurations.
+        // The cluster object is listed in All.
         setup({
             objectStatus: {cluster: {avail: 'up', frozen: 'unfrozen'}},
             objectInstanceStatus: {cluster: {node1: {avail: 'up'}}},
-        }, '?list=configs', {isWideScreen: true, isMobile: false});
+        }, '?list=any', {isWideScreen: true, isMobile: false});
         await waitForLoad();
         selectRow('cluster');
         openActionsMenu();

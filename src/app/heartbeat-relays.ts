@@ -23,6 +23,20 @@ export interface RelayStatusItem {
 /** The timeout of a heartbeat when the daemon says none: its default, 15s. */
 export const DEFAULT_TIMEOUT_MS = 15_000;
 
+/** How often the slots are read again while they are seen: as often as a heartbeat writes. */
+export const RELAY_POLL_MS = 10_000;
+
+/**
+ * The time on the clock of the relay when it answered, to age its slots by: the Date
+ * of its answer, to the second, taken at the middle of it; none, the clock of the
+ * browser at the answer. A browser a few seconds ahead of the relay took slots
+ * written 10s before for stale.
+ */
+export function relayClock(date: string | null | undefined, readAt: number): number {
+  const said = Date.parse(date ?? "");
+  return Number.isNaN(said) ? readAt : said + 500;
+}
+
 /** A slot this node holds as a relay, for a node of a cluster writing to it: active, or stale. */
 export interface ServedSlot {
   cluster: string;

@@ -25,7 +25,7 @@ import {syncVariant} from "./objectActions";
 import {actionIcon, useActionRunner} from "./InstanceActions";
 import {CrossLink} from "../app/CrossLink";
 import {resourceId} from "../app/peek";
-import {facetCounts, matches, toggled} from "../app/facets";
+import {exclusive, facetCounts, matches, toggled} from "../app/facets";
 import {useShareListFilters} from "../app/list-filters";
 import {useMediaQuery} from "../ui/lib/media";
 import {FilterRail, FilterToolbar} from "./FilterRail";
@@ -50,7 +50,7 @@ import {useColumnChoice} from "./ColumnPicker";
  * A resource down for a reason that is no issue (quietReason): optional or disabled,
  * its instance doing without it; its instance stopped on purpose; on a passive node,
  * its object up on another; of a vol nothing uses. Its mark gray, the reason said;
- * kept out by Problems only, which keeps the other resources down and those in warn.
+ * kept out by the Problems filter, which keeps the other resources down and those in warn.
  * The table scaled down to its room a step at a time, the least missed first: the
  * flags dropped; the label dropped; the type a badge by the resource; the node a
  * badge by the object. The columns chosen besides (ColumnPicker), the object and the
@@ -108,8 +108,10 @@ const SORTS = {
 };
 
 /** The filters of closed choices of the list, and the value of a line for each. */
-export const RESOURCE_FILTERS = ["status", "node", "group", "reason"];
-const RESOURCE_VALUES = {status: (l) => l.status, node: (l) => l.node, group: (l) => l.group, reason: downReason};
+export const RESOURCE_FILTERS = ["status", "node", "group", "reason", "problem"];
+/** A problem or not: down for a reason that is one (quietReason), or in warn. */
+const problemOf = (l) => (isProblem(l) ? "yes" : "no");
+const RESOURCE_VALUES = {status: (l) => l.status, node: (l) => l.node, group: (l) => l.group, reason: downReason, problem: problemOf};
 
 const Resources = () => {
     const {t} = useTranslation();
@@ -125,21 +127,20 @@ const Resources = () => {
     const [node, setNode] = useState(() => fromAddress("node"));
     const [group, setGroup] = useState(() => fromAddress("group"));
     const [reason, setReason] = useState(() => fromAddress("reason"));
-    // The problems alone: down for a reason that is one (quietReason), or in warn.
-    const [problemsOnly, setProblemsOnly] = useState(() => params.get("problems") === "1");
+    // A problem or not, a filter as the others; an address of before, "problems=1", the problems.
+    const [problem, setProblem] = useState(() => (params.get("problems") === "1" ? ["yes"] : fromAddress("problem").slice(0, 1)));
     // Then written back as they change, the other parameters kept: a panel open, say.
     useEffect(() => {
         setParams((prev) => {
             const next = new URLSearchParams(prev);
-            for (const [key, values] of [["status", status], ["node", node], ["group", group], ["reason", reason]]) {
+            for (const [key, values] of [["status", status], ["node", node], ["group", group], ["reason", reason], ["problem", problem]]) {
                 if (values.length > 0) next.set(key, values.join(","));
                 else next.delete(key);
             }
-            if (problemsOnly) next.set("problems", "1");
-            else next.delete("problems");
+            next.delete("problems");
             return next.toString() === prev.toString() ? prev : next;
         }, {replace: true});
-    }, [status, node, group, reason, problemsOnly, setParams]);
+    }, [status, node, group, reason, problem, setParams]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
     const [sortColumn, setSortColumn] = useState("object");
     const [sortDirection, setSortDirection] = useState("asc");
@@ -208,37 +209,38 @@ const Resources = () => {
     // The reasons some line is down for, and those kept: one of none, from the address, still to untick.
     const reasons = useMemo(() => DOWN_REASONS.filter((r) => reason.includes(r) || lines.some((l) => downReason(l) === r)), [lines, reason]);
     // The values chosen of each filter, which the list keeps and tells the assistant.
-    const chosen = useMemo(() => ({status, node, group, reason}), [status, node, group, reason]);
+    const chosen = useMemo(() => ({status, node, group, reason, problem}), [status, node, group, reason, problem]);
+    // A problem before none, of those some line is, and those kept still to untick.
+    const problems = useMemo(() => ["yes", "no"].filter((v) => problem.includes(v) || lines.some((l) => problemOf(l) === v)), [lines, problem]);
     const shown = useMemo(() => {
         const sort = SORTS[sortColumn] ?? SORTS.object;
         const keeps = (selected, value) => selected.length === 0 || selected.includes(value);
         return lines
             .filter((l) => RESOURCE_FILTERS.every((key) => keeps(chosen[key], RESOURCE_VALUES[key](l)))
-                && (!problemsOnly || isProblem(l))
                 && matches(filter, l.object, l.rid, l.type, l.label, l.node))
             .sort((a, b) => (sortDirection === "asc" ? sort(a, b) : -sort(a, b)));
-    }, [lines, chosen, problemsOnly, filter, sortColumn, sortDirection]);
+    }, [lines, chosen, filter, sortColumn, sortDirection]);
     // The filters the list applies, as it applies them, for a question to the assistant.
     // The nodes and the driver groups there are, a link naming no other.
     const appliedFilters = useMemo(() => ({
         chosen,
-        flags: problemsOnly ? ["problems"] : [],
         contains: {text: filter.trim()},
         offered: {node: nodes, group: groups},
-    }), [chosen, problemsOnly, filter, nodes, groups]);
+    }), [chosen, filter, nodes, groups]);
     useShareListFilters("resources", appliedFilters);
     // Each value of the filters counted under the others, in the rail or the popovers.
     const counts = useMemo(() => facetCounts(lines, {
-        match: (l) => (!problemsOnly || isProblem(l)) && matches(filter, l.object, l.rid, l.type, l.label, l.node),
+        match: (l) => matches(filter, l.object, l.rid, l.type, l.label, l.node),
         facets: {
             status: {selected: status, valuesOf: (l) => (l.status ? [l.status] : [])},
             node: {selected: node, valuesOf: (l) => [l.node]},
             group: {selected: group, valuesOf: (l) => (l.group ? [l.group] : [])},
             reason: {selected: reason, valuesOf: (l) => (downReason(l) ? [downReason(l)] : [])},
+            problem: {selected: problem, valuesOf: (l) => [problemOf(l)]},
         },
-    }), [lines, filter, problemsOnly, status, node, group, reason]);
+    }), [lines, filter, status, node, group, reason, problem]);
     // The rows drawn as the end of the table nears; a filter or the sort changed, the first ones again.
-    const drawn = useRowsOnDemand(shown.length, [status, node, group, reason, problemsOnly, filter, sortColumn, sortDirection]);
+    const drawn = useRowsOnDemand(shown.length, [status, node, group, reason, problem, filter, sortColumn, sortDirection]);
 
     // The resources selected, by their line; one a filter hides, or gone, leaves the selection.
     const [selected, setSelected] = useState(() => new Set());
@@ -347,12 +349,12 @@ const Resources = () => {
         }
     };
 
-    const facet = (key, label, selected, set, options, mark, text = (value) => value) => ({
+    const facet = (key, label, selected, set, options, mark, text = (value) => value, toggle = toggled) => ({
         label,
         options: options.map((value) => ({value, text: text(value), mark: mark?.(value)})),
         selected,
         counts: counts[key] ?? {},
-        onToggle: (value) => set((prev) => toggled(prev, value)),
+        onToggle: (value) => set((prev) => toggle(prev, value)),
         onClear: () => set([]),
     });
     const facets = [
@@ -362,6 +364,8 @@ const Resources = () => {
         facet("group", t("resources.group"), group, setGroup, groups),
         facet("reason", t("resources.reason"), reason, setReason, reasons, undefined,
             (value) => (value === "none" ? t("resources.reasonNone") : t(QUIET_WORDS[value]))),
+        // One value or none: both keep every line, no choice to make.
+        facet("problem", t("resources.problem.title"), problem, setProblem, problems, undefined, (value) => t(`resources.problem.${value}`), exclusive),
     ];
     const refresh = (
         <Button
@@ -371,13 +375,6 @@ const Resources = () => {
         >
             {t("resources.refresh")}
         </Button>
-    );
-    const problems = (
-        <Checkbox
-            label={t("resources.problemsOnly")}
-            checked={problemsOnly}
-            onChange={(e) => setProblemsOnly(e.target.checked)}
-        />
     );
     const count = <span className="text-ink-muted tabular-nums">{t("resources.count", {shown: shown.length, total: lines.length})}</span>;
     // The count, and beside it the columns chosen.
@@ -417,10 +414,7 @@ const Resources = () => {
                             onSearch={(e) => setFilter(e.target.value)}
                             searchLabel={t("resources.filter")}
                             compactAction={refresh}
-                            active={problemsOnly ? 1 : 0}
-                        >
-                            {problems}
-                        </FilterToolbar>
+                        />
                         <span className="ml-auto flex items-center gap-3">{actions}</span>
                     </div>
                 )}
@@ -509,7 +503,6 @@ const Resources = () => {
                     head={(
                         <>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{refresh}{count}</div>
-                            {problems}
                             <div>{picker}</div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{actions}</div>
                         </>

@@ -173,6 +173,31 @@ describe('Instances', () => {
         }
     });
 
+    test('a phone: the filters on a line, the count, the columns and Select on the next; selected, a bar of the selection', () => {
+        const original = window.matchMedia;
+        window.matchMedia = (query) => ({
+            matches: query.includes('max-width'),
+            addEventListener() {},
+            removeEventListener() {},
+        });
+        try {
+            renderView();
+            expect(screen.queryByText('Select instances to act on them')).not.toBeInTheDocument();
+            const tools = () => document.querySelector('[data-list-tools]');
+            expect(within(tools()).getByText('4 / 4')).toBeInTheDocument();
+            fireEvent.click(within(tools()).getByRole('button', {name: 'Select'}));
+            fireEvent.click(within(row('ns1/svc/web@n1')).getByRole('checkbox'));
+            const bar = document.querySelector('[data-selection-bar]');
+            expect(bar).toHaveTextContent('1 selected');
+            expect(within(bar).getByRole('button', {name: /Actions/})).toBeInTheDocument();
+            fireEvent.click(within(bar).getByRole('button', {name: 'Cancel'}));
+            expect(document.querySelector('[data-selection-bar]')).toBeNull();
+            expect(within(row('ns1/svc/web@n1')).getByRole('checkbox')).not.toBeChecked();
+        } finally {
+            window.matchMedia = original;
+        }
+    });
+
     test('the status of the object, as the objects list draws it, once over its instances', () => {
         renderView();
         const status = (key) => row(key).querySelector('td[data-object-status]');
@@ -239,11 +264,32 @@ describe('Instances', () => {
         expect(screen.getByTestId('search').textContent).toMatch(/peek=instance.*ns1\/svc\/web@n2/);
     });
 
-    test('Problems only: down for no reason, in warn or degraded, its monitor failed', () => {
+    test('Problems, a filter as the others: down for no reason, in warn or degraded, its monitor failed', () => {
         renderView();
-        fireEvent.click(screen.getAllByRole('checkbox', {name: 'Problems only'})[0]);
+        // A popover among those of the facets, its two values counted.
+        const problems = document.querySelector('[data-filter="Problems"]');
+        expect(problems.closest('[data-filter-toolbar]')).not.toBeNull();
+        expect(within(problems).getByText('All')).toBeInTheDocument();
+        fireEvent.click(within(problems).getByRole('checkbox', {name: /with a problem/}));
         expect(keys()).toEqual(['ns1/svc/db@n1']);
-        expect(screen.getByTestId('search')).toHaveTextContent('problems=1');
+        expect(screen.getByTestId('search')).toHaveTextContent('problem=yes');
+        // One value at most: the other chosen, the first unchosen; chosen again, none.
+        fireEvent.click(within(problems).getByRole('checkbox', {name: /no problem/}));
+        expect(within(problems).getByRole('checkbox', {name: /with a problem/})).not.toBeChecked();
+        expect(keys()).not.toContain('ns1/svc/db@n1');
+        expect(screen.getByTestId('search')).toHaveTextContent('problem=no');
+        fireEvent.click(within(problems).getByRole('checkbox', {name: /no problem/}));
+        expect(keys()).toHaveLength(4);
+        cleanup();
+        // Those with none.
+        renderView('/instances?problem=no');
+        expect(keys()).not.toContain('ns1/svc/db@n1');
+        cleanup();
+        // An address of before: the instances with a problem.
+        renderView('/instances?problems=1');
+        expect(keys()).toEqual(['ns1/svc/db@n1']);
+        expect(screen.getByTestId('search')).toHaveTextContent('problem=yes');
+        expect(screen.getByTestId('search')).not.toHaveTextContent('problems=');
     });
 
     test('filtered from the address, by node and marks; by words; sorted', () => {

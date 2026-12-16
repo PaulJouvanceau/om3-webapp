@@ -354,7 +354,7 @@ describe('Resources', () => {
         expect([line.node, line.hostNode]).toEqual(['c1', 'n1']);
     });
 
-    test('down on the passive node of an object up elsewhere: gray, said passive; Problems only keeps the others down and those in warn', async () => {
+    test('down on the passive node of an object up elsewhere: gray, said passive; the problems filter keeps the others down and those in warn', async () => {
         // web up on n1, its instance on n2 down, as a failover service waits there.
         // The objects as the menu has them; the instances not reported yet: the object up is enough.
         useMenuState.setState({objects: {'ns1/svc/web': {avail: 'up'}, 'system/svc/dns': {avail: 'warn'}}});
@@ -364,9 +364,9 @@ describe('Resources', () => {
         expect(passive).toHaveTextContent('down· passive');
         expect(passive.querySelector('[data-muted]')).not.toBeNull();
         // Down on n1, its object up: still a problem, not gray.
-        fireEvent.click(screen.getByRole('checkbox', {name: 'Problems only'}));
+        pick('Problems', 'with a problem');
         expect(rows().map((r) => `${r[0]} ${r[1]} ${r[2]}`)).toEqual(['system/svc/dns n2 ip#0']);
-        await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('problems=1'));
+        await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('problem=yes'));
         // The instance on n2 reporting up, its object's active one: its resource down a problem again.
         act(() => useEventStore.setState({objectInstanceStatus: {'ns1/svc/web': {n2: {avail: 'up'}}}}));
         await waitFor(() => expect(rows().map((r) => `${r[1]} ${r[2]}`)).toEqual(['n2 fs#1', 'n2 ip#0']));
@@ -386,7 +386,7 @@ describe('Resources', () => {
         expect(row('n1', 'app#1').querySelector('[data-muted]')).not.toBeNull();
         expect(row('n2', 'fs#1')).toHaveTextContent('down· passive');
         expect(row('n2', 'fs#1').querySelector('[data-muted]')).not.toBeNull();
-        fireEvent.click(screen.getByRole('checkbox', {name: 'Problems only'}));
+        pick('Problems', 'with a problem');
         expect(rows().map((r) => `${r[0]} ${r[1]} ${r[2]}`)).toEqual(['system/svc/dns n2 ip#0']);
     });
 
@@ -404,7 +404,7 @@ describe('Resources', () => {
         expect(row('n2', 'fs#1')).toHaveTextContent('down· stopped on purpose');
         expect(row('n1', 'disk#1')).toHaveTextContent('down· volume unused');
         expect(row('n1', 'disk#1').querySelector('[data-muted]')).not.toBeNull();
-        fireEvent.click(screen.getByRole('checkbox', {name: 'Problems only'}));
+        pick('Problems', 'with a problem');
         expect(rows().map((r) => `${r[0]} ${r[1]} ${r[2]}`)).toEqual(['system/svc/dns n2 ip#0']);
     });
 
@@ -435,12 +435,14 @@ describe('Resources', () => {
         expect(rows()).toHaveLength(3);
     });
 
-    test('tells the assistant the filters it applies, the problems only and the words searched too', async () => {
+    test('tells the assistant the filters it applies, the problems and the words searched too; an address of before, problems=1, the problems', async () => {
         const view = render(<MemoryRouter initialEntries={['/resources?status=up,warn&node=n1&problems=1']}><Resources/><Search/></MemoryRouter>);
+        await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('problem=yes'));
+        expect(screen.getByTestId('search')).not.toHaveTextContent('problems=');
         await waitFor(() => expect(listFilters()).toEqual({
             list: 'resources',
             applied: {
-                chosen: {status: ['up', 'warn'], node: ['n1'], group: [], reason: []}, flags: ['problems'], contains: {text: ''},
+                chosen: {status: ['up', 'warn'], node: ['n1'], group: [], reason: [], problem: ['yes']}, contains: {text: ''},
                 offered: {node: expect.arrayContaining(['n1']), group: expect.any(Array)},
             },
         }));

@@ -7,8 +7,9 @@ import { isGlossaryKey } from "./glossary";
  * A word of OpenSVC in a label: a help cursor over it, its entry of the glossary in a
  * card once the pointer has stayed a moment, or at once when clicked. `term`, its
  * glossary key; `children`, the label as shown, the term's name when none. A key the
- * glossary does not hold, the label alone. `inert` in a button, a sort's say: the
- * click is the button's, the card shown by the hover alone.
+ * glossary does not hold, the label alone. `inert` in a button, a sort's say: no
+ * button of its own; a click of a mouse on the term shows the card all the same, the
+ * help cursor over it, the button's click held back; a tap the button's.
  */
 export function Term({
   term,

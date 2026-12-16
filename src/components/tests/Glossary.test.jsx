@@ -107,14 +107,43 @@ describe('Term', () => {
         expect(onRow).not.toHaveBeenCalled();
     });
 
-    test('in a button, the hover alone: the click is the button\'s, the card gone with it', () => {
+    test('in a button: no button of its own; clicked under the help cursor, the card at once, the button not clicked', () => {
+        const onSort = vi.fn();
+        render(<button type="button" onClick={onSort}><Term term="avail" inert>Avail</Term> ▲</button>);
+        const word = screen.getByText('Avail');
+        expect(word.parentElement).not.toHaveAttribute('tabindex');
+        expect(word.parentElement).not.toHaveAttribute('role');
+        // At once, no hover waited for.
+        fireEvent.click(word);
+        expect(card()).not.toBeNull();
+        expect(onSort).not.toHaveBeenCalled();
+        // Clicked again, the card gone, the button still not clicked.
+        fireEvent.click(word);
+        expect(card()).toBeNull();
+        expect(onSort).not.toHaveBeenCalled();
+        // The rest of the button sorts.
+        fireEvent.click(screen.getByRole('button'));
+        expect(onSort).toHaveBeenCalledTimes(1);
+    });
+
+    test('in a button, shown by a click: a click elsewhere or Escape hides it', () => {
+        render(<><button type="button"><Term term="avail" inert>Avail</Term></button><p>elsewhere</p></>);
+        fireEvent.click(screen.getByText('Avail'));
+        expect(card()).not.toBeNull();
+        fireEvent.mouseDown(screen.getByText('elsewhere'));
+        expect(card()).toBeNull();
+        fireEvent.click(screen.getByText('Avail'));
+        expect(card()).not.toBeNull();
+        fireEvent.keyDown(document.body, {key: 'Escape'});
+        expect(card()).toBeNull();
+    });
+
+    test('in a button, a tap: the button\'s, no card', () => {
         const onSort = vi.fn();
         render(<button type="button" onClick={onSort}><Term term="avail" inert>Avail</Term></button>);
         const word = screen.getByText('Avail');
-        expect(word.parentElement).not.toHaveAttribute('tabindex');
-        fireEvent.mouseEnter(word.parentElement);
-        wait(HOVER_CARD_DELAY_MS);
-        expect(card()).not.toBeNull();
+        fireEvent.touchStart(word);
+        fireEvent.touchEnd(word);
         fireEvent.click(word);
         expect(onSort).toHaveBeenCalledTimes(1);
         expect(card()).toBeNull();

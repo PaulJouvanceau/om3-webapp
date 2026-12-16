@@ -1,9 +1,9 @@
 import React from 'react';
-import {act, render, screen, fireEvent, waitFor, within} from '@testing-library/react';
+import {act, render, renderHook, screen, fireEvent, waitFor, within} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
 import {MemoryRouter, useLocation} from 'react-router-dom';
-import {StoreConfig, StoreOverview, StoreSnapshots, StoreSourceText} from '../StorePanel';
+import {StoreConfig, StoreOverview, StoreSnapshots, StoreSourceText, useSnapshotPages} from '../StorePanel';
 import {StoreWizard} from '../StoreWizard';
 import KEYWORDS from '../../app/tests/store-keywords.fixture.json';
 
@@ -790,5 +790,53 @@ describe('the store panel', () => {
             expect(dialog).not.toHaveTextContent(/It holds/);
         });
 
+    });
+});
+
+describe('the snapshot pages, the filters changed while a page is read', () => {
+    // Each read answered when the test says: by the object asked, and the page.
+    let pending;
+    const answer = async (object, page, body) => {
+        const i = pending.findIndex((p) => p.url.includes(`object_id=${object}`) && (page ? p.url.includes(`before=${page}`) : !p.url.includes('before=')));
+        expect(i).toBeGreaterThanOrEqual(0);
+        const [p] = pending.splice(i, 1);
+        await act(async () => p.resolve(new Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}})));
+    };
+    const snap = (id, objectId) => ({id, store: 'tar1', path: objectId, object_id: objectId, created_at: '2026-10-20T10:00:00Z'});
+
+    beforeEach(() => {
+        pending = [];
+        vi.spyOn(global, 'fetch').mockImplementation((url) => new Promise((resolve) => pending.push({url: String(url), resolve})));
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    test('the first page of the filters before, answered late: dropped, the list of those chosen kept', async () => {
+        const {result, rerender} = renderHook(({objectId}) => useSnapshotPages('tar1', {objectId}), {initialProps: {objectId: 'o1'}});
+        rerender({objectId: 'o2'});
+        await answer('o2', null, {items: [snap('b1', 'o2')]});
+        expect(result.current.items.map((x) => x.id)).toEqual(['b1']);
+        await answer('o1', null, {items: [snap('a1', 'o1')], next: 'a1'});
+        expect(result.current.items.map((x) => x.id)).toEqual(['b1']);
+        expect(result.current.next).toBeNull();
+        expect(result.current.loading).toBe(false);
+    });
+
+    test('a next page of the filters before, answered late: not added to the list of those chosen', async () => {
+        const {result, rerender} = renderHook(({objectId}) => useSnapshotPages('tar1', {objectId}), {initialProps: {objectId: 'o1'}});
+        await answer('o1', null, {items: [snap('a1', 'o1')], next: 'a1'});
+        act(() => {
+            void result.current.more();
+        });
+        rerender({objectId: 'o2'});
+        // The list of those chosen still read: said read, not by an answer to the filters before.
+        await answer('o1', 'a1', {items: [snap('a2', 'o1')]});
+        expect(result.current.loading).toBe(true);
+        expect(result.current.items.map((x) => x.id)).toEqual(['a1']);
+        await answer('o2', null, {items: [snap('b1', 'o2')]});
+        expect(result.current.items.map((x) => x.id)).toEqual(['b1']);
+        expect(result.current.loading).toBe(false);
     });
 });

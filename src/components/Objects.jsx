@@ -17,7 +17,8 @@ import {MenuButton} from "../ui/components/MenuButton";
 import {Button, buttonClass} from "../ui/components/Button";
 import {cn} from "../ui/cn";
 import {Checkbox} from "../ui/components/Field";
-import {useMediaQuery} from "../ui/lib/media";
+import {NARROW_QUERY, useMediaQuery} from "../ui/lib/media";
+import {NarrowListTools} from "./NarrowListTools";
 import {REVERSED_PARAM, STATE_FIELDS, VALIDATION_KEY, configsCounted, countKept, fieldValues, fieldsOf, objectFacets, parseCount, reversedOf, stateKept, statesOf} from "../app/object-facets";
 import {useConfigValidations} from "../hooks/useConfigValidations";
 import {FilterRail, FilterToolbar} from "./FilterRail";
@@ -32,8 +33,7 @@ import {reasonText} from "../app/note-say";
 import {instanceState, instanceStateContext} from "../app/statusboard";
 import {menuColumns, menuFilter} from "../app/action-menu";
 import {Term} from "../app/Term";
-import {InstanceState, SymbolLegend} from "../app/StatusBoard";
-import {Dialog} from "../ui/components/Dialog";
+import {InstanceState} from "../app/StatusBoard";
 import ActionDialogManager from "./ActionDialogManager";
 import {CLEAR_ACTION, noteFixAction, postAction} from "./objectActions";
 import {INSTANCE_ACTIONS, OBJECT_ACTIONS, actionLabel} from "../constants/actions";
@@ -177,16 +177,35 @@ const VOLUME_PROPERTY_COLUMNS = [
     {key: "used", labelKey: "objects.columns.used", numeric: true, value: (_status, _sizes, _name, instances) => volumeUsage(instances)?.used},
 ];
 
-/** The property columns of a list: narrow, the instances up; the volumes, their own. */
-const propertyColumnsOf = (list, narrow) => (narrow ? NARROW_PROPERTY_COLUMNS : list === "volumes" ? VOLUME_PROPERTY_COLUMNS : PROPERTY_COLUMNS);
+/**
+ * The property columns of a list: the volumes, their own. Narrow, the instances up
+ * alone. No room for the nodes (`compact`), the instances up in place of their
+ * columns, the orchestrate and the topology a badge by the path; the other columns
+ * of the list kept, the sizes of the volumes.
+ */
+const propertyColumnsOf = (list, narrow, compact = narrow) => {
+    if (narrow) return NARROW_PROPERTY_COLUMNS;
+    const own = list === "volumes" ? VOLUME_PROPERTY_COLUMNS : PROPERTY_COLUMNS;
+    return compact ? [...own.filter((c) => !BADGE_PARTS.includes(c.key)), ...NARROW_PROPERTY_COLUMNS] : own;
+};
 
 /**
  * The property columns of a narrow list: the orchestrate and the topology a badge by
- * the path there, the instances up out of the target in their place.
+ * the path there, the instances up out of the target in their place. Its title cut
+ * (`clipped`): as wide as its values ("1/1"), not as a word of a language ("Démarrées"),
+ * the status pushed past the screen of a phone.
  */
 const NARROW_PROPERTY_COLUMNS = [
-    {key: "up", labelKey: "objects.columns.up", value: (status) => status?.up_instances_count},
+    {key: "up", labelKey: "objects.columns.up", value: (status) => status?.up_instances_count, clipped: true},
 ];
+
+/**
+ * A title cut on a phone, past the width of the values of its column: "Dém…", whole
+ * on hover and for a screen reader. "Up" whole.
+ */
+const ClippedTitle = ({children}) => (
+    <span title={children} className="max-md:inline-block max-md:max-w-8 max-md:truncate max-md:align-bottom">{children}</span>
+);
 
 /**
  * The name the columns chosen of a list are kept by (useColumnChoice): one a set of
@@ -219,9 +238,11 @@ const choosableColumnsOf = (list, t, narrow, nodes) => [
     ...(NAMES_ONLY_LISTS.includes(list)
         ? namesOnlyColumnsOf(list).map((key) => ({key, label: namesOnlyColumnLabel(t, list, key)}))
         : [
-            ...(narrow
-                ? [...propertyColumnsOf(list, false).filter((c) => BADGE_PARTS.includes(c.key)), ...NARROW_PROPERTY_COLUMNS]
-                : propertyColumnsOf(list, false)).map(({key, labelKey}) => ({key, label: t(labelKey)})),
+            // No room for the nodes: the parts of the badge, then the columns shown.
+            ...(nodes
+                ? propertyColumnsOf(list, false)
+                : [...propertyColumnsOf(list, false).filter((c) => BADGE_PARTS.includes(c.key)), ...propertyColumnsOf(list, narrow, true)]
+            ).map(({key, labelKey}) => ({key, label: t(labelKey)})),
             {key: "status", label: t("common.status")},
             ...(nodes ? [{key: "nodes", label: t("common.nodes")}] : []),
         ]),
@@ -299,8 +320,8 @@ const isNscfg = (objectName) => parseObjectName(objectName).kind === "nscfg";
  * configuration only when alone; mixed when some of them only are selected. It stands for the configuration of the
  * namespace, which has no line of its own: a click opens it, an empty one to start
  * from when there is none yet, created by its first change. No button of its own:
- * a separator, not drawing the eye from the objects. Narrow, a small badge over the
- * name, for the line to be as high as the others.
+ * a separator, not drawing the eye from the objects. Narrow, a small badge under the
+ * name, as the objects have theirs, for the line to be as high as the others.
  */
 /*
  * The instances of the objects, a column a node, set apart as a table of their own
@@ -361,8 +382,8 @@ const NamespaceRow = ({namespace, colSpan, nodeCount = 0, selectedCount, total, 
             <th scope="rowgroup" className="px-2 py-1 text-left font-semibold text-ink">
                 {narrow ? (
                     <span className="flex flex-col items-start gap-0.5">
-                        <span className="flex h-4 items-center"><span className={cn(BADGE, "font-normal")}>{t("objects.badges.namespace")}</span></span>
                         <span className="group-hover/band:underline">{namespace}</span>
+                        <span className="flex h-4 items-center"><span className={cn(BADGE, "font-normal")}>{t("objects.badges.namespace")}</span></span>
                     </span>
                 ) : <span className="group-hover/band:underline">{namespace}</span>}
             </th>
@@ -449,7 +470,8 @@ const BreakablePath = ({objectName}) => (
 
 /**
  * Under the name of an object not up, why, in a line: its first note, as its status
- * board says it, the others counted; the board in its panel.
+ * board says it, the others counted; the board in its panel. On a phone, its column
+ * narrow, on three lines at most: a line said little more than its first words.
  * The action the note asks for a button at its end, where the menus offer it.
  */
 function ObjectReason({objectName}) {
@@ -474,11 +496,13 @@ function ObjectReason({objectName}) {
         <span
             data-reason={reason.level}
             // No wider than the room of the names on a phone: cut, not past the table. The
-            // smallest, what the checkboxes, the up and status columns and the margins leave.
-            className="flex max-w-md min-w-0 items-center gap-1 text-[0.75rem] font-normal text-ink-muted max-md:max-w-[min(44vw,calc(100vw-12.5rem))]"
+            // smallest, what the checkboxes, the up and status columns and the margins leave,
+            // the up one as wide as its title cut (ClippedTitle), in any language.
+            className="flex max-w-md min-w-0 items-center gap-1 text-[0.75rem] font-normal text-ink-muted max-md:max-w-[min(44vw,calc(100vw-13rem))] max-md:items-start"
         >
-            <Icon aria-hidden="true" className={cn("h-3 w-3 shrink-0", REASON_INK[reason.level])}/>
-            <span className="truncate">{reasonText(t, reason)}</span>
+            {/* On its first line, the text on three. */}
+            <Icon aria-hidden="true" className={cn("h-3 w-3 shrink-0 max-md:mt-0.5", REASON_INK[reason.level])}/>
+            <span data-reason-text="" className="truncate max-md:line-clamp-3 max-md:whitespace-normal max-md:break-words">{reasonText(t, reason)}</span>
             {more && <span className="shrink-0 tabular-nums">{more}</span>}
             {fix !== null && (
                 <button
@@ -564,15 +588,16 @@ const TableRowComponent = React.memo(({
             <Cell className="text-data font-medium whitespace-nowrap">
                 {isNarrow && !namesOnly
                     ? (
-                        // Narrow, the badge on a line of its own over the path, kept empty
-                        // when there is none, for the rows to be as high as one another.
+                        // Narrow, the badge on a line of its own under the path, the name read
+                        // first; kept empty when there is none, for the rows to be as high as
+                        // one another.
                         <span className="flex flex-col items-start gap-0.5">
+                            {/* A long path on two lines, after a slash, rather than the table out of the screen. */}
+                            <BreakablePath objectName={objectName}/>
                             <span className="flex h-4 items-center" data-badge-line="">
                                 <ChosenOrchestrateBadge objectName={objectName} parts={badgeParts}/>
                             </span>
-                            {/* A long path on two lines, after a slash, rather than the table out of the screen. */}
-                            <BreakablePath objectName={objectName}/>
-                            {/* Not up, why, under its name. */}
+                            {/* Not up, why, under its name and its badge. */}
                             <ObjectReason objectName={objectName}/>
                         </span>
                     )
@@ -586,7 +611,7 @@ const TableRowComponent = React.memo(({
             {namesOnly && (configList
                 ? <ConfigObjectCells objectName={objectName} list={configList} columns={datastoreColumns}/>
                 : <DatastoreCells objectName={objectName} columns={datastoreColumns}/>)}
-            {!namesOnly && columns.length > 0 && <PropertyCells objectName={objectName} narrow={isNarrow} columns={columns}/>}
+            {!namesOnly && columns.length > 0 && <PropertyCells objectName={objectName} columns={columns}/>}
             {!namesOnly && showStatus && (
                 <Cell className="whitespace-nowrap">
                     <StatusMarks
@@ -725,6 +750,11 @@ const Objects = () => {
     const [searchQuery, setSearchQuery] = useState(rawSearchQuery);
     const isWideScreen = useMediaQuery(WIDE_QUERY);
     const isMobile = useMediaQuery(MOBILE_QUERY);
+    // No room for the nodes: the instances up in their place, the orchestrate and the
+    // topology a badge under the path, as narrow.
+    const compact = !isWideScreen;
+    // A phone's width: the tools on two lines, the selection in a bar (NarrowListTools).
+    const narrowTools = useMediaQuery(NARROW_QUERY);
     // The columns chosen, of those the list shows at this width: one hidden, gone at
     // every width, the badge standing for it narrow too.
     const choosableColumns = useMemo(() => choosableColumnsOf(list, t, isMobile, isWideScreen), [list, t, isMobile, isWideScreen]);
@@ -738,8 +768,8 @@ const Objects = () => {
     const volumeSizes = useVolumeSizes(list === "volumes" && !isMobile && showsColumn("size"));
     // Narrow, the orchestrate is a badge by the path: no column for it.
     const propertyColumns = useMemo(
-        () => propertyColumnsOf(list, isMobile).filter((c) => showsColumn(c.key)),
-        [list, isMobile, showsColumn]
+        () => propertyColumnsOf(list, isMobile, compact).filter((c) => showsColumn(c.key)),
+        [list, isMobile, compact, showsColumn]
     );
     const propertyColumnKeys = useMemo(() => propertyColumns.map((c) => c.key), [propertyColumns]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
@@ -1210,15 +1240,9 @@ const Objects = () => {
 
     // What the marks of the objects and of their instances mean, the status board's
     // legend: none for a list of names only, with no marks.
-    const [legendOpen, setLegendOpen] = useState(false);
     // Objects selected on a phone, the tools of the selection alone on its line: none
     // other than its actions, its count and its clearing, on one line with the filters.
     const selectionOnly = selectedObjects.length > 0 ? "max-md:hidden" : undefined;
-    const legendButton = namesOnly ? null : (
-        <Button size="sm" className={selectionOnly} icon={<InfoIcon className="h-4 w-4"/>} onClick={() => setLegendOpen(true)}>
-            {t("legend.title")}
-        </Button>
-    );
 
     // A row an object, as the facets count them: the configuration of a namespace none,
     // its namespace's line standing for it, but once the kind nscfg is chosen.
@@ -1229,37 +1253,41 @@ const Objects = () => {
     // The count, and beside it the columns chosen.
     const countLine = <div className="flex flex-wrap items-center gap-3">{objectCount}{picker}</div>;
 
+    // A link: a middle-click, or Ctrl, opens it in a new tab, beside the list. None
+    // for a pool, a network or an array, defined from their pages.
+    const createLink = configList === null && (
+        <Link
+            to={createUrl(selectedNamespaces.length === 1 ? selectedNamespaces[0] : "root")}
+            state={{from: `${location.pathname}${location.search}`}}
+            className={cn(buttonClass("create", "sm"), selectionOnly)}
+        >
+            <PlusIcon className="h-4 w-4"/>
+            {t("createObject.open")}
+        </Link>
+    );
+    const actionsMenu = (align) => (
+        <MenuButton
+            // The actions: a solid pill, said in a word on a phone too.
+            prominent
+            worded
+            icon={<BoltIcon className="h-3.5 w-3.5"/>}
+            label={t("objects.actionsMenu")}
+            align={align}
+            items={bulkActions}
+            columns={menuColumns(bulkActions)}
+            {...menuFilter(t, bulkActions)}
+        />
+    );
     // A new object, and the actions on the selection: over the table, or at the head of the rail.
     const listActions = (align) => (
         <>
-            {/* A link: a middle-click, or Ctrl, opens it in a new tab, beside the list. None
-                for a pool, a network or an array, defined from their pages. */}
-            {configList === null && (
-                <Link
-                    to={createUrl(selectedNamespaces.length === 1 ? selectedNamespaces[0] : "root")}
-                    state={{from: `${location.pathname}${location.search}`}}
-                    className={cn(buttonClass("create", "sm"), selectionOnly)}
-                >
-                    <PlusIcon className="h-4 w-4"/>
-                    {t("createObject.open")}
-                </Link>
-            )}
+            {createLink}
             {/* Nothing selected, nothing to act on: how to select, in the place of the actions. */}
             {selectedObjects.length > 0 ? (
                 <>
                     <span className="whitespace-nowrap text-ink-muted">{t("common.selected", {count: selectedObjects.length})}</span>
                     <Button size="sm" onClick={clearSelection}>{t("objects.clearSelection")}</Button>
-                    <MenuButton
-                        // The actions: a solid pill, said in a word on a phone too.
-                        prominent
-                        worded
-                        icon={<BoltIcon className="h-3.5 w-3.5"/>}
-                        label={t("objects.actionsMenu")}
-                        align={align}
-                        items={bulkActions}
-                        columns={menuColumns(bulkActions)}
-                        {...menuFilter(t, bulkActions)}
-                    />
+                    {actionsMenu(align)}
                 </>
             ) : (
                 <span className="text-ink-muted">{t("objects.selectHint")}</span>
@@ -1285,11 +1313,31 @@ const Objects = () => {
             {configReader}
             <div ref={page} className={`flex h-full gap-6 p-4 ${LIST_PAGE}`}>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+                    {/* A phone: the filters and the page's actions on a line, the count, the
+                        columns and the Select on the next, a bar of the selection in its place. */}
+                    {narrowTools && (
+                        <NarrowListTools
+                            filters={(
+                                <FilterToolbar
+                                    facets={toolbarFacets}
+                                    search={searchQuery}
+                                    onSearch={handleSearchChange}
+                                    searchLabel={t("common.name")}
+                                    fields={typedFields}
+                                />
+                            )}
+                            actions={createLink || null}
+                            count={objectCount}
+                            picker={picker}
+                            selected={selectedObjects.length}
+                            selectionActions={actionsMenu("end")}
+                        >
+                            {feedback}
+                        </NarrowListTools>
+                    )}
                     {/* Wide, the actions and the pager at the head of the rail: their rows to the table. */}
-                    {!hasRail && (
-                        <div data-list-tools="" data-selecting={selectedObjects.length > 0 ? "" : undefined}
-                             className="flex shrink-0 flex-wrap items-center gap-3">
-                            {/* Wide, the filters stand beside the table, as facets. */}
+                    {!hasRail && !narrowTools && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-3">
                             <FilterToolbar
                                 facets={toolbarFacets}
                                 search={searchQuery}
@@ -1297,14 +1345,34 @@ const Objects = () => {
                                 searchLabel={t("common.name")}
                                 fields={typedFields}
                             />
-                            {/* Narrow, on two lines rather than the actions out of the screen. */}
-                            <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">{legendButton}{listActions("end")}</div>
                         </div>
                     )}
 
-                    {feedback}
+                    {!narrowTools && feedback}
 
-                    {!hasRail && countLine}
+                    {/* The count, how to select beside it or the actions on the selection; the
+                        columns, the symbols and a new object at the end: a line when there is
+                        room for it, those on the next otherwise. */}
+                    {!hasRail && !narrowTools && (
+                        <div data-list-tools="" data-selecting={selectedObjects.length > 0 ? "" : undefined}
+                             className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+                            {objectCount}
+                            {selectedObjects.length > 0 ? (
+                                <>
+                                    <span className="whitespace-nowrap text-ink-muted">{t("common.selected", {count: selectedObjects.length})}</span>
+                                    <Button size="sm" onClick={clearSelection}>{t("objects.clearSelection")}</Button>
+                                    {actionsMenu("start")}
+                                </>
+                            ) : (
+                                <span className="text-ink-muted">{t("objects.selectHint")}</span>
+                            )}
+                            {/* The columns chosen against the symbols: both of how the table reads. */}
+                            <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+                                {picker}
+                                {createLink}
+                            </div>
+                        </div>
+                    )}
 
                     <Table
                         sticky
@@ -1331,11 +1399,13 @@ const Objects = () => {
                                 {namesOnly && datastoreColumns.map((column) => (
                                     <HeaderCell key={column}>{namesOnlyColumnLabel(t, list, column)}</HeaderCell>
                                 ))}
-                                {!namesOnly && propertyColumns.map(({key, labelKey, term}) => (
+                                {!namesOnly && propertyColumns.map(({key, labelKey, term, clipped}) => (
                                     <SortHeaderCell
                                         key={key}
-                                        // In the button of the sort, the click is the sort's: the term said on hover alone.
-                                        label={term ? <Term term={term} inert>{t(labelKey)}</Term> : t(labelKey)}
+                                        // In the button of the sort: the term said on hover, or clicked under the help cursor; the rest of the button sorts.
+                                        label={term
+                                            ? <Term term={term} inert>{t(labelKey)}</Term>
+                                            : clipped ? <ClippedTitle>{t(labelKey)}</ClippedTitle> : t(labelKey)}
                                         active={sortColumn === key}
                                         direction={sortDirection}
                                         onSort={() => sortBy(key)}
@@ -1379,7 +1449,7 @@ const Objects = () => {
                                                 selectedCount={members.filter((name) => selectedObjects.includes(name)).length}
                                                 onToggle={handleSelectNamespace}
                                                 onOpen={handleObjectClick}
-                                                narrow={isMobile}
+                                                narrow={compact}
                                             />
                                         )}
                                         {/* A configuration alone in its namespace: its line, the namespace's, alone. */}
@@ -1393,7 +1463,7 @@ const Objects = () => {
                                             showNodes={showNodes}
                                             showStatus={showStatus}
                                             badgeParts={badgeParts}
-                                            isNarrow={isMobile}
+                                            isNarrow={compact}
                                             namesOnly={namesOnly}
                                             configList={configList}
                                             columns={propertyColumnKeys}
@@ -1415,7 +1485,7 @@ const Objects = () => {
                     <FilterRail
                         head={(
                             <>
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{listActions("start")}{legendButton}</div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{listActions("start")}</div>
                                 {countLine}
                             </>
                         )}
@@ -1430,9 +1500,6 @@ const Objects = () => {
 
                 {actionDialog}
                 {noteFix.dialog}
-                <Dialog open={legendOpen} title={t("legend.toggle")} size="lg" onClose={() => setLegendOpen(false)}>
-                    <SymbolLegend/>
-                </Dialog>
 
                 <ObjectDetailPanel
                     path={panel.sel}

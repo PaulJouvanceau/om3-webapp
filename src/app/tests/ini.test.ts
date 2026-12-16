@@ -47,6 +47,8 @@ describe("the sections of a file as om3 reads them", () => {
     expect(headers("[a]\nstart = sh -c \"\n    [ -d /srv ]\n    \"\nk =\n    [1, 2]\n[b]")).toEqual(["a", "b"]);
     expect(headers("[a]\nk = `x\n[not]\ny`\n[b]")).toEqual(["a", "b"]);
     expect(headers('[a]\nk = """x\n[not]\n"""\n[b]')).toEqual(["a", "b"]);
+    // A bare """: om reads the line with its newline, the value opened.
+    expect(headers('[a]\nk = """\n[ -d /srv ]\n"""\n[b]')).toEqual(["a", "b"]);
     expect(headers("[a]\nk = x \\\n[not]\n[b]")).toEqual(["a", "b"]);
     // An inline comment no quote: the value continued.
     expect(headers("[a]\nk = v # c\n    [1]\n[b]")).toEqual(["a", "b"]);

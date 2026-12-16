@@ -922,8 +922,8 @@ export function buildBoard(digest: Digest): Board {
       "placement",
       [],
       leaders.length > 0
-        ? said("nonOptimalPrefers", `non-optimal: the placement policy prefers ${leaders.join(" ")}`, { nodes: leaders.join(" ") })
-        : said("nonOptimal", "non-optimal: the instances are not running on the nodes the placement policy prefers"),
+        ? said("nonOptimalPrefers", `the placement policy prefers ${leaders.join(" ")}`, { nodes: leaders.join(" ") })
+        : said("nonOptimal", "the instances are not running on the nodes the placement policy prefers"),
     );
   }
   const hasResourceIssue = [...noteByKey.values()].some((n) => n.level !== "info");

@@ -128,6 +128,27 @@ const LogsViewer = ({
         seenLogsRef.current = new Set([...logs, ...logBufferRef.current].map((log) => log.key));
     }, [logs]);
 
+    // What the lines are of: their nodes, the instance or the node, the journal fields
+    // matched. Another: the lines of the one before dropped, in the very render it
+    // changes in, never shown under the title of the other, nor counted nor downloaded.
+    const source = [nodesKey, type, namespace, kind, instanceName ?? "", ...filters].join("\u0000");
+    const [shownSource, setShownSource] = useState(source);
+    if (shownSource !== source) {
+        setShownSource(source);
+        setLogs([]);
+    }
+    // Before the streams of the other open (an effect below): the lines of the one
+    // before not shown yet, and their keys, gone with them; an older read answering
+    // late, its lines dropped (loadOlder).
+    const sourceRef = useRef(source);
+    useEffect(() => {
+        if (sourceRef.current === source) return;
+        sourceRef.current = source;
+        logBufferRef.current = [];
+        seenLogsRef.current = new Set();
+        resetNew();
+    }, [source, resetNew]);
+
     useEffect(() => {
         // Other logs: followed from their end, none older read yet.
         follow(true);
@@ -402,9 +423,12 @@ const LogsViewer = ({
      */
     const loadOlder = useCallback(async () => {
         const lines = backlogRef.current + BACKLOG_STEP;
+        const readFor = sourceRef.current;
         setLoadingOlder(true);
         try {
             const batches = await Promise.all(nodes.map((node) => readOnce(node, lines)));
+            // Answered once the logs shown are others: not theirs.
+            if (sourceRef.current !== readFor) return;
             // Keyed by the node read, as the stream keys its lines: a line shown is not again.
             const older = batches.flatMap((batch, i) => batch
                 .map((log) => ({...log, key: `${nodes[i]}:${log.__REALTIME_TIMESTAMP}`, stream: nodes[i]}))
@@ -423,7 +447,7 @@ const LogsViewer = ({
             follow(false);
             setLogs((prev) => [...older, ...prev].sort(byTime).slice(-keepRef.current));
         } catch (error) {
-            setError(null, "", t("logs.errors.fetchFailed", {message: error.message}));
+            if (sourceRef.current === readFor) setError(null, "", t("logs.errors.fetchFailed", {message: error.message}));
         } finally {
             setLoadingOlder(false);
         }

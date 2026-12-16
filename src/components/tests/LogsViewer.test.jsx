@@ -832,6 +832,64 @@ describe('LogsViewer', () => {
         });
     });
 
+    describe('Other logs shown', () => {
+        const ts = Date.now() * 1000;
+        const asText = (logs) => logs.map((log) => `data: ${JSON.stringify(log)}\n\n`).join('');
+        const lineOf = (node) => ({__REALTIME_TIMESTAMP: String(ts), MESSAGE: `line of ${node}`});
+        const messages = () => [...findLogsContainer().querySelectorAll('.log-line')].map((line) => line.lastElementChild.textContent);
+
+        test('another node: the lines of the one before gone at once, its own alone shown', async () => {
+            global.fetch = vi.fn((url) => {
+                const node = url.includes('/node-a/') ? 'node-a' : 'node-b';
+                return Promise.resolve({ok: true, status: 200, body: new MockReadableStream([asText([lineOf(node)])], 0)});
+            });
+            const {rerender} = render(<LogsViewer nodename="node-a"/>);
+            await screen.findByText('line of node-a');
+            rerender(<LogsViewer nodename="node-b"/>);
+            // In the render the node changes in: none of the other's.
+            expect(screen.queryByText('line of node-a')).toBeNull();
+            await screen.findByText('line of node-b');
+            expect(messages()).toEqual(['line of node-b']);
+        });
+
+        test('the logs of the instance, then of its node: those of the instance gone', async () => {
+            global.fetch = vi.fn((url) => {
+                const what = url.includes('/instance/') ? 'the instance' : 'the node';
+                return Promise.resolve({ok: true, status: 200, body: new MockReadableStream([asText([lineOf(what)])], 0)});
+            });
+            const {rerender} = render(<LogsViewer nodename="node-a" type="instance" namespace="ns" kind="svc" instanceName="web"/>);
+            await screen.findByText('line of the instance');
+            rerender(<LogsViewer nodename="node-a" type="node"/>);
+            await screen.findByText('line of the node');
+            expect(messages()).toEqual(['line of the node']);
+        });
+
+        test('older lines answering once another node is shown: dropped', async () => {
+            let release;
+            const held = new Promise((resolve) => {
+                release = resolve;
+            });
+            global.fetch = vi.fn(async (url) => {
+                const node = url.includes('/node-a/') ? 'node-a' : 'node-b';
+                if (url.includes('follow=false')) {
+                    await held;
+                    return {ok: true, status: 200, text: () => Promise.resolve(asText([
+                        {__REALTIME_TIMESTAMP: String(ts - 1000), MESSAGE: `older of ${node}`}, lineOf(node),
+                    ]))};
+                }
+                return {ok: true, status: 200, body: new MockReadableStream([asText([lineOf(node)])], 0)};
+            });
+            const {rerender} = render(<LogsViewer nodename="node-a"/>);
+            await screen.findByText('line of node-a');
+            fireEvent.click(screen.getByRole('button', {name: 'Load older lines'}));
+            rerender(<LogsViewer nodename="node-b"/>);
+            await screen.findByText('line of node-b');
+            await act(async () => release());
+            expect(screen.queryByText('older of node-a')).toBeNull();
+            expect(messages()).toEqual(['line of node-b']);
+        });
+    });
+
     describe('Miscellaneous', () => {
         test('limits logs to maxLogs', async () => {
             const ts = Date.now() * 1000;

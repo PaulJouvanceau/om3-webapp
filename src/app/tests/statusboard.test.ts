@@ -238,7 +238,7 @@ describe("status board", () => {
       "info node frozen n2",
     ]);
     expect(board.notes.find((g) => g.heads[0]?.subject === "placement")?.text).toBe(
-      "non-optimal: the placement policy prefers n1",
+      "the placement policy prefers n1",
     );
   });
 

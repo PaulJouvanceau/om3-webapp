@@ -6,9 +6,13 @@ import type {
   TdHTMLAttributes,
   ThHTMLAttributes,
 } from "react";
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { cn } from "../cn";
-import { CARDS, CARDS_ALWAYS, labelCells, useTableCards } from "./table-cards";
+import { NARROW_QUERY, useMediaQuery } from "../lib/media";
+import { Button } from "./Button";
+import { CARDS, CARDS_ALWAYS, CHECKBOXES_HIDDEN, labelCells, rowCheckboxes, selectSlotOf, useTableCards } from "./table-cards";
 
 /**
  * The list table of oc3 (`CollectorList`): a raised panel with a line border,
@@ -27,6 +31,13 @@ import { CARDS, CARDS_ALWAYS, labelCells, useTableCards } from "./table-cards";
  * "always" stacks them whatever the window: for a view choosing its layout by its
  * room (`useFitLevel`), its last one cards. A table whose layout carries
  * meaning, as a status board, keeps its columns.
+ *
+ * Its rows checked by a checkbox alone in their first cell, a narrow window has no
+ * width for their column: hidden there, a Select button shows them, then Cancel
+ * unchecks them all and hides them again, as the lists of a phone do. Shown while
+ * one is checked, a selection never out of sight. The button beside the choice of
+ * the columns of the list (`data-select-slot`, useColumnChoice), the nearest in its
+ * page or its panel; a list choosing none, above its rows.
  */
 export function Table({
   sticky = false,
@@ -49,6 +60,37 @@ export function Table({
   const mode = cardsProp ?? cardsInPlace;
   const table = useRef<HTMLTableElement>(null);
   const cards = mode !== false;
+  const { t } = useTranslation();
+  const narrow = useMediaQuery(NARROW_QUERY);
+  // Whether its rows have checkboxes, and one is checked: read after each render of
+  // the page, whose state checks them, and on a click of one.
+  const [boxes, setBoxes] = useState({ any: false, checked: false });
+  const [selecting, setSelecting] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- after every render, on purpose: the state set only when it changed.
+  useLayoutEffect(() => {
+    const element = table.current;
+    if (element === null) return;
+    const all = rowCheckboxes(element);
+    const next = { any: all.length > 0, checked: all.some((box) => box.checked) };
+    setBoxes((prev) => (prev.any === next.any && prev.checked === next.checked ? prev : next));
+    const found = selectSlotOf(element);
+    setSlot((prev) => (prev === found ? prev : found));
+  });
+  const onChange = () => {
+    const element = table.current;
+    if (element === null) return;
+    const checked = rowCheckboxes(element).some((box) => box.checked);
+    setBoxes((prev) => (prev.checked === checked ? prev : { ...prev, checked }));
+  };
+  const selectable = narrow && boxes.any;
+  const hidden = selectable && !selecting && !boxes.checked;
+  // Cancel: every row unchecked, as by a click, the page's selection emptied, then hidden.
+  const cancel = () => {
+    const element = table.current;
+    if (element !== null) for (const box of rowCheckboxes(element)) if (box.checked && !box.disabled) box.click();
+    setSelecting(false);
+  };
   // The cells named after their columns, as the rows come and go.
   useLayoutEffect(() => {
     const element = table.current;
@@ -74,8 +116,23 @@ export function Table({
       )}
       {...props}
     >
+      {selectable && (() => {
+        const button = hidden ? (
+          <Button size="sm" data-select-mode="" onClick={() => { setSelecting(true); }}>
+            {t("ui.table.select")}
+          </Button>
+        ) : (
+          <Button size="sm" data-select-mode="" onClick={cancel}>
+            {t("common.cancel")}
+          </Button>
+        );
+        return slot !== null
+          ? createPortal(button, slot)
+          : <div className="flex items-center justify-end border-b border-line px-2 py-1.5">{button}</div>;
+      })()}
       <table
         ref={table}
+        onChange={onChange}
         aria-label={label}
         data-sticky={sticky ? "" : undefined}
         data-cards={cards ? "" : undefined}
@@ -83,6 +140,7 @@ export function Table({
           "w-full border-collapse text-data",
           sticky && "[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-surface-raised",
           cards && (mode === "always" ? CARDS_ALWAYS : CARDS),
+          hidden && CHECKBOXES_HIDDEN,
           tableClassName,
         )}
       >

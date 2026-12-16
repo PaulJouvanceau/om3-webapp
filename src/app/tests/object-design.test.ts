@@ -206,6 +206,22 @@ describe("object design", () => {
     expect(readValue("", ["  b", ""])).toEqual({ value: "\n  b", taken: 1 });
   });
 
+  test('a bare """ on its key line opens a value on the lines below, as om reads the line with its newline', () => {
+    expect(readValue(' """', ["[ -d /srv ] && echo ok", "exit 0", '"""', "start = true"])).toEqual({
+      value: "\n[ -d /srv ] && echo ok\nexit 0\n",
+      taken: 3,
+    });
+    // Ending the file, no newline after it: three quotes, the value.
+    expect(readValue(' """', [])).toEqual({ value: '"""', taken: 0 });
+    // No section of the lines of the value.
+    const design = parseDesign('[app#1]\nscript = """\n[ -d /srv ] && echo ok\n"""\nstart = true\n');
+    expect(design.map((section) => section.name)).toEqual(["DEFAULT", "env", "app#1"]);
+    expect(design.find((section) => section.name === "app#1")?.entries).toEqual([
+      { key: "script", value: "\n[ -d /srv ] && echo ok\n" },
+      { key: "start", value: "true" },
+    ]);
+  });
+
   test("a design written then read back: each value the same, quoted or on several lines", () => {
     const design: DesignSection[] = [
       { name: "DEFAULT", entries: [{ key: "nodes", value: "n1" }] },

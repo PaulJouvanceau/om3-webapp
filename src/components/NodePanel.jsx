@@ -88,10 +88,12 @@ const DANGER_ICON = "flex h-4 w-4 items-center justify-center text-state-down [&
  * Reads an endpoint of the daemon: the JSON it answers, or its text with `text`.
  * `reload` reads it again. `changes`, a count of the changes of what it reads
  * (useLiveChanges): each one going up reads it again, what was read kept shown
- * meanwhile, and kept when that read fails.
+ * meanwhile, and kept when that read fails. `fresh`, what was read at another
+ * url never shown, not even while the new one is read: a file read with its
+ * secrets in clear gone as soon as they are hidden.
  */
-export function useApiResource(url, {text = false, changes = 0} = {}) {
-    const [state, setState] = useState({data: null, error: null, loading: true});
+export function useApiResource(url, {text = false, changes = 0, fresh = false} = {}) {
+    const [state, setState] = useState({data: null, error: null, loading: true, url});
     const [version, setVersion] = useState(0);
     // The url and its kind read first, then again on a reload: a change read quietly.
     const shown = useRef({url, text, version});
@@ -106,17 +108,20 @@ export function useApiResource(url, {text = false, changes = 0} = {}) {
                 return text ? response.text() : response.json();
             })
             .then((data) => {
-                if (!cancelled) setState({data, error: null, loading: false});
+                if (!cancelled) setState({data, error: null, loading: false, url});
             })
             .catch((error) => {
                 if (cancelled) return;
-                setState((previous) => (quiet && previous.data !== null ? previous : {data: null, error: error.message, loading: false}));
+                setState((previous) => (quiet && previous.data !== null ? previous : {data: null, error: error.message, loading: false, url}));
             });
         return () => {
             cancelled = true;
         };
     }, [url, text, version, changes]);
-    return {...state, reload: () => setVersion((v) => v + 1)};
+    const reload = () => setVersion((v) => v + 1);
+    // Read at another url: dropped in this render already, before any paint.
+    if (fresh && state.url !== url) return {data: null, error: null, loading: true, url, reload};
+    return {...state, reload};
 }
 
 /** Reads an endpoint of the node (`/api/node/name/{node}/…`). */
@@ -848,7 +853,7 @@ function NodeConfig({node}) {
     const secondsLeft = useAutoHide(showSecrets, () => setShowSecrets(false));
     // Written elsewhere, read again: an edit in progress keeps its draft, its base told apart on save.
     const configChanges = useConfigChanges(node);
-    const file = useNodeResource(node, `config/file?redact-secrets=${!showSecrets}`, {text: true, changes: configChanges});
+    const file = useNodeResource(node, `config/file?redact-secrets=${!showSecrets}`, {text: true, changes: configChanges, fresh: true});
     // The edit in progress, kept when a tab of the panel is left: found again on coming back.
     const [edit, setEdit] = useEditDraft(`node\u0000${node}`);
     const [saving, setSaving] = useState(false);
