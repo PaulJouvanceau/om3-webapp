@@ -213,7 +213,13 @@ function useSidebarEventState(enabled) {
                 return;
             }
             if (!replaced) {
+                // The cluster configuration of this session kept until the replay
+                // says it again: flushed before it comes, a slow replay published
+                // none, the cluster ID gone a moment, the assistant's chat reset
+                // and its turn cancelled with it (AiChatProvider).
+                const {clusterConfig} = working;
                 working = emptyState();
+                working.clusterConfig = clusterConfig;
                 replaced = true;
             }
             applySidebarEvent(working, type, data);
