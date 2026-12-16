@@ -26,6 +26,22 @@ describe('useSettle', () => {
         expect(settled).toBe(true);
     });
 
+    test('a read failed (null): neither there nor gone, read again', async () => {
+        const read = vi.fn().mockResolvedValueOnce(null).mockResolvedValue([]);
+        const {result} = renderHook(() => useSettle());
+        let settled;
+        const gone = vi.fn((items) => !items.includes('fast'));
+        const done = result.current(read, gone).then((v) => (settled = v));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(gone).not.toHaveBeenCalled();
+        expect(settled).toBeUndefined();
+        await act(() => vi.advanceTimersByTimeAsync(SETTLE_EVERY_MS));
+        await done;
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(settled).toBe(true);
+    });
+
     test('gives up after its tries: false', async () => {
         const read = vi.fn().mockResolvedValue([]);
         const {result} = renderHook(() => useSettle());

@@ -9,6 +9,8 @@ export const SETTLE_EVERY_MS = 1000;
  * longer what was deleted: `settle(read, settled)`, true once it does. The view
  * left, it stops there, read no more and false: what follows a settle, a panel
  * opened by the URL, done on the view left for, not on the page now shown.
+ * A read answering null could not read the list: nothing said of it, neither
+ * there nor gone, read again at the next try.
  */
 export function useSettle() {
     const live = useRef(true);
@@ -27,7 +29,7 @@ export function useSettle() {
             if (!live.current) return false;
             const items = await read();
             if (!live.current) return false;
-            if (settled(items)) return true;
+            if (items !== null && settled(items)) return true;
             await new Promise((resolve) => {
                 const wake = () => {
                     clearTimeout(timer);

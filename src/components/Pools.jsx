@@ -77,7 +77,7 @@ const Pools = () => {
     const isRoot = Object.prototype.hasOwnProperty.call(useGrants(), "root");
     const [adding, setAdding] = useState(null);
 
-    /** The pools read again, quietly, and answered; none on an error. */
+    /** The pools read again, quietly, and answered; null on an error, not an empty list: a pool deleted not taken for gone. */
     const refresh = useCallback(async () => {
         try {
             const items = await readPools();
@@ -85,7 +85,7 @@ const Pools = () => {
             return items;
         } catch (err) {
             logger.error("Error retrieving pools", err);
-            return [];
+            return null;
         }
     }, []);
 

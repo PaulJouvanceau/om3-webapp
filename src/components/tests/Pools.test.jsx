@@ -220,6 +220,23 @@ describe('Pools Component', () => {
         expect(screen.getByText('tank', {selector: 'td'})).toBeInTheDocument();
     });
 
+    test('deleted, a read failing meanwhile: not taken for gone, read again until it is', async () => {
+        const tank = {name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'};
+        const fast = {name: 'fast', type: 'directory', size: 50, used: 0, volume_count: 0, head: '/srv'};
+        const logger = (await import('../../utils/logger')).default;
+        const logged = vi.spyOn(logger, 'error').mockImplementation(() => {});
+        mockGet.mockResolvedValue({data: {items: [tank, fast]}});
+        render(<Pools/>, {wrapper: MemoryRouter});
+        fireEvent.click(await screen.findByText('fast', {selector: 'td'}));
+        const before = mockGet.mock.calls.length;
+        mockGet.mockRejectedValueOnce(new Error('down')).mockResolvedValue({data: {items: [tank]}});
+        fireEvent.click(within(screen.getByTestId('pool-panel')).getByRole('button', {name: 'deleted'}));
+        await waitFor(() => expect(logged).toHaveBeenCalledWith('Error retrieving pools', expect.objectContaining({message: 'down'})));
+        await waitFor(() => expect(screen.queryByText('fast', {selector: 'td'})).toBeNull(), {timeout: 3000});
+        expect(mockGet.mock.calls.length - before).toBeGreaterThanOrEqual(2);
+        logged.mockRestore();
+    });
+
     test('the page left before the pool added is listed: read no more, the URL of the page shown left alone', async () => {
         const tank = {name: 'tank', type: 'zpool', size: 100, used: 10, volume_count: 1, head: '/dev/tank'};
         const fast = {name: 'fast', type: 'directory', size: 50, used: 0, volume_count: 0, head: '/srv'};
