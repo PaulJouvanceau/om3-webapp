@@ -671,6 +671,28 @@ describe('NodeDetailPanel', () => {
         }));
     });
 
+    test('its secrets hidden: the file in clear gone at once, not kept while it is read again redacted', async () => {
+        renderPanel('?peek=node:dev3n1&peektab=config');
+        await within(panel()).findByLabelText('Node configuration file');
+        fireEvent.click(within(panel()).getByRole('button', {name: /^Show/}));
+        await waitFor(() => expect(within(panel()).getByLabelText('Node configuration file')).toHaveTextContent('uuid = 5b5c-secret'));
+        // The redacted file read slowly: held until released.
+        let release;
+        const held = new Promise((resolve) => {
+            release = resolve;
+        });
+        const answer = global.fetch.getMockImplementation();
+        global.fetch.mockImplementationOnce(async (url, options) => {
+            await held;
+            return answer(url, options);
+        });
+        fireEvent.click(within(panel()).getByRole('button', {name: /^Hide/}));
+        expect(within(panel()).queryByText(/5b5c-secret/)).toBeNull();
+        expect(within(panel()).queryByLabelText('Node configuration file')).toBeNull();
+        await act(async () => release());
+        expect(await within(panel()).findByLabelText('Node configuration file')).toHaveTextContent('uuid = ********');
+    });
+
     test('a file changed since the edit started is not overwritten', async () => {
         renderPanel('?peek=node:dev3n1&peektab=config');
         await within(panel()).findByLabelText('Node configuration file');
