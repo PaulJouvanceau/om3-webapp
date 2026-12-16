@@ -103,6 +103,66 @@ describe('useGrants', () => {
         expect(before).toEqual({});
     });
 
+    describe('a token renewed', () => {
+        /** A token of `sub`, issued by `iss`, as the daemon or an OpenID provider signs one. */
+        const tokenOf = (sub, iss = 'om3', n = 0) => {
+            const part = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+            return `${part({alg: 'RS256'})}.${part({iss, sub, n})}.sig`;
+        };
+        /** A whoami held until answered. */
+        const held = () => {
+            let answer;
+            const promise = new Promise((resolve) => (answer = resolve));
+            return {promise, answer: (grant) => answer({ok: true, status: 200, json: () => Promise.resolve({grant})})};
+        };
+
+        test('the same user\'s: the grants read kept while those of the new token are read, then replaced', async () => {
+            localStorage.setItem('authToken', tokenOf('alice'));
+            global.fetch.mockReturnValueOnce(ok({root: null}));
+            const {result, rerender} = renderHook(() => ({grants: useGrants(), root: useIsRoot()}));
+            await waitFor(() => expect(result.current.root).toBe(true));
+            const renewal = held();
+            global.fetch.mockReturnValueOnce(renewal.promise);
+            localStorage.setItem('authToken', tokenOf('alice', 'om3', 1));
+            rerender();
+            // Root's actions not gone while the new token's grants are read.
+            expect(result.current).toEqual({grants: {root: null}, root: true});
+            await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+            await act(async () => renewal.answer({admin: ['ns1']}));
+            await waitFor(() => expect(result.current).toEqual({grants: {admin: ['ns1']}, root: false}));
+        });
+
+        test('another user\'s, or another issuer\'s: none of the grants before while its own are read', async () => {
+            for (const [next, label] of [[tokenOf('bob'), 'another user'], [tokenOf('alice', 'https://idp'), 'another issuer']]) {
+                clearGrants();
+                global.fetch.mockReset();
+                localStorage.setItem('authToken', tokenOf('alice'));
+                global.fetch.mockReturnValueOnce(ok({root: null}));
+                const {result, rerender, unmount} = renderHook(() => ({grants: useGrants(), root: useIsRoot()}));
+                await waitFor(() => expect(result.current.root).toBe(true));
+                global.fetch.mockReturnValueOnce(held().promise);
+                localStorage.setItem('authToken', next);
+                rerender();
+                expect(result.current, label).toEqual({grants: {}, root: undefined});
+                unmount();
+            }
+        });
+
+        test('signed out: the grants read forgotten, the next token of the same user given none until read', async () => {
+            const {endSession} = await import('../../app/session-end.js');
+            localStorage.setItem('authToken', tokenOf('alice'));
+            global.fetch.mockReturnValueOnce(ok({root: null}));
+            const first = renderHook(() => useIsRoot());
+            await waitFor(() => expect(first.result.current).toBe(true));
+            first.unmount();
+            endSession();
+            global.fetch.mockReturnValueOnce(held().promise);
+            localStorage.setItem('authToken', tokenOf('alice', 'om3', 1));
+            const {result} = renderHook(() => useIsRoot());
+            expect(result.current).toBeUndefined();
+        });
+    });
+
     test('reads nothing without a token', () => {
         localStorage.removeItem('authToken');
         const {result} = renderHook(() => ({grants: useGrants(), root: useIsRoot()}));
