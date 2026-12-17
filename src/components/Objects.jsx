@@ -10,7 +10,7 @@ import {useTranslation} from "react-i18next";
 import {useObjectBulkActions} from "./useObjectBulkActions";
 import {useObjectData} from "../hooks/useObjectData";
 import {useClusterNodeOrder} from "../hooks/useClusterNodeOrder";
-import {Table, HeaderRow, HeaderCell, SortHeaderCell, Row, Cell, EmptyRow, toggleCheckbox, LIST_PAGE, LIST_RAIL_QUERY, useListOffsets} from "../ui/components/Table";
+import {Table, HeaderRow, HeaderCell, SortHeaderCell, Row, Cell, EmptyRow, toggleCheckbox, LIST_PAGE, LIST_RAIL_QUERY, useListOffsets, useStickyColumnWidth} from "../ui/components/Table";
 import {NotProvisionedMark as PMark} from "../ui/components/StateMarks";
 import {StatusMark} from "../ui/components/StatusMark";
 import {MenuButton} from "../ui/components/MenuButton";
@@ -1297,6 +1297,12 @@ const Objects = () => {
 
     // The nodes past a gap of their own: a column more.
     const nodeColumns = !namesOnly && showNodes ? allNodes.length : 0;
+    // Each node column as wide as its values have been in this layout: the instances of
+    // a node restarting all said shorter a while (no mark, no running action), its column
+    // shrank and grew back, the columns beside it moving with it.
+    const stickyNodeWidth = useStickyColumnWidth(
+        [list, compact, showStatus, propertyColumns.map((c) => c.key).join(","), allNodes.join(",")].join("|"),
+    );
     const datastoreColumns = useMemo(() => namesOnlyColumnsOf(list).filter(showsColumn), [list, showsColumn]);
     const columnCount = namesOnly
         ? 2 + datastoreColumns.length
@@ -1423,6 +1429,7 @@ const Objects = () => {
                                 {!namesOnly && showNodes && allNodes.map((node, i) => (
                                     <SortHeaderCell
                                         key={node}
+                                        ref={stickyNodeWidth}
                                         className={cn("text-data text-ink-muted", NODE_TINT, nodeEdge(i, allNodes.length))}
                                         label={node}
                                         active={sortColumn === `node:${node}`}
