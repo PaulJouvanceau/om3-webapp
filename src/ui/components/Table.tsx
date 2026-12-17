@@ -6,7 +6,7 @@ import type {
   TdHTMLAttributes,
   ThHTMLAttributes,
 } from "react";
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { cn } from "../cn";
@@ -230,15 +230,18 @@ export function SortHeaderCell({
   direction,
   onSort,
   className,
+  ref,
 }: {
   label: ReactNode;
   active: boolean;
   direction: SortDirection;
   onSort: () => void;
   className?: string;
+  ref?: Ref<HTMLTableCellElement>;
 }) {
   return (
     <th
+      ref={ref}
       scope="col"
       aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}
       className={cn("h-[1.875rem] p-0", ALIGN, className)}
@@ -263,6 +266,79 @@ export function SortHeaderCell({
         </span>
       </button>
     </th>
+  );
+}
+
+/**
+ * How wide the values of the column of the header cell `th` are, at the widest: what a
+ * cell holds and its padding, of the rows of values alone (as many cells as the header
+ * row; not a line across the table, no item found, the list emptied a moment). Not the
+ * width of the column: a table as wide as its page hands its room to spare to every
+ * column, a node column held at 149px for values of 68.
+ */
+function valuesWidth(th: HTMLTableCellElement): number {
+  const header = th.parentElement as HTMLTableRowElement | null;
+  const table = th.closest("table");
+  if (header === null || table === null) return 0;
+  const cells = header.cells.length;
+  let widest = 0;
+  for (const body of Array.from(table.tBodies)) {
+    for (const row of Array.from(body.rows)) {
+      if (row.cells.length !== cells) continue;
+      const cell = row.cells[th.cellIndex];
+      let content = 0;
+      for (const child of Array.from(cell.children)) content = Math.max(content, child.getBoundingClientRect().width);
+      if (content === 0) continue;
+      const style = getComputedStyle(cell);
+      widest = Math.max(widest, content + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0));
+    }
+  }
+  return widest;
+}
+
+/**
+ * The ref of a header cell whose column grows with its values and never shrinks back:
+ * the widest its values have been its least, until `resetKey` changes (another list,
+ * other columns, another layout). A column of a table is as wide as its widest value
+ * now, so one whose values all change at once, the instances of a node restarting,
+ * shrank and grew again, the columns beside it moving with it. Measured again as the
+ * column changes width, a value wider among them.
+ */
+export function useStickyColumnWidth(resetKey: string): (element: HTMLTableCellElement | null) => (() => void) | undefined {
+  // A new ref on a new key is what resets the widths: React cleans the old one up.
+  return useCallback(
+    (element: HTMLTableCellElement | null) => {
+      if (element === null || typeof ResizeObserver !== "function") return undefined;
+      let widest = 0;
+      let frame = 0;
+      const measure = () => {
+        frame = 0;
+        // Whole pixels: the column held at a fraction could wrap what fills it.
+        const width = Math.ceil(valuesWidth(element));
+        if (width <= widest) return;
+        widest = width;
+        element.style.minWidth = `${String(width)}px`;
+      };
+      // Once a frame, before it is painted, however many values changed.
+      const schedule = () => {
+        if (frame === 0) frame = requestAnimationFrame(measure);
+      };
+      // Its width changed (the page, the fonts), or its values: one wider within the room
+      // the column had to spare did not change its width, and was not held otherwise.
+      const resizes = new ResizeObserver(schedule);
+      resizes.observe(element);
+      const changes = new MutationObserver(schedule);
+      const table = element.closest("table");
+      if (table !== null) changes.observe(table, { childList: true, subtree: true, characterData: true });
+      return () => {
+        cancelAnimationFrame(frame);
+        resizes.disconnect();
+        changes.disconnect();
+        element.style.minWidth = "";
+      };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resetKey renews the ref on purpose.
+    [resetKey],
   );
 }
 
