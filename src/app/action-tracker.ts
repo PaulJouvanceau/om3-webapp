@@ -384,12 +384,29 @@ async function waitEnd<T extends { state: string }>(
   }
 }
 
+/**
+ * When a step started, to order the steps by: its time read, not its text, each
+ * node writing it with its own offset (+01:00, Z) and Go no trailing zero of a
+ * fraction ("…:00Z" after "…:00.5Z" as text). None or unread, first.
+ */
+const startOf = (step: TrackStep): number => {
+  const at = step.startedAt ? Date.parse(step.startedAt) : Number.NaN;
+  return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
+};
+
+/** Steps in the order they started; two at the same millisecond in the order read. */
+export const byStart = (steps: TrackStep[]): TrackStep[] =>
+  steps.sort((a, b) => {
+    const [x, y] = [startOf(a), startOf(b)];
+    return x === y ? 0 : x < y ? -1 : 1;
+  });
+
 /** The runs of an orchestration on every node of the cluster, in the order they started. */
 async function readSteps(orchestrationId: string, nodes: string[], path?: string): Promise<TrackStep[] | null> {
   const lists = await Promise.all(nodes.map((node) => readRuns(node, orchestrationId, path)));
   const steps = lists.flat().map(toStep);
   if (steps.length === 0) return null;
-  return steps.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  return byStart(steps);
 }
 
 async function followOrchestration(id: string, orchestrationId: string, node: string, queued = false, path?: string) {
