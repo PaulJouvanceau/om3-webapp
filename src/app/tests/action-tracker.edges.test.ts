@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
 import {
+  END_CHECK_MS,
   END_EVENT_GRACE_MS,
   QUEUED_TIMEOUT_MS,
   byStart,
@@ -126,7 +127,8 @@ describe("an end never read", () => {
     trackAccepted({ orchestration_id: ORCH, node: "dev3n1", queued: true }, { action: "start", subject: "a" });
     await vi.advanceTimersByTimeAsync(QUEUED_TIMEOUT_MS / 2);
     expect(tracked()[0]).toMatchObject({ state: "running", queued: true });
-    await vi.advanceTimersByTimeAsync(QUEUED_TIMEOUT_MS / 2 + 5000);
+    // Told at the next read, END_CHECK_MS apart.
+    await vi.advanceTimersByTimeAsync(QUEUED_TIMEOUT_MS / 2 + END_CHECK_MS + 1000);
     expect(tracked()[0]).toMatchObject({ state: "unknown", error: "queued" });
   });
 
