@@ -3,6 +3,7 @@ import { waitFor } from "@testing-library/react";
 import {
   END_EVENT_GRACE_MS,
   QUEUED_TIMEOUT_MS,
+  byStart,
   expectAction,
   followRunningOrchestrations,
   observeMonitors,
@@ -98,6 +99,23 @@ describe("the runs of an orchestration", () => {
     );
     expect(urls().some((u) => u.includes(`/daemon/orchestration/id/${ids[0]}`))).toBe(true);
     expect(tracked().every((t) => t.steps.length === 0)).toBe(true);
+  });
+});
+
+describe("the steps in the order they started", () => {
+  const step = (execId: string, startedAt?: string) => ({ execId, node: "n", title: "", state: "succeeded" as const, startedAt });
+  const order = (...steps: ReturnType<typeof step>[]) => byStart(steps).map((s) => s.execId);
+
+  test("by their time, not their text: offsets of their nodes and fractions as Go writes them", () => {
+    // 10:00:01+01:00 is 09:00:01Z: before 09:30:00Z, after it as text.
+    expect(order(step("stop", "2026-10-19T09:30:00Z"), step("start", "2026-10-19T10:00:01+01:00"))).toEqual(["start", "stop"]);
+    // No trailing zero of a fraction: …:00Z before …:00.5Z, after it as text.
+    expect(order(step("later", "2026-10-19T12:00:00.5Z"), step("first", "2026-10-19T12:00:00Z"))).toEqual(["first", "later"]);
+  });
+
+  test("none or unread first; the same millisecond in the order read", () => {
+    expect(order(step("a", "2026-10-19T12:00:00Z"), step("none"), step("bad", "soon"))).toEqual(["none", "bad", "a"]);
+    expect(order(step("n1", "2026-10-19T12:00:00.000100Z"), step("n2", "2026-10-19T12:00:00.000200Z"))).toEqual(["n1", "n2"]);
   });
 });
 
