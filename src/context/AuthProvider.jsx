@@ -32,39 +32,53 @@ export const SetAuthInfo = 'SetAuthInfo';
 export const SetAccessToken = 'SetAccessToken';
 export const SetAuthChoice = 'SetAuthChoice';
 
-const authReducer = (state, action) => {
+const clearStoredTokens = (browserStorage) => {
+    browserStorage?.removeItem('authToken');
+    browserStorage?.removeItem('tokenExpiration');
+    browserStorage?.removeItem('refreshToken');
+    browserStorage?.removeItem('refreshTokenExpiration');
+};
+
+/**
+ * What an action does outside the state, run once per dispatch, never by the reducer:
+ * React runs a reducer during render, twice in StrictMode and again on a render it
+ * throws away, each token then reopening the event streams twice, each with a full replay.
+ */
+const applyAuthEffects = (action) => {
+    const browserStorage = getLocalStorage();
     switch (action.type) {
-        case Login:
-            return {...state, user: action.data, isAuthenticated: true};
-        case Logout: {
-            // Nothing of the session left to the next user. Idempotent, the reducer run twice in StrictMode.
+        case Logout:
+            // Nothing of the session left to the next user.
             forgetSession();
-            const browserStorage = getLocalStorage();
-            browserStorage?.removeItem('authToken');
-            browserStorage?.removeItem('tokenExpiration');
-            browserStorage?.removeItem('refreshToken');
-            browserStorage?.removeItem('refreshTokenExpiration');
+            clearStoredTokens(browserStorage);
             // The way in goes with the session: an "openid" left would have the next
             // password session taken for an OpenID one, and never refreshed.
             browserStorage?.removeItem('authChoice');
-            return {...state, user: null, isAuthenticated: false, accessToken: null, authChoice: null};
-        }
-        case SetAccessToken: {
-            const browserStorage = getLocalStorage();
+            break;
+        case SetAccessToken:
             if (action.data) {
                 browserStorage?.setItem('authToken', action.data);
-                // Notify EventSource manager about token update
+                // The streams reopened with the new token.
                 updateEventSourceToken(action.data);
             } else {
                 // No token: the session ended (its renewal refused, the OpenID one ended).
                 forgetSession();
-                browserStorage?.removeItem('authToken');
-                browserStorage?.removeItem('tokenExpiration');
-                browserStorage?.removeItem('refreshToken');
-                browserStorage?.removeItem('refreshTokenExpiration');
+                clearStoredTokens(browserStorage);
             }
+            break;
+        default:
+            break;
+    }
+};
+
+const authReducer = (state, action) => {
+    switch (action.type) {
+        case Login:
+            return {...state, user: action.data, isAuthenticated: true};
+        case Logout:
+            return {...state, user: null, isAuthenticated: false, accessToken: null, authChoice: null};
+        case SetAccessToken:
             return {...state, accessToken: action.data, isAuthenticated: !!action.data};
-        }
         case SetAuthInfo:
             return {...state, authInfo: action.data};
         case SetAuthChoice:
@@ -84,7 +98,12 @@ const AuthContext = createContext(null);
 const AuthDispatchContext = createContext(null);
 
 export const AuthProvider = ({children}) => {
-    const [auth, dispatch] = useReducer(authReducer, undefined, getInitialState);
+    const [auth, reduce] = useReducer(authReducer, undefined, getInitialState);
+    // The dispatch handed out: the action's effects run here, once, then the state reduced.
+    const dispatch = useCallback((action) => {
+        applyAuthEffects(action);
+        reduce(action);
+    }, []);
     const refreshTimeout = useRef(null);
     const channel = useRef(null);
 
@@ -172,7 +191,7 @@ export const AuthProvider = ({children}) => {
             }
         };
         return () => channel.current?.close();
-    }, [auth.authChoice, scheduleRefresh]);
+    }, [auth.authChoice, dispatch, scheduleRefresh]);
 
     // Reschedule refresh when token changes
     useEffect(() => {

@@ -214,6 +214,32 @@ describe('AuthProvider', () => {
         spy.mockRestore();
     });
 
+    test('a dispatch has its effects run once in StrictMode, the reducer run twice', () => {
+        render(
+            <React.StrictMode>
+                <AuthProvider>
+                    <TestAuth/>
+                    <TestDispatch/>
+                </AuthProvider>
+            </React.StrictMode>
+        );
+
+        click('setAccessToken');
+        expect(getText('accessToken')).toBe('"mock-token"');
+        // Each call reopens the streams, each with a full replay.
+        expect(updateEventSourceToken).toHaveBeenCalledTimes(1);
+        expect(localStorage.getItem('authToken')).toBe('mock-token');
+
+        click('logout');
+        expect(getText('isAuthenticated')).toBe('false');
+        expect(closeEventSource).toHaveBeenCalledTimes(1);
+        expect(localStorage.getItem('authToken')).toBeNull();
+
+        closeEventSource.mockClear();
+        click('setAccessTokenNull');
+        expect(closeEventSource).toHaveBeenCalledTimes(1);
+    });
+
     describe('reducer actions', () => {
         test('handles all defined actions except unknown', () => {
             renderProvider();
