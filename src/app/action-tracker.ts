@@ -15,10 +15,12 @@ import { pacedFetch } from "../services/paced-fetch.js";
  * - An action of an instance, of a resource or of a node is a run of one node
  *   (`daemon/exec/id/<id>`).
  *
- * Both are read again until they end (END_EVERY_MS says why not held), the runs of
- * an orchestration every few seconds while it runs. The orchestrations followed at
- * once, an action on a selection, are read together (`gathered`): a list of a node
- * for all, by their objects, not a read each.
+ * An exec is read again until it ends (END_EVERY_MS says why not held). An
+ * orchestration is read once, then ended by the event saying so (`…OrchestrationEnd`),
+ * read again only every END_CHECK_MS for an event missed. Its runs are read while
+ * the tray shows them (watchSteps), and once at its end. The orchestrations followed
+ * at once, an action on a selection, are read together (`gathered`): a list of a
+ * node for all, by their objects, not a read each.
  */
 
 export type TrackState = "running" | "succeeded" | "failed" | "aborted" | "refused" | "unknown";
@@ -94,8 +96,14 @@ interface OrchestrationItem {
  * holding, a read queued is late by a moment, not by the wait.
  */
 export const END_EVERY_MS = 1000;
-/** How often the runs of an orchestration are read while it runs. */
-const STEPS_EVERY_MS = 2000;
+/**
+ * How often an orchestration is read again while it runs: its end said by its event,
+ * a read every second each was two thirds of what the tray asked of the daemon, for
+ * nothing the event did not say. Read again for an event missed, the stream closed.
+ */
+export const END_CHECK_MS = 10_000;
+/** How often the runs of an orchestration are read while it runs and the tray shows them. */
+export const STEPS_EVERY_MS = 2000;
 /** Read errors in a row before the outcome is given up as unknown. */
 const MAX_ERRORS = 5;
 /** How long an orchestration queued may stay unknown by its id, its monitor yet to read it. */
@@ -107,12 +115,15 @@ export const SUCCESS_LINGER_MS = 120_000;
 
 interface TrackerState {
   tracked: Tracked[];
+  /** The trays showing the runs of the actions (watchSteps): read while one does. */
+  watching: number;
   dismiss: (id: string) => void;
   clearEnded: () => void;
 }
 
 export const useActionTracker = create<TrackerState>((set) => ({
   tracked: [],
+  watching: 0,
   dismiss: (id) => {
     set((s) => ({ tracked: s.tracked.filter((t) => t.id !== id) }));
   },
@@ -166,6 +177,44 @@ const toStep = (exec: ExecItem): TrackStep => ({
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Resolves after `ms` (never, Infinity), at once when `until` holds as the tracker
+ * changes, or when `abort` resolves: a wait an event or the tray cuts short.
+ */
+function pause(ms: number, until: () => boolean, abort?: Promise<unknown>): Promise<void> {
+  if (until()) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let unsubscribe: () => void = () => undefined;
+    const done = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    if (Number.isFinite(ms)) timer = setTimeout(done, ms);
+    unsubscribe = useActionTracker.subscribe(() => {
+      if (until()) done();
+    });
+    void abort?.then(done);
+  });
+}
+
+const stepsWatched = () => useActionTracker.getState().watching > 0;
+
+/**
+ * The tray shows the runs of the actions until the function returned is called:
+ * those of the orchestrations running read at once, then every STEPS_EVERY_MS.
+ */
+export function watchSteps(): () => void {
+  useActionTracker.setState((s) => ({ watching: s.watching + 1 }));
+  let watched = true;
+  return () => {
+    if (!watched) return;
+    watched = false;
+    useActionTracker.setState((s) => ({ watching: Math.max(0, s.watching - 1) }));
+  };
+}
 const daemonUrl = (node: string, rest: string) => `${URL_NODE}/${encodeURIComponent(node)}/daemon/${rest}`;
 
 /** What a read answers: a response of the daemon, or an item of a list read, said as one. */
@@ -339,15 +388,16 @@ function readRuns(node: string, orchestrationId: string, path?: string): Promise
 }
 
 /**
- * Reads what `url` says until it ends, every `END_EVERY_MS`, no read held by the
- * daemon (END_EVERY_MS says why). Resolves to the item ended, or to the reason it
- * could not be known.
+ * Reads what `url` says until it ends, every `every` ms, no read held by the daemon
+ * (END_EVERY_MS says why): at once once ended otherwise, by its event or dismissed.
+ * Resolves to the item ended, or to the reason it could not be known.
  */
 async function waitEnd<T extends { state: string }>(
   read: () => Promise<Answer>,
   id: string,
-  { queued = false, seen }: { queued?: boolean; seen?: () => void } = {},
+  { queued = false, seen, every = END_EVERY_MS }: { queued?: boolean; seen?: () => void; every?: number } = {},
 ): Promise<T | { lost: string } | { forbidden: true }> {
+  const ended = () => !isRunning(id);
   let errors = 0;
   // Queued, its monitor has yet to read it: unknown by its id until then.
   let unseenSince = queued ? Date.now() : null;
@@ -364,7 +414,7 @@ async function waitEnd<T extends { state: string }>(
         // Ended long ago and dropped: how it went is no longer known.
         if (unseenSince === null) return { lost: "gone" };
         if (Date.now() - unseenSince > QUEUED_TIMEOUT_MS) return { lost: "queued" };
-        await sleep(END_EVERY_MS);
+        await pause(every, ended);
         continue;
       }
       if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
@@ -375,7 +425,7 @@ async function waitEnd<T extends { state: string }>(
       const item = (await response.json()) as T;
       if (item.state !== "running") return item;
       errors = 0;
-      await sleep(END_EVERY_MS);
+      await pause(every, ended);
     } catch (err) {
       errors += 1;
       if (errors >= MAX_ERRORS) return { lost: err instanceof Error ? err.message : String(err) };
@@ -423,13 +473,19 @@ async function followOrchestration(id: string, orchestrationId: string, node: st
     const steps = await readSteps(orchestrationId, nodes, path);
     if (steps !== null && isLive(id)) update(id, { steps });
   };
+  // Read while the tray shows them: unseen, a read of every node every few seconds
+  // for each orchestration of the cluster was for nothing.
   const stepsLoop = (async () => {
     while (running && isLive(id)) {
+      await pause(Number.POSITIVE_INFINITY, () => stepsWatched() || !isRunning(id), stopped);
+      // Ended, its runs read once below.
+      if (!running || !isRunning(id)) break;
       await refreshSteps();
       await Promise.race([sleep(STEPS_EVERY_MS), stopped]);
     }
   })();
   const end = await waitEnd<OrchestrationItem>(() => readOrchestration(node, orchestrationId, path), id, {
+    every: END_CHECK_MS,
     queued,
     seen: () => {
       update(id, { queued: false });

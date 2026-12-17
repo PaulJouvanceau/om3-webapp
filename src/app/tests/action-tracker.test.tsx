@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { ARRIVAL_SHOWN_MS, ActionTray, formatDuration } from "../ActionTray";
 import {
   type Tracked,
+  END_CHECK_MS,
   END_EVENT_GRACE_MS,
+  STEPS_EVERY_MS,
   followRunningOrchestrations,
   observeMonitors,
   observeOrchestration,
@@ -12,6 +14,7 @@ import {
   trackRefused,
   trackResponse,
   useActionTracker,
+  watchSteps,
 } from "../action-tracker";
 import { resetClusterStatus } from "../../hooks/clusterStatusOnce";
 import useEventStore from "../../hooks/useEventStore.js";
@@ -81,32 +84,77 @@ function daemon({ orchestration = ["running", "succeeded"], exec = ["running", "
 
 const tracked = () => useActionTracker.getState().tracked;
 
+/** What was asked of the daemon, the cluster configuration read once aside. */
+const reads = () =>
+  vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url)).filter((url) => !url.startsWith("/api/cluster/status"));
+
 beforeEach(() => {
   resetClusterStatus();
-  useActionTracker.setState({ tracked: [] });
+  useActionTracker.setState({ tracked: [], watching: 0 });
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   useActionTracker.setState({ tracked: [] });
 });
 
 describe("trackAccepted", () => {
-  test("an orchestration is followed to its end, read again until then, its runs on each node read", async () => {
+  test("an orchestration read once, ended by its event, its runs on each node read once then", async () => {
+    vi.useFakeTimers();
     globalThis.fetch = daemon();
     trackAccepted({ orchestration_id: ORCH, node: "dev3n1" }, { action: "provision", subject: "foo" });
     expect(tracked()[0]).toMatchObject({ action: "provision", subject: "foo", kind: "orchestration", node: "dev3n1", state: "running" });
-    await waitFor(() => {
-      expect(tracked()[0]?.state).toBe("succeeded");
-    }, { timeout: 3000 });
+    // Running a while: read once, its runs, the tray closed, not at all.
+    await vi.advanceTimersByTimeAsync(END_CHECK_MS - 1000);
+    expect(reads()).toEqual([`/api/node/name/dev3n1/daemon/orchestration/id/${ORCH}`]);
+    observeOrchestration("ObjectOrchestrationEnd", { id: ORCH, node: "dev3n1" });
+    expect(tracked()[0]?.state).toBe("succeeded");
+    await vi.advanceTimersByTimeAsync(END_CHECK_MS * 3);
     expect(tracked()[0]?.steps.map((s) => [s.node, s.title, s.state])).toEqual([
       ["dev3n1", "provision leader", "succeeded"],
       ["dev3n2", "provision non leader", "succeeded"],
     ]);
-    const urls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
     // Not held by the daemon: a held read per action would queue a batch behind its own waits.
-    expect(urls).toContain(`/api/node/name/dev3n1/daemon/orchestration/id/${ORCH}`);
-    expect(urls.some((url) => url.includes("wait="))).toBe(false);
+    expect(reads()).toEqual([
+      `/api/node/name/dev3n1/daemon/orchestration/id/${ORCH}`,
+      `/api/node/name/dev3n1/daemon/exec?orchestration_id=${ORCH}`,
+      `/api/node/name/dev3n2/daemon/exec?orchestration_id=${ORCH}`,
+    ]);
+  });
+
+  test("its end event missed: read again every END_CHECK_MS, ended by a read", async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = daemon();
+    trackAccepted({ orchestration_id: ORCH, node: "dev3n1" }, { action: "provision", subject: "foo" });
+    await vi.advanceTimersByTimeAsync(END_CHECK_MS - 1000);
+    expect(tracked()[0]?.state).toBe("running");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(tracked()[0]?.state).toBe("succeeded");
+    expect(reads().filter((url) => url.includes("/orchestration/id/"))).toHaveLength(2);
+  });
+
+  test("its runs read while the tray shows them, every STEPS_EVERY_MS, not once it closes", async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = daemon({ orchestration: ["running"] });
+    trackAccepted({ orchestration_id: ORCH, node: "dev3n1" }, { action: "provision", subject: "foo" });
+    await vi.advanceTimersByTimeAsync(100);
+    const runs = () => reads().filter((url) => url.includes("exec?orchestration_id=")).length;
+    expect(runs()).toBe(0);
+    const unwatch = watchSteps();
+    // Read at once, on each node.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(runs()).toBe(2);
+    expect(tracked()[0]?.steps).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(STEPS_EVERY_MS * 2);
+    expect(runs()).toBe(6);
+    unwatch();
+    await vi.advanceTimersByTimeAsync(STEPS_EVERY_MS * 5);
+    expect(runs()).toBe(6);
+    // Unwatched twice, counted once.
+    unwatch();
+    expect(useActionTracker.getState().watching).toBe(0);
+    useActionTracker.getState().dismiss(tracked()[0]?.id ?? "");
   });
 
   test("a wait run out (408) is read again; a refusal says why", async () => {
@@ -127,14 +175,15 @@ describe("trackAccepted", () => {
   });
 
   test("queued, unknown by its id until its monitor reads it: said queued, then followed to a refusal", async () => {
+    vi.useFakeTimers();
     globalThis.fetch = daemon({ orchestration: ["410", "410", "refused"] });
     trackAccepted({ orchestration_id: ORCH, node: "dev3n1", queued: true }, { action: "start", subject: "foo" });
     expect(tracked()[0]).toMatchObject({ kind: "orchestration", queued: true, state: "running" });
     render(<ActionTray />);
     expect(within(openTray()).getByText(/queued on dev3n1/)).toBeInTheDocument();
-    await waitFor(() => {
-      expect(tracked()[0]?.state).toBe("refused");
-    }, { timeout: 5000 });
+    // Read again END_CHECK_MS apart, its event missed.
+    await act(() => vi.advanceTimersByTimeAsync(END_CHECK_MS * 2 + 1000));
+    expect(tracked()[0]?.state).toBe("refused");
     expect(tracked()[0]?.queued).toBe(false);
     expect(tracked()[0]?.error).toBe("no candidate");
   });
@@ -194,8 +243,10 @@ describe("trackAccepted", () => {
     );
     expect(tracked()[0]).toMatchObject({ kind: "orchestration", state: "running" });
     await waitFor(() => {
-      expect(tracked()[0]?.state).toBe("succeeded");
-    }, { timeout: 3000 });
+      expect(reads()).toContain(`/api/node/name/dev3n1/daemon/orchestration/id/${ORCH}`);
+    });
+    observeOrchestration("ObjectOrchestrationEnd", { id: ORCH, node: "dev3n1" });
+    expect(tracked()[0]?.state).toBe("succeeded");
   });
 
   test("an answer naming nothing to follow is not followed", () => {
@@ -242,6 +293,22 @@ describe("ActionTray", () => {
     expect(trayButton()).not.toBeInTheDocument();
   });
 
+  test("the runs read while its dialog is open, not while it is closed", () => {
+    // Never answered: never ends while the test looks.
+    globalThis.fetch = vi.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    const { unmount } = render(<ActionTray />);
+    act(() => {
+      useActionTracker.setState({
+        tracked: [{ id: "a", action: "stop", subject: "a", kind: "orchestration", node: "dev3n1", state: "running", startedAt: 0, steps: [] }],
+      });
+    });
+    expect(useActionTracker.getState().watching).toBe(0);
+    openTray();
+    expect(useActionTracker.getState().watching).toBe(1);
+    unmount();
+    expect(useActionTracker.getState().watching).toBe(0);
+  });
+
   test("says how each action goes, its runs, and lets the ended ones go", async () => {
     globalThis.fetch = daemon();
     render(<ActionTray />);
@@ -255,6 +322,10 @@ describe("ActionTray", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     // The trash can in the dialog only.
     expect(screen.queryByRole("button", { name: "Clear the ended actions" })).toBeNull();
+    // The orchestration ended by its event, as the stream of the menu says it.
+    act(() => {
+      observeOrchestration("ObjectOrchestrationEnd", { id: ORCH, node: "dev3n1" });
+    });
     // Ended, one failed: the failure counted, the other said on hover alone.
     await waitFor(() => {
       expect(trayButton()).toHaveAccessibleName("Actions: 1 failed · 1 ended");
@@ -527,6 +598,10 @@ describe("the orchestrations followed at once, a selection's", () => {
         });
       }
       if (url.includes(`/daemon/orchestration/id/${ids[2]}`)) return json(200, { orchestration_id: ids[2], state: "succeeded" });
+      if (url.includes(`/daemon/exec?orchestration_id=${ids[2]}`)) {
+        const node = url.includes("/dev3n1/") ? "dev3n1" : "dev3n2";
+        return json(200, { items: [{ exec_id: `${node}-2`, orchestration_id: ids[2], node, title: "delete", state: "succeeded", path: paths[2] }] });
+      }
       if (url.includes("/daemon/exec?selector=")) {
         const node = url.includes("/dev3n1/") ? "dev3n1" : "dev3n2";
         return json(200, {
@@ -551,12 +626,17 @@ describe("the orchestrations followed at once, a selection's", () => {
     }, { timeout: 3000 });
     const urls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => decodeURIComponent(String(url)));
     expect(urls).toContain(`/api/node/name/dev3n1/daemon/orchestration?selector=${paths.join(",")}`);
-    expect(urls).toContain(`/api/node/name/dev3n2/daemon/exec?selector=${paths.join(",")}`);
     // Read by its id alone: the one the list said nothing of.
     expect(urls.filter((url) => url.includes("/orchestration/id/"))).toEqual(
       urls.filter((url) => url.includes(`/orchestration/id/${ids[2]}`)),
     );
-    expect(urls.some((url) => url.includes("exec?orchestration_id="))).toBe(false);
+    // Their runs read once each, at their end: those ended together, together, on each node.
+    for (const node of ["dev3n1", "dev3n2"]) {
+      expect(urls.filter((url) => url.startsWith(`/api/node/name/${node}/daemon/exec?`))).toEqual([
+        `/api/node/name/${node}/daemon/exec?selector=${paths.slice(0, 2).join(",")}`,
+        `/api/node/name/${node}/daemon/exec?orchestration_id=${ids[2]}`,
+      ]);
+    }
     // Each its own runs, on each node; the scheduler's of none.
     for (const [i, entry] of [...tracked()].reverse().entries()) {
       expect(entry.steps.map((s) => s.execId).sort()).toEqual([`dev3n1-${String(i)}`, `dev3n2-${String(i)}`]);

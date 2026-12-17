@@ -11,7 +11,7 @@ import { untrustedT } from "../utils/untrustedText";
 import { MAX_LINK_PROMPT } from "../config/ai-agent.js";
 import useEventStore from "../hooks/useEventStore.js";
 import { postAction } from "../components/objectActions";
-import { type TrackState, type TrackStep, type Tracked, useActionTracker } from "./action-tracker";
+import { type TrackState, type TrackStep, type Tracked, useActionTracker, watchSteps } from "./action-tracker";
 import { postNodeAction } from "./node-actions";
 
 /*
@@ -413,6 +413,9 @@ export function ActionTray() {
       clearInterval(timer);
     };
   }, [running]);
+
+  // The runs of the orchestrations read while the dialog shows them, not otherwise.
+  useEffect(() => (open ? watchSteps() : undefined), [open]);
 
   // None left, the dialog closes with the bar.
   useEffect(() => {
