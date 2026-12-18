@@ -30,6 +30,7 @@ import {
   guestDiskChoices,
   parseDriver,
   requiredKeywords,
+  withMinimal,
   withRequired,
   type DesignEntry,
   type DesignKeyword,
@@ -73,6 +74,33 @@ describe("object design", () => {
       { key: "mnt", value: "/srv" },
       { key: "dev", value: "" },
     ]);
+  });
+
+  test("a section added: its required keywords, then the minimal ones of its driver, those written once given a value", () => {
+    const keywords: DesignKeyword[] = [
+      { section: "app", option: "start", types: ["forking", "simple"], minimal: true },
+      { section: "app", option: "stop", types: ["forking"], minimal: true },
+      { section: "app", option: "check", types: ["forking"], minimal: true },
+      { section: "app", option: "script", types: ["forking", "simple"], required: true },
+      { section: "app", option: "info", types: ["forking", "simple"] },
+      { section: "app", option: "old", types: ["forking"], minimal: true, deprecated: "3.0" },
+    ];
+    const app = (type: string): DesignSection => ({ name: "app#1", group: "app", type, entries: [] });
+    const forking = withMinimal(keywords, app("forking"));
+    expect(forking.entries).toEqual([
+      { key: "script", value: "" },
+      { key: "start", value: "", seeded: true },
+      { key: "stop", value: "", seeded: true },
+      { key: "check", value: "", seeded: true },
+    ]);
+    expect(withMinimal(keywords, app("simple")).entries.map((e) => e.key)).toEqual(["script", "start"]);
+    // A keyword set already, not seeded again.
+    expect(withMinimal(keywords, { ...app("forking"), entries: [{ key: "check", value: "/bin/true" }] }).entries.map((e) => e.key)).toEqual(["check", "script", "start", "stop"]);
+    // Left empty, not written; the required one is, to be filled in; one given a value, written.
+    const filled = { ...forking, entries: forking.entries.map((e) => (e.key === "check" ? { ...e, value: "/usr/bin/test -f /tmp/x" } : e)) };
+    expect(designText([filled])).toBe("[app#1]\ntype = forking\nscript = \ncheck = /usr/bin/test -f /tmp/x\n");
+    // A design changed: a seeded keyword left empty, no change.
+    expect(designChanges([app("forking")], [{ ...forking, entries: forking.entries.filter((e) => e.seeded) }]).set).toEqual([]);
   });
 
   test("the keywords offered: of its section and type, not set yet, not deprecated, by name; DEFAULT's those of no section too", () => {
