@@ -32,6 +32,7 @@ import {
     parseDriver,
     requiredKeywords,
     sectionKeywords,
+    withMinimal,
     withRequired,
     isUnmanaged,
     withUnmanaged,
@@ -1230,7 +1231,7 @@ export function ObjectDesigner({kind, namespace = "", sections, onChange, keywor
         requested.current.add(driver);
         setKeywords((k) => ({...k, [driver]: items}));
         const name = nextSectionName(sections, group);
-        onChange([...sections, withRequired(items, {name, group, type, entries: []})]);
+        onChange([...sections, withMinimal(items, {name, group, type, entries: []})]);
         setSelected(name);
         setAdding(false);
         setPicking(false);
@@ -1239,7 +1240,7 @@ export function ObjectDesigner({kind, namespace = "", sections, onChange, keywor
     const addClusterSection = (section, items) => {
         requested.current.add(`${section.group}.${section.type}`);
         setKeywords((k) => ({...k, [`${section.group}.${section.type}`]: items}));
-        onChange([...sections, withRequired(items, section)]);
+        onChange([...sections, withMinimal(items, section)]);
         setSelected(section.name);
         setAdding(false);
         setPicking(false);

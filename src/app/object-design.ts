@@ -308,6 +308,11 @@ export function withheldOptions(groups: KeywordGroup[], section: DesignSection, 
 export interface DesignEntry {
   key: string;
   value: string;
+  /**
+   * Put there to fill in, of the keywords om calls minimal (the `check` of an app.forking),
+   * not asked: left empty, it is not written.
+   */
+  seeded?: boolean;
 }
 
 /** A section of the design: its name in the file, its driver for a resource. */
@@ -789,13 +794,30 @@ export function withRequired(keywords: DesignKeyword[], section: DesignSection):
 }
 
 /**
+ * A section added to a design: its required keywords, then those of the minimal
+ * configuration of its driver (the `start`, `stop` and `check` of an app.forking, its
+ * status n/a without a check), each with an empty value, those not required written
+ * only once given one (`seeded`). Not for a section read from a file: what it leaves
+ * unset, it means to.
+ */
+export function withMinimal(keywords: DesignKeyword[], section: DesignSection): DesignSection {
+  const done = withRequired(keywords, section);
+  const set = new Set(done.entries.map((e) => e.key));
+  const minimal = sectionKeywords(keywords, section).filter(
+    (k) => k.minimal && !k.deprecated && !set.has(k.option) && k.option !== "type" && k.option !== "provision",
+  );
+  return { ...done, entries: [...done.entries, ...minimal.map((k) => ({ key: k.option, value: "", seeded: true }))] };
+}
+
+/**
  * The file of a design, as om reads it: a section each, the type of a resource first,
  * then its entries with a key; an empty DEFAULT or env left out, an entry with no key too.
  */
 export function designText(sections: DesignSection[]): string {
   const blocks: string[] = [];
   for (const section of sections) {
-    const entries = section.entries.filter((e) => e.key.trim() !== "");
+    // A keyword put there to fill in, left empty: not written, om's default holding.
+    const entries = section.entries.filter((e) => e.key.trim() !== "" && !(e.seeded && e.value.trim() === ""));
     // Each value as om writes it: in quotes when, as is, om would read it otherwise.
     const lines = [...(section.type ? [`type = ${section.type}`] : []), ...entries.map((e) => `${e.key.trim()} = ${writeValue(e.value)}`)];
     if (lines.length === 0 && !section.group) continue;
