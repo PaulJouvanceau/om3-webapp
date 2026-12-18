@@ -1,4 +1,4 @@
-import React, {useEffect, useState, useRef, useCallback, useMemo, useId} from "react";
+import React, {memo, useEffect, useState, useRef, useCallback, useMemo, useId} from "react";
 import {Button, IconButton} from "../ui/components/Button";
 import {StateGlyph} from "../ui/components/StateGlyph";
 import {Input, Checkbox} from "../ui/components/Field";
@@ -41,6 +41,97 @@ const byTime = (a, b) => Number(a.__REALTIME_TIMESTAMP) - Number(b.__REALTIME_TI
  * go, the new lines counted on a button taking back to the end. Older lines are read
  * on demand: the journal of each node read again, further back.
  */
+/**
+ * The time of a line, to the millisecond, in the language of the page: a formatter a
+ * language, made once. toLocaleTimeString makes one a call, some 0.1ms each: a thousand
+ * lines, 100ms a render.
+ */
+const TIME_FORMATS = new Map();
+export function formatLogTime(timestamp, language) {
+    let format = TIME_FORMATS.get(language);
+    if (!format) {
+        format = new Intl.DateTimeFormat(language, {hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3});
+        TIME_FORMATS.set(language, format);
+    }
+    return format.format(timestamp);
+}
+
+/** The level in a state colour, its name doubling the colour. */
+const levelClass = (level) => {
+    switch (level) {
+        case "error":
+            return "text-state-down";
+        case "warn":
+        case "warning":
+            return "text-state-warn";
+        case "debug":
+            return "text-ink-muted";
+        default:
+            return "text-ink";
+    }
+};
+
+const logId = (log) => `log-${log.key ?? log.__REALTIME_TIMESTAMP}`;
+
+/**
+ * A line of the logs. Rendered again only as what it shows changes: a line come, the
+ * view scrolled, a key typed, the others left as they are.
+ */
+const LogLine = memo(function LogLine({log, node, opens, closes, merged, marker, selectable, highlighted, language, onSelect}) {
+    return (
+        <div
+            data-block-start={merged && opens ? "" : undefined}
+            className={cn(
+                // A very light line between entries, no frame around them.
+                // Narrow, not a column a part: the time, the level and the node on a
+                // line, the badges and the text after, on the next.
+                "log-line col-span-full grid grid-cols-subgrid items-baseline border-b px-2 py-0.5 transition-colors max-md:flex max-md:flex-wrap max-md:gap-x-2",
+                closes ? "border-line" : "border-line/40",
+                selectable && "cursor-pointer hover:bg-surface-raised",
+                highlighted && "bg-accent-soft"
+            )}
+            id={logId(log)}
+            data-at={log.timestamp.getTime()}
+            onClick={() => onSelect(log)}
+        >
+            {/* The time, the level under it in its colour, the word alone. */}
+            <span className="flex flex-col max-md:flex-row max-md:gap-2">
+                <span className="text-ink-muted">{formatLogTime(log.timestamp, language)}</span>
+                <span className={levelClass(log.level)}>{log.level.toUpperCase()}</span>
+            </span>
+            {marker && <NodeMarker count={marker.count} index={marker.index} faint={!opens}/>}
+            {merged && (
+                // The name on the first line of its block; after, kept for assistive tools.
+                <span className="text-ink-muted" data-node>
+                    {opens ? node : <span className="sr-only">{node}</span>}
+                </span>
+            )}
+            {/* The message apart from what tells where and when, by a line: on
+            a first line, what it is about, small badges; on the next, its text. */}
+            <span
+                className="flex min-w-0 flex-col border-l border-line pl-2 max-md:block max-md:basis-full max-md:border-l-0 max-md:pl-0">
+                {(log.prefixes?.length > 0 || log.method || log.path) && (
+                    // Narrow, the badges before the text, on its line.
+                    <span className="flex flex-wrap gap-1 font-sans max-md:mr-1.5 max-md:inline-flex" data-meta="">
+                        {[...(log.prefixes ?? []), log.method, log.path].filter(Boolean).map((meta, j) => (
+                            <span
+                                key={`${j}-${meta}`}
+                                className="rounded-full border border-line/60 px-1.5 text-[0.6875rem] leading-4 text-ink-muted"
+                            >
+                                {meta}
+                            </span>
+                        ))}
+                    </span>
+                )}
+                <span className="break-words whitespace-pre-wrap" data-text="">{log.text ?? log.message}</span>
+            </span>
+        </div>
+    );
+});
+
+/** The lines a stream read are shown at most this often: a chunk a read, not a render each. */
+export const LOGS_RENDER_MS = 50;
+
 const LogsViewer = ({
                         nodename,
                         nodenames,
@@ -109,6 +200,8 @@ const LogsViewer = ({
         return new Map(ordered.map((node, i) => [node, i]));
     }, [nodes, clusterOrder]);
     const marked = merged && nodes.length <= MARKER_MAX_NODES;
+    // The marker of each node, the same object while the nodes are the same: a line's props unchanged.
+    const markers = useMemo(() => nodes.map((_, index) => ({count: nodes.length, index})), [nodes]);
     // The columns of the lines, shared, for their texts to start at the same place:
     // the time with the level under it, the marker and the node merged, the text.
     const columns = [
@@ -236,7 +329,11 @@ const LogsViewer = ({
         []
     );
 
+    // A render of the lines read, pending (scheduleUpdate).
+    const renderTimerRef = useRef(null);
     const updateLogs = useCallback(() => {
+        clearTimeout(renderTimerRef.current);
+        renderTimerRef.current = null;
         if (logBufferRef.current.length === 0 || isPausedRef.current) return;
         const fresh = logBufferRef.current;
         logBufferRef.current = [];
@@ -249,6 +346,12 @@ const LogsViewer = ({
             return all.slice(-keepRef.current);
         });
     }, [merged, countNew]);
+
+    // The lines read shown at the next tick, those of the chunks read meanwhile with them.
+    const scheduleUpdate = useCallback(() => {
+        if (renderTimerRef.current === null) renderTimerRef.current = setTimeout(updateLogs, LOGS_RENDER_MS);
+    }, [updateLogs]);
+    useEffect(() => () => clearTimeout(renderTimerRef.current), []);
 
     /** The stream of a node open or not, said by the reading still current alone. */
     /**
@@ -357,7 +460,7 @@ const LogsViewer = ({
                             }
                         }
                     }
-                    updateLogs();
+                    scheduleUpdate();
                 }
                 updateLogs();
                 reader.releaseLock();
@@ -387,7 +490,7 @@ const LogsViewer = ({
                 setIsLoading(false);
             }
         },
-        [type, instanceName, buildLogUrl, parseLogMessage, updateLogs, markStream, setError, t]
+        [type, instanceName, buildLogUrl, parseLogMessage, updateLogs, scheduleUpdate, markStream, setError, t]
     );
     fetchLogsRef.current = fetchLogs;
 
@@ -523,39 +626,15 @@ const LogsViewer = ({
         };
     }, [nodes, type, instanceName, startStreaming, isPaused, setError, t]);
 
-    const formatTime = (timestamp) =>
-        timestamp.toLocaleTimeString(i18n.language, {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            fractionalSecondDigits: 3,
-        });
-
-    // The level in a state colour, its name doubling the colour.
-    const getLevelClass = (level) => {
-        switch (level) {
-            case "error":
-                return "text-state-down";
-            case "warn":
-            case "warning":
-                return "text-state-warn";
-            case "debug":
-                return "text-ink-muted";
-            default:
-                return "text-ink";
-        }
-    };
-
-    const handleLogClick = (log) => {
+    // The same function while the filters are the same: the lines not rendered again for it.
+    const handleLogClick = useCallback((log) => {
         if (isFiltered) {
             setSearchTerm("");
             setLevelFilter([]);
             setSelectedLogId(log.key ?? log.__REALTIME_TIMESTAMP);
             setShouldScrollToLog(true);
         }
-    };
-
-    const getLogId = (log) => `log-${log.key ?? log.__REALTIME_TIMESTAMP}`;
+    }, [isFiltered]);
 
     const handleDownload = () => {
         const content = filteredLogs
@@ -749,58 +828,21 @@ const LogsViewer = ({
                                 const node = log.stream ?? log.node;
                                 const opens = i === 0 || (filteredLogs[i - 1].stream ?? filteredLogs[i - 1].node) !== node;
                                 const next = filteredLogs[i + 1];
-                                const closes = merged && next !== undefined && (next.stream ?? next.node) !== node;
+                                const id = log.key ?? log.__REALTIME_TIMESTAMP;
                                 return (
-                                    <div
-                                        key={log.key ?? log.__REALTIME_TIMESTAMP}
-                                        data-block-start={merged && opens ? "" : undefined}
-                                        className={cn(
-                                            // A very light line between entries, no frame around them.
-                                            // Narrow, not a column a part: the time, the level and the node on a
-                                            // line, the badges and the text after, on the next.
-                                            "log-line col-span-full grid grid-cols-subgrid items-baseline border-b px-2 py-0.5 transition-colors max-md:flex max-md:flex-wrap max-md:gap-x-2",
-                                            closes ? "border-line" : "border-line/40",
-                                            isFiltered && "cursor-pointer hover:bg-surface-raised",
-                                            highlightedLogId === (log.key ?? log.__REALTIME_TIMESTAMP) && "bg-accent-soft"
-                                        )}
-                                        id={getLogId(log)}
-                                        data-at={log.timestamp.getTime()}
-                                        onClick={() => handleLogClick(log)}
-                                    >
-                                        {/* The time, the level under it in its colour, the word alone. */}
-                                        <span className="flex flex-col max-md:flex-row max-md:gap-2">
-                                        <span className="text-ink-muted">{formatTime(log.timestamp)}</span>
-                                        <span className={getLevelClass(log.level)}>{log.level.toUpperCase()}</span>
-                                    </span>
-                                        {marked && <NodeMarker count={nodes.length} index={nodeIndex.get(node) ?? 0}
-                                                               faint={!opens}/>}
-                                        {merged && (
-                                            // The name on the first line of its block; after, kept for assistive tools.
-                                            <span className="text-ink-muted" data-node>
-                                            {opens ? node : <span className="sr-only">{node}</span>}
-                                        </span>
-                                        )}
-                                        {/* The message apart from what tells where and when, by a line: on
-                                        a first line, what it is about, small badges; on the next, its text. */}
-                                        <span
-                                            className="flex min-w-0 flex-col border-l border-line pl-2 max-md:block max-md:basis-full max-md:border-l-0 max-md:pl-0">
-                                        {(log.prefixes?.length > 0 || log.method || log.path) && (
-                                            // Narrow, the badges before the text, on its line.
-                                            <span className="flex flex-wrap gap-1 font-sans max-md:mr-1.5 max-md:inline-flex" data-meta="">
-                                                {[...(log.prefixes ?? []), log.method, log.path].filter(Boolean).map((meta, j) => (
-                                                    <span
-                                                        key={`${j}-${meta}`}
-                                                        className="rounded-full border border-line/60 px-1.5 text-[0.6875rem] leading-4 text-ink-muted"
-                                                    >
-                                                        {meta}
-                                                    </span>
-                                                ))}
-                                            </span>
-                                        )}
-                                            <span className="break-words whitespace-pre-wrap"
-                                                  data-text="">{log.text ?? log.message}</span>
-                                    </span>
-                                    </div>
+                                    <LogLine
+                                        key={id}
+                                        log={log}
+                                        node={node}
+                                        opens={opens}
+                                        closes={merged && next !== undefined && (next.stream ?? next.node) !== node}
+                                        merged={merged}
+                                        marker={marked ? markers[nodeIndex.get(node) ?? 0] : null}
+                                        selectable={isFiltered}
+                                        highlighted={highlightedLogId === id}
+                                        language={i18n.language}
+                                        onSelect={handleLogClick}
+                                    />
                                 );
                             })}
                         </div>
