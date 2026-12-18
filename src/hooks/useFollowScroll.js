@@ -106,10 +106,10 @@ export function useFollowScroll({containerRef, items, lineSelector, locale}) {
         }
         const range = scrollHeight - clientHeight;
         const ratio = range > 0 ? scrollTop / range : 0;
-        setScrollAge({
-            text: formatRelativeInstant(at, locale),
-            top: Math.round(ratio * Math.max(0, clientHeight - AGE_HEIGHT)),
-        });
+        const text = formatRelativeInstant(at, locale);
+        const ageTop = Math.round(ratio * Math.max(0, clientHeight - AGE_HEIGHT));
+        // The same age at the same place, the same state: the view not rendered again for a pixel scrolled.
+        setScrollAge((prev) => (prev?.text === text && prev.top === ageTop ? prev : {text, top: ageTop}));
         ageTimerRef.current = setTimeout(() => setScrollAge(null), AGE_SHOWN_MS);
     }, [containerRef, follow, lineSelector, locale]);
 

@@ -1,8 +1,8 @@
-import React from 'react';
+import React, {Profiler} from 'react';
 import {render, screen, fireEvent, waitFor, act} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {vi, beforeAll, afterAll, beforeEach, afterEach, describe, test, expect} from 'vitest';
-import LogsViewer from '../LogsViewer';
+import LogsViewer, {formatLogTime} from '../LogsViewer';
 import {resetClusterStatus} from '../../hooks/clusterStatusOnce';
 import i18n from '../../i18n';
 
@@ -1281,6 +1281,47 @@ describe('LogsViewer', () => {
             } finally {
                 vi.useRealTimers();
             }
+        });
+    });
+    describe('rendering cost', () => {
+        test('the time of a line as toLocaleTimeString says it, a formatter a language', () => {
+            const at = new Date(2026, 11, 18, 9, 5, 7, 42);
+            for (const language of ['en', 'fr']) {
+                expect(formatLogTime(at, language)).toBe(at.toLocaleTimeString(language, {
+                    hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
+                }));
+            }
+        });
+
+        test('a line come: the lines shown before not rendered again, their time not formatted again', async () => {
+            const now = Date.now();
+            mockSuccessfulFetch([
+                {__REALTIME_TIMESTAMP: now * 1000, MESSAGE: 'line one'},
+                {__REALTIME_TIMESTAMP: (now + 1) * 1000, MESSAGE: 'line two'},
+            ], 150);
+            renderComponent();
+            await screen.findByText('line one');
+            // A time formatted, however: by a formatter, or by the date.
+            const formats = vi.spyOn(Intl.DateTimeFormat.prototype, 'format', 'get');
+            const locales = vi.spyOn(Date.prototype, 'toLocaleTimeString');
+            try {
+                await screen.findByText('line two', {}, {timeout: 2000});
+                expect(formats.mock.calls.length + locales.mock.calls.length).toBe(1);
+            } finally {
+                formats.mockRestore();
+                locales.mockRestore();
+            }
+        });
+
+        test('the chunks of a stream read in a burst: shown together, not a render a chunk', async () => {
+            const now = Date.now();
+            const lines = Array.from({length: 12}, (_, i) => ({__REALTIME_TIMESTAMP: (now + i) * 1000, MESSAGE: `burst ${i}`}));
+            mockSuccessfulFetch(lines, 2);
+            let commits = 0;
+            render(<Profiler id="logs" onRender={() => { commits += 1; }}><LogsViewer nodename="test-node"/></Profiler>);
+            await screen.findByText('burst 11', {}, {timeout: 2000});
+            // Twelve chunks, a few renders: the lines of each tick at once.
+            expect(commits).toBeLessThan(12);
         });
     });
 });
