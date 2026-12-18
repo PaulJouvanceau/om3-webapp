@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
 import {
+  forgetEndedOrchestrations,
   SUCCESS_LINGER_MS,
   followRunningOrchestrations,
   observeOrchestration,
@@ -37,6 +38,7 @@ function serve(route: (url: string) => Promise<Response> | undefined) {
 }
 
 beforeEach(() => {
+  forgetEndedOrchestrations();
   resetClusterStatus();
   useActionTracker.setState({ tracked: [] });
 });

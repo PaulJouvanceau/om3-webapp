@@ -474,7 +474,12 @@ export function parseDesign(text: string, start: DesignSection[] = designStart()
     if (key === "type" && section.group !== undefined && !NEEDS_GROUPS.includes(section.group)) {
       section.type = value;
     } else if (!KEPT_KEYS.includes(`${section.name}.${key}`)) {
-      section.entries.push({ key, value });
+      // Set again, in the section or in another of its name: the last value, where the key
+      // was first, as om reads it. Two entries were a change the design had not made,
+      // the first value written back over the one om read.
+      const earlier = section.entries.find((e) => e.key === key);
+      if (earlier) earlier.value = value;
+      else section.entries.push({ key, value });
     }
   }
   return sections;

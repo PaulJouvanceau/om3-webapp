@@ -125,6 +125,9 @@ export const useActionTracker = create<TrackerState>((set) => ({
   tracked: [],
   watching: 0,
   dismiss: (id) => {
+    // Dismissed running, its monitors still say it: followed no more, not brought back.
+    const dismissed = useActionTracker.getState().tracked.find((t) => t.id === id);
+    if (dismissed?.followedId !== undefined) rememberEnded(dismissed.followedId);
     set((s) => ({ tracked: s.tracked.filter((t) => t.id !== id) }));
   },
   clearEnded: () => {
@@ -133,11 +136,24 @@ export const useActionTracker = create<TrackerState>((set) => ({
 }));
 
 /**
- * The orchestrations seen ended, by their id: a monitor still saying one a moment
- * after its end, or after it was dismissed, follows it no more (observeMonitors).
+ * The orchestrations seen ended, or dismissed, by their id: a monitor still saying
+ * one a moment after its end or its dismissal, the list of those running read as
+ * the stream opens again, follows it no more (observeMonitors,
+ * followRunningOrchestrations, observeOrchestration).
  */
 const endedIds = new Set<string>();
 const MAX_ENDED_IDS = 1000;
+
+/** Forgets the orchestrations seen ended or dismissed: a tray started anew, as each test starts it. */
+export function forgetEndedOrchestrations() {
+  endedIds.clear();
+}
+
+function rememberEnded(orchestrationId: string) {
+  endedIds.add(orchestrationId);
+  // The oldest forgotten: their monitors long done with them.
+  if (endedIds.size > MAX_ENDED_IDS) endedIds.delete(endedIds.values().next().value as string);
+}
 
 const update = (id: string, change: Partial<Tracked>) => {
   useActionTracker.setState((s) => ({
@@ -145,9 +161,7 @@ const update = (id: string, change: Partial<Tracked>) => {
   }));
   if (change.state !== undefined && change.state !== "running") {
     const ended = useActionTracker.getState().tracked.find((t) => t.id === id);
-    if (ended?.followedId !== undefined) endedIds.add(ended.followedId);
-    // The oldest forgotten: their monitors long done with them.
-    if (endedIds.size > MAX_ENDED_IDS) endedIds.delete(endedIds.values().next().value as string);
+    if (ended?.followedId !== undefined) rememberEnded(ended.followedId);
   }
 };
 
@@ -947,7 +961,7 @@ export function observeOrchestration(kind: string, event: OrchestrationEvent) {
   const action = expectAction(event.expect ?? event.global_expect);
   const subject = event.path || event.node || "";
   if (kind.endsWith("OrchestrationAccepted")) {
-    if (!seen) follow({ orchestrationId, action, subject, node: event.node, path: event.path });
+    if (!seen && !endedIds.has(orchestrationId)) follow({ orchestrationId, action, subject, node: event.node, path: event.path });
     return;
   }
   if (kind.endsWith("OrchestrationRefused")) {
@@ -1010,7 +1024,7 @@ export async function followRunningOrchestrations() {
       items?: (OrchestrationItem & { node?: string; path?: string; expect?: string; started_at?: string })[];
     };
     for (const item of body.items ?? []) {
-      if (!item.orchestration_id || item.state !== "running" || followed(item.orchestration_id)) continue;
+      if (!item.orchestration_id || item.state !== "running" || endedIds.has(item.orchestration_id) || followed(item.orchestration_id)) continue;
       const started = item.started_at ? Date.parse(item.started_at) : NaN;
       follow({
         orchestrationId: item.orchestration_id,

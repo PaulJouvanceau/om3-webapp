@@ -214,6 +214,26 @@ describe("object design", () => {
     ["ab ;cd", "ab ;cd"],
   ];
 
+  // Each as om3 (util/ini, the options of xconfig) reads it, checked against it.
+  test("a key set twice, in its section or in another of its name: its last value, where it was first; no change made", () => {
+    const text = "[DEFAULT]\nnodes = a\nnodes = b\n[fs#1]\ntype = flag\n[DEFAULT]\nnodes = c\norchestrate = ha\n[app#1]\nstart = x\n  more\nstart = y\nenv@n1 = a\nenv@n1 = b\nenv = c\nEnv = d\n";
+    const design = parseDesign(text);
+    expect(design.find((s) => s.name === "DEFAULT")?.entries).toEqual([
+      { key: "nodes", value: "c" },
+      { key: "orchestrate", value: "ha" },
+    ]);
+    // A value continued, then set again: the last; a scoped key apart from its unscoped one; the case its own.
+    expect(design.find((s) => s.name === "app#1")?.entries).toEqual([
+      { key: "start", value: "y" },
+      { key: "env@n1", value: "b" },
+      { key: "env", value: "c" },
+      { key: "Env", value: "d" },
+    ]);
+    expect(design.filter((s) => s.name === "DEFAULT")).toHaveLength(1);
+    // Nothing changed: nothing set, the first value not written back.
+    expect(designChanges(design, parseDesign(text))).toEqual({ set: [], unset: [], delete: [] });
+  });
+
   test("a file read as a design and written back: a command, a password with a \"#\" or a \";\" not cut", () => {
     const text = "[task#1]\ncommand = sh -c 'a ; b'\n\n[app#1]\nstart = echo x #y\nsecret = ab ;cd\n";
     const design = parseDesign(text);
