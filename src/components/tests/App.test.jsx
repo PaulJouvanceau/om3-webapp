@@ -31,7 +31,14 @@ vi.mock('../../app/record-history', async (importOriginal) => ({
 vi.mock('../NavBar', () => ({default: ({anchor}) => <div data-testid="navbar">NavBar{anchor}</div>}));
 // The menu's reads: whether they are let run (enabled) is what the tests look at.
 const {mockSidebarState} = vi.hoisted(() => ({mockSidebarState: vi.fn(() => ({}))}));
-vi.mock('../../hooks/useSidebarAlerts', () => ({useSidebarState: mockSidebarState, useSidebarAlertsOf: () => ({})}));
+vi.mock('../../hooks/useSidebarAlerts', () => ({
+    MenuStateFeed: ({enabled}) => {
+        mockSidebarState({enabled});
+        return null;
+    },
+    useMenuAlerts: () => ({}),
+    useAssistantStatus: () => ({}),
+}));
 // The configuration of the cluster, the menu reading its agent: none.
 vi.mock('../../hooks/useClusterConfig.js', () => ({default: () => ({clusterId: '', clusterName: '', agentUrl: '', loaded: false})}));
 vi.mock('../ClusterView', () => ({default: () => <div data-testid="cluster">ClusterView</div>}));

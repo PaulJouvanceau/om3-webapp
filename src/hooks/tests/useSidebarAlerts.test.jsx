@@ -1,6 +1,8 @@
-import {renderHook, act} from '@testing-library/react';
+import {render, renderHook, act} from '@testing-library/react';
 import {describe, test, expect, beforeEach, afterEach, vi} from 'vitest';
 import useSidebarAlerts, {
+    MenuStateFeed,
+    slicesOf,
     useMenuState,
     applySidebarEvent,
     objectsAlert,
@@ -169,6 +171,18 @@ describe('the cluster configuration', () => {
         expect(ofClusterNodes(byNode, state.clusterConfig)).toEqual({n1: {}});
         // The configuration not read: all of them.
         expect(ofClusterNodes(byNode, null)).toBe(byNode);
+    });
+});
+
+describe('slicesOf', () => {
+    test('the maps each event changes: a monitor of a vol its children, of another none; the cluster configuration the maps by node too', () => {
+        expect(slicesOf('DaemonHeartbeatUpdated', {node: 'n1'})).toEqual(['heartbeatStatus']);
+        expect(slicesOf('ObjectDeleted', {path: 'a'})).toEqual(['objects', 'volChildren']);
+        expect(slicesOf('InstanceMonitorUpdated', {path: 'ns/vol/v', node: 'n1'})).toEqual(['volChildren']);
+        expect(slicesOf('InstanceMonitorDeleted', {labels: {path: 'ns/vol/v', node: 'n1'}})).toEqual(['volChildren']);
+        expect(slicesOf('InstanceMonitorUpdated', {path: 'ns/svc/a', node: 'n1'})).toEqual([]);
+        expect(slicesOf('ClusterConfigUpdated', {})).toEqual(['clusterConfig', 'nodeStatus', 'nodeAgent', 'heartbeatStatus', 'nodeConfig']);
+        expect(slicesOf('NodeMonitorUpdated', {node: 'n1'})).toEqual([]);
     });
 });
 
@@ -345,6 +359,64 @@ describe('useSidebarAlerts', () => {
         });
         await flush();
         expect(result.current['objects-any'].alert).toBeNull();
+    });
+
+    test('a flush copies the maps its events changed only: a heartbeat beating, the objects and the alerts the same objects', async () => {
+        renderHook(() => useSidebarAlerts());
+        act(() => {
+            sources[0].emit('ObjectStatusUpdated', {path: 'ns/svc/a', object_status: {avail: 'down'}});
+            sources[0].emit('NodeStatusUpdated', {node: 'n1', node_status: {}});
+            sources[0].emit('DaemonHeartbeatUpdated', {node: 'n1', heartbeat: {streams: [{state: 'running', peer: {n2: {is_beating: true}}}]}});
+        });
+        await flush();
+        const before = useMenuState.getState();
+        expect(before.alerts['objects-any'].alert).toEqual({level: 'down', text: '1 object down'});
+
+        act(() => {
+            sources[0].emit('DaemonHeartbeatUpdated', {node: 'n1', heartbeat: {streams: [{state: 'running', peer: {n2: {is_beating: true, last_at: 'now'}}}]}});
+        });
+        await flush();
+        const after = useMenuState.getState();
+        expect(after.heartbeatStatus).not.toBe(before.heartbeatStatus);
+        expect(after.heartbeatStatus.n1.streams[0].peer.n2.last_at).toBe('now');
+        for (const slice of ['objects', 'nodeStatus', 'nodeAgent', 'volChildren', 'nodeConfig', 'clusterConfig']) {
+            expect(after[slice]).toBe(before[slice]);
+        }
+        // The links still up: the alerts said the same, the same object, the menu not rendered again.
+        expect(after.alerts).toBe(before.alerts);
+
+        // The monitor of a svc instance: its orchestration only, no map changed, none published.
+        act(() => {
+            sources[0].emit('InstanceMonitorUpdated', {path: 'ns/svc/a', node: 'n1', instance_monitor: {global_expect: 'started'}});
+        });
+        await flush();
+        expect(useMenuState.getState()).toBe(after);
+        expect(observeMonitors).toHaveBeenLastCalledWith([expect.objectContaining({path: 'ns/svc/a', globalExpect: 'started'})]);
+
+        act(() => {
+            sources[0].emit('ObjectStatusUpdated', {path: 'ns/svc/a', object_status: {avail: 'up'}});
+        });
+        await flush();
+        expect(useMenuState.getState().objects).not.toBe(after.objects);
+        expect(useMenuState.getState().heartbeatStatus).toBe(after.heartbeatStatus);
+        expect(useMenuState.getState().alerts['objects-any'].alert).toBeNull();
+    });
+
+    test('the menu state fed by a component of its own, the one rendering it not rendered again by its events', async () => {
+        let renders = 0;
+        const Shell = () => {
+            renders += 1;
+            return <MenuStateFeed enabled/>;
+        };
+        render(<Shell/>);
+        const initial = renders;
+        act(() => {
+            sources[0].emit('ObjectStatusUpdated', {path: 'ns/svc/a', object_status: {avail: 'up'}});
+            sources[0].emit('DaemonHeartbeatUpdated', {node: 'n1', heartbeat: {streams: []}});
+        });
+        await flush();
+        expect(useMenuState.getState().objects['ns/svc/a']).toEqual({avail: 'up'});
+        expect(renders).toBe(initial);
     });
 
     test('shares the configuration of the cluster its stream replays, live', async () => {
