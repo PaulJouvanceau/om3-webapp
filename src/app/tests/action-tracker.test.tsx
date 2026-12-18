@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ARRIVAL_SHOWN_MS, ActionTray, formatDuration } from "../ActionTray";
 import {
+  forgetEndedOrchestrations,
   type Tracked,
   END_CHECK_MS,
   END_EVENT_GRACE_MS,
@@ -89,6 +90,7 @@ const reads = () =>
   vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url)).filter((url) => !url.startsWith("/api/cluster/status"));
 
 beforeEach(() => {
+  forgetEndedOrchestrations();
   resetClusterStatus();
   useActionTracker.setState({ tracked: [], watching: 0 });
 });
@@ -760,6 +762,29 @@ describe("the orchestrations the monitors run, whoever reads", () => {
       monitor(ended, { path: "ns/svc/s2", globalExpect: "stopped" }),
     ]);
     expect(tracked()).toEqual([expect.objectContaining({ action: "drain", subject: "dev3n2", node: "dev3n2", followedId: id, state: "running" })]);
+  });
+
+  test("one dismissed while it runs: brought back neither by its monitors, nor the list read again, nor an event", async () => {
+    const id = "cccccccc-0000-0000-0000-000000000007";
+    const other = "cccccccc-0000-0000-0000-000000000008";
+    const refuse = forbidden();
+    globalThis.fetch = vi.fn((url: string) =>
+      url.includes("orchestration?state=running")
+        ? json(200, { items: [{ orchestration_id: id, state: "running", node: "dev3n1", path: "ns/svc/s1", expect: "started" }] })
+        : refuse(url),
+    ) as unknown as typeof fetch;
+    observeMonitors([monitor(id)]);
+    expect(tracked()).toHaveLength(1);
+    useActionTracker.getState().dismiss(tracked()[0]!.id);
+    expect(tracked()).toEqual([]);
+    // The stream of the menu flushing, its monitors still saying it; reopened, the list read; its event replayed.
+    observeMonitors([monitor(id), monitor(id, { node: "dev3n2" })]);
+    await followRunningOrchestrations();
+    observeOrchestration("ObjectOrchestrationAccepted", { id, node: "dev3n1", path: "ns/svc/s1", global_expect: "started" });
+    expect(tracked()).toEqual([]);
+    // Another, followed as before.
+    observeMonitors([monitor(id), monitor(other, { path: "ns/svc/s2" })]);
+    expect(tracked()).toEqual([expect.objectContaining({ followedId: other, subject: "ns/svc/s2", state: "running" })]);
   });
 
   test("its reads refused, running until its end event says how it went", async () => {
