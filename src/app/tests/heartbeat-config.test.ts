@@ -29,9 +29,9 @@ describe("heartbeat config", () => {
     expect(sectionValues(null)).toEqual({});
   });
 
-  test("an inline comment no part of the value, as om3 reads it", () => {
-    const original = sectionValues("[hb#1]\ntype = unicast # lab\naddr@n1 = 10.0.0.1 ; n1 side\nport = 10011\n");
-    expect(original).toEqual({ type: "unicast", "addr@n1": "10.0.0.1", port: "10011" });
+  test("a '#' or a ';' after a value its own, as om3 reads it: no inline comment", () => {
+    const original = sectionValues("[hb#1]\ntype = unicast\nsecret = ab ;cd #ef\naddr@n1 = 10.0.0.1\nport = 10011\n");
+    expect(original).toEqual({ type: "unicast", secret: "ab ;cd #ef", "addr@n1": "10.0.0.1", port: "10011" });
     expect(hbOps("hb#1", original, { ...original, "addr@n1": "10.0.0.9" }).set).toEqual(["hb#1.addr@n1=10.0.0.9"]);
   });
 

@@ -119,12 +119,12 @@ describe("network config", () => {
     expect(bodyOps("seg", "", "x y").invalid).toEqual(["x y"]);
   });
 
-  test("an inline comment no part of the value, as om3 reads it: an edit of the value sets it alone", () => {
+  test("a '#' or a ';' after a value its own, as om3 reads it: no inline comment; in backquotes, up to the last", () => {
     const before = "type = lan\ndev = eth1 # the uplink\nnetwork = `10.0.0.0/24` # lab";
-    expect(parseBody(before).values).toEqual({ type: "lan", dev: "eth1", network: "10.0.0.0/24" });
-    expect(bodyOps("seg", before, before.replace("eth1", "bond0"))).toEqual({ set: ["network#seg.dev=bond0"], unset: [], invalid: [] });
-    // The comment alone changed: the value the same, nothing set.
-    expect(bodyOps("seg", before, before.replace("the uplink", "uplink")).set).toEqual([]);
+    expect(parseBody(before).values).toEqual({ type: "lan", dev: "eth1 # the uplink", network: "10.0.0.0/24" });
+    expect(bodyOps("seg", before, before.replace("eth1 # the uplink", "bond0"))).toEqual({ set: ["network#seg.dev=bond0"], unset: [], invalid: [] });
+    // After the backquotes: not the value's, its change nothing set.
+    expect(bodyOps("seg", before, before.replace("# lab", "# lab2")).set).toEqual([]);
   });
 
   test("a value continued on the lines under its key, as om3 reads one: its lines, their indent kept", () => {

@@ -195,11 +195,11 @@ describe("object design", () => {
     ]);
   });
 
-  // Each written by writeValue, created on a cluster, and read back by the daemon
-  // (om config get) as the value, but the last, which no quoting can hold.
+  // Each written by writeValue, read back by om3 (util/ini, the options of xconfig)
+  // as the value: a "#" or a ";" the value's, no quoting for them since 3.0.0-rc78.
   const VALUES: [string, string][] = [
-    ['sh -c "a ; b"', '`sh -c "a ; b"`'],
-    ["echo done # not a comment", "`echo done # not a comment`"],
+    ['sh -c "a ; b"', 'sh -c "a ; b"'],
+    ["echo done # not a comment", "echo done # not a comment"],
     ['"quoted"', '`"quoted"`'],
     ["'single'", `"'single'"`],
     ["  leading space", '"  leading space"'],
@@ -207,11 +207,24 @@ describe("object design", () => {
     ["ends with backslash\\", '"ends with backslash\\"'],
     ["multi\n    indented\n        deeper", "multi\n    indented\n        deeper"],
     ["line1\nline2", "`line1\nline2`"],
-    ['back`tick and " # too', '"""back`tick and " # too"""'],
+    ['back`tick and " # too', 'back`tick and " # too'],
     ["", ""],
     ["a;b#c", "a;b#c"],
-    ["x ;y", "`x ;y`"],
+    ["x ;y", "x ;y"],
+    ["ab ;cd", "ab ;cd"],
   ];
+
+  test("a file read as a design and written back: a command, a password with a \"#\" or a \";\" not cut", () => {
+    const text = "[task#1]\ncommand = sh -c 'a ; b'\n\n[app#1]\nstart = echo x #y\nsecret = ab ;cd\n";
+    const design = parseDesign(text);
+    const app = design.find((s) => s.name === "app#1");
+    expect(design.find((s) => s.name === "task#1")?.entries).toEqual([{ key: "command", value: "sh -c 'a ; b'" }]);
+    expect(app?.entries).toEqual([{ key: "start", value: "echo x #y" }, { key: "secret", value: "ab ;cd" }]);
+    expect(designText(design)).toContain("command = sh -c 'a ; b'\n");
+    expect(designText(design)).toContain("start = echo x #y\nsecret = ab ;cd\n");
+    // Read back, the same design.
+    expect(parseDesign(designText(design))).toEqual(design);
+  });
 
   test("a value written as om writes it: the least quoted that om reads back as the value", () => {
     for (const [value, written] of VALUES) {
@@ -219,13 +232,14 @@ describe("object design", () => {
       const [first, ...more] = written.split("\n");
       expect(readValue(first as string, [...more, ""])).toEqual({ value, taken: more.length });
     }
-    // None reads back: as is, om reading it cut at its comment.
-    expect(writeValue('all """ ` " # kinds')).toBe('all """ ` " # kinds');
+    // None reads back, its leading spaces trimmed as is, every quote taken: as is.
+    expect(writeValue('  all """ ` " kinds')).toBe('  all """ ` " kinds');
   });
 
-  test("a value read as om reads it: comments, quotes, continuations", () => {
-    expect(readValue(" a # b", [])).toEqual({ value: "a", taken: 0 });
-    expect(readValue(' "a ; b"', [])).toEqual({ value: '"a', taken: 0 });
+  test("a value read as om reads it: a \"#\" or a \";\" its own, quotes, continuations", () => {
+    expect(readValue(" a # b", [])).toEqual({ value: "a # b", taken: 0 });
+    expect(readValue(' "a ; b"', [])).toEqual({ value: "a ; b", taken: 0 });
+    expect(readValue(" sh -c 'a ; b'", [])).toEqual({ value: "sh -c 'a ; b'", taken: 0 });
     expect(readValue(" 'x'", [])).toEqual({ value: "x", taken: 0 });
     expect(readValue(" `a\nb` ignored", [])).toEqual({ value: "a\nb", taken: 0 });
     expect(readValue(" `open", ["middle", "close` after", "next = 1"])).toEqual({ value: "open\nmiddle\nclose", taken: 2 });

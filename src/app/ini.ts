@@ -23,10 +23,11 @@ export const surrounded = (s: string, quote: string): boolean =>
 
 /**
  * The value of a key line, what follows its `=`, as om3 reads it (readValue, with
- * SpaceBeforeInlineComment): quoted by "\"\"\"" or a backquote, what they enclose;
- * else up to an inline comment, a `#` or a `;` after a space, the comment left out;
- * then a pair of single or double quotes around it stripped. A value continued by a
- * backslash, or a quote not closed on its line, as written: none read here.
+ * IgnoreInlineComment): quoted by "\"\"\"" or a backquote, what they enclose; else
+ * the line trimmed, a pair of single or double quotes around it stripped. A "#" or
+ * a ";" in it is the value's: om3 reads no inline comment since 3.0.0-rc78, a
+ * comment is a line of its own. A value continued by a backslash, or a quote not
+ * closed on its line, as written: none read here.
  */
 export function lineValue(raw: string): string {
   const line = trimStart(raw);
@@ -38,15 +39,7 @@ export function lineValue(raw: string): string {
   }
   const value = trimEnd(line);
   if (value.endsWith("\\")) return value;
-  const bare = uncommented(value);
-  return surrounded(bare, "'") || surrounded(bare, '"') ? bare.slice(1, -1) : bare;
-}
-
-/** A value trimmed, up to its inline comment: " #" first, " ;" only when there is none, as om3 looks for them. */
-function uncommented(value: string): string {
-  let comment = value.indexOf(" #");
-  if (comment < 0) comment = value.indexOf(" ;");
-  return comment >= 0 ? trimEnd(value.slice(0, comment)) : value;
+  return surrounded(value, "'") || surrounded(value, '"') ? value.slice(1, -1) : value;
 }
 
 /**
@@ -69,8 +62,7 @@ function valueSpan(rest: string): "indented" | "backslash" | "none" | { quote: s
   const value = trimEnd(line);
   if (value.endsWith("\\")) return "backslash";
   // Between a pair of quotes: the value on its line alone.
-  const bare = uncommented(value);
-  return surrounded(bare, "'") || surrounded(bare, '"') ? "none" : "indented";
+  return surrounded(value, "'") || surrounded(value, '"') ? "none" : "indented";
 }
 
 /** What a line of a file is, as om3 reads it: a section header, its name; a key line, its key; or neither. */

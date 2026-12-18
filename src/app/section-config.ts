@@ -175,8 +175,8 @@ export function sectionBody(section: string | null): string {
 }
 
 /**
- * The keys of a body and their values, as om3 reads them (lineValue): an inline
- * comment not in the value; the lines that are none, blank and comments aside. A value
+ * The keys of a body and their values, as om3 reads them (lineValue): a "#" or a
+ * ";" after a value its own; the lines that are none, blank and comments aside. A value
  * continued on the lines under its key holds them, one a line.
  */
 export function parseBody(body: string): { values: SectionValues; invalid: string[] } {
