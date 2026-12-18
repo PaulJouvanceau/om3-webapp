@@ -863,7 +863,7 @@ const CreateObject = ({onClose, defaultKind = "svc", defaultNamespace = "root", 
                         {commentsDropped && <Alert tone="info">{t("createObject.commentsDropped")}</Alert>}
                         {/* Kept while the text is shown: back to the design, its section and choices as left. */}
                         <div hidden={view !== "design"}>
-                            <ObjectDesigner kind={kind} namespace={namespace.trim()} sections={design} onChange={editDesign} keywordsUrl={keywordsUrl} isRoot={isRoot} showRoot={showRoot} onShowRoot={setShowRoot}/>
+                            <ObjectDesigner kind={kind} namespace={namespace.trim()} sections={design} onChange={editDesign} keywordsUrl={keywordsUrl} isRoot={isRoot} showRoot={showRoot} onShowRoot={setShowRoot} active={view === "design"}/>
                         </div>
                         {view === "text" && (
                             <ConfigDropZone value={config} onChange={setConfig} onFile={(file) => readFile(file, setConfig)} fileName={fileName}/>

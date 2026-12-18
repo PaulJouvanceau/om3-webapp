@@ -582,6 +582,31 @@ describe('CreateObject', () => {
             await screen.findByRole('navigation', {name: 'Sections'});
         };
 
+        test('a draft restored in the text: the designer hidden adds nothing to it, its text kept as typed; shown, it does', async () => {
+            sessionStorage.clear();
+            const first = open({draftKey: 'draft-text', defaultNamespace: 'ns1'});
+            type('Name', 'db');
+            next();
+            next();
+            await screen.findByRole('navigation', {name: 'Sections'});
+            view('text');
+            // A resource short of a keyword it requires (mnt), a comment the design would drop.
+            const typed = '# mine\n[DEFAULT]\nnodes = n1\n\n[fs#1]\ntype = flag\n';
+            fireEvent.change(screen.getByLabelText('Configuration'), {target: {value: typed}});
+            first.unmount();
+            open({draftKey: 'draft-text', defaultNamespace: 'ns1'});
+            // Its keywords read by the designer hidden: the text left as it is.
+            await waitFor(() => expect(requests.some((r) => r.url.endsWith('/config/keywords?driver=fs.flag'))).toBe(true));
+            await act(async () => {});
+            expect(screen.getByLabelText('Configuration')).toHaveValue(typed);
+            expect(screen.queryByText('Comments are not kept by the design: they are dropped from the configuration.')).toBeNull();
+            // The design shown: the keyword it requires there to fill in.
+            view('design');
+            await screen.findByRole('navigation', {name: 'Sections'});
+            view('text');
+            await waitFor(() => expect(screen.getByLabelText('Configuration').value).toMatch(/\[fs#1\]\ntype = flag\nmnt = \n/));
+        });
+
         test('a resource written in the text, its keywords read for the design: its choices there, back in the design', async () => {
             answers['GET /api/object/path/ns1/svc/db/config/keywords?driver=ip.netns'] = {status: 200, text: JSON.stringify({
                 items: [

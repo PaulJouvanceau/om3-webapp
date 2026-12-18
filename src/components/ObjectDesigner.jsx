@@ -940,7 +940,7 @@ export function DesignViewToggle({view, onView, showRoot = false, onShowRoot, cl
  * its checkbox where the caller puts it. `namespace`, the one of the object, whose
  * claims say the networks offered to who is not root.
  */
-export function ObjectDesigner({kind, namespace = "", sections, onChange, keywordsUrl, isRoot = false, showRoot: shownRoot, onShowRoot}) {
+export function ObjectDesigner({kind, namespace = "", sections, onChange, keywordsUrl, isRoot = false, showRoot: shownRoot, onShowRoot, active = true}) {
     const {t, i18n} = useTranslation();
     const ids = useId();
     const [selected, setSelected] = useState(sections[0]?.name ?? "DEFAULT");
@@ -1087,8 +1087,11 @@ export function ObjectDesigner({kind, namespace = "", sections, onChange, keywor
     }, [keywordsUrl, driversThere]);
 
     // The keywords a section requires, there as soon as its driver's are read: a section
-    // added, or brought back from a file without them.
+    // added, or brought back from a file without them. Not while hidden (`active` false),
+    // the text shown in its place: its keys added then rewrote the text as it was read,
+    // its comments gone, a key deleted there set again empty. Shown again, they are added.
     useEffect(() => {
+        if (!active) return;
         let changed = false;
         const next = sections.map((s) => {
             const items = keywords[s.group ? `${s.group}.${s.type}` : "DEFAULT"];
@@ -1100,7 +1103,7 @@ export function ObjectDesigner({kind, namespace = "", sections, onChange, keywor
         });
         if (changed) onChange(next);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [keywords, sections]);
+    }, [keywords, sections, active]);
 
     const section = sections.find((s) => s.name === selected) ?? sections[0];
     const driverOf = (s) => (s.group ? `${s.group}.${s.type}` : "DEFAULT");
