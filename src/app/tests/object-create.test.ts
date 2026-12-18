@@ -117,6 +117,23 @@ describe("withId", () => {
   test("a configuration without a DEFAULT section gets one first", () => {
     expect(withId("[fs#1]\ntype = flag\n", "abc")).toBe("[DEFAULT]\nid = abc\n\n[fs#1]\ntype = flag\n");
   });
+
+  test("an indented id = … continuing the value of another key is that value's: kept, the id replaced", () => {
+    const config = "[DEFAULT]\nid = old\ncomment = the first line\n    id = 42, a line of it\nnodes = *\n";
+    expect(withId(config, "new")).toBe("[DEFAULT]\nid = new\ncomment = the first line\n    id = 42, a line of it\nnodes = *\n");
+  });
+
+  test("an id = … in a value quoted over several lines, or continued by a backslash: kept", () => {
+    const quoted = '[DEFAULT]\nid = old\nscript = """\nid = 42\n"""\n';
+    expect(withId(quoted, "new")).toBe('[DEFAULT]\nid = new\nscript = """\nid = 42\n"""\n');
+    const backslash = "[DEFAULT]\nid = old\ncmd = run \\\nid = 42\n";
+    expect(withId(backslash, "new")).toBe("[DEFAULT]\nid = new\ncmd = run \\\nid = 42\n");
+  });
+
+  test("an indented id = … under no key, a blank line or the header above it: its key line, replaced", () => {
+    expect(withId("[DEFAULT]\n  id = old\nnodes = *\n", "new")).toBe("[DEFAULT]\nid = new\nnodes = *\n");
+    expect(withId("[DEFAULT]\nnodes = *\n\n  id = old\n", "new")).toBe("[DEFAULT]\nid = new\nnodes = *\n\n");
+  });
 });
 
 describe("newId", () => {

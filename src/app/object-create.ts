@@ -5,7 +5,7 @@
  * `core/naming/path.go` and `core/oxcmd/object_create.go`.
  */
 
-import { sectionHeaders } from "./ini";
+import { lineKeys, sectionHeaders } from "./ini";
 
 /**
  * The kinds one creates: the cluster object exists with the cluster. A store is
@@ -131,12 +131,12 @@ export function storeKey(path: string): string {
   return ns === "root" ? "/" : `${ns}/`;
 }
 
-const ID_LINE = /^\s*id\s*=/;
-
 /**
  * The configuration with `id` set to `id` in its DEFAULT section, as om gives each
  * new object an id of its own: the one of a copied object goes. A configuration
- * without a DEFAULT section gets one, first.
+ * without a DEFAULT section gets one, first. Its id lines are its key lines of the key
+ * id, as om3 reads them (lineKeys): an indented "id = …" continuing the value of
+ * another key, a line of a script say, is that value's, kept.
  */
 export function withId(config: string, id: string): string {
   const lines = config.split("\n");
@@ -148,7 +148,8 @@ export function withId(config: string, id: string): string {
   }
   let end = headers.findIndex((name, i) => i > at && name !== null);
   if (end === -1) end = lines.length;
-  const kept = lines.filter((line, i) => i <= at || i >= end || !ID_LINE.test(line));
+  const keys = lineKeys(lines);
+  const kept = lines.filter((_, i) => i <= at || i >= end || keys[i] !== "id");
   kept.splice(at + 1, 0, `id = ${id}`);
   return kept.join("\n");
 }
