@@ -16,6 +16,45 @@ export const isRenewalRefused = (error: unknown): boolean =>
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** How long the provider is given to say it answers, its discovery document read (providerAnswers). */
+export const PROVIDER_PROBE_MS = 5000;
+
+/**
+ * Whether the provider answers: its discovery document (`url`) read, as the webapp
+ * reads it, no redirect followed.
+ */
+export async function providerAnswers(url: string | undefined): Promise<boolean> {
+  if (!url) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROVIDER_PROBE_MS);
+  try {
+    const response = await fetch(url, { redirect: "error", cache: "no-store", signal: controller.signal });
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A renewal failed as the network fails, the request not sent or its answer not
+ * read (fetch's TypeError), while the provider answers: refused, the answer not
+ * readable. authentik answers a refresh token it refuses (invalid_grant: expired,
+ * revoked, spent) without the CORS headers its other answers have: the browser
+ * hides it, fetch fails as if the provider were down. Taken for the network, the
+ * session was kept, renewed again and again, its expired token refused by the
+ * daemon for good, the sign-in never asked. A timeout (ErrorTimeout) is not one.
+ */
+async function unmasked(error: unknown, discovery: string | undefined): Promise<unknown> {
+  if (isRenewalRefused(error) || (error as { name?: string } | null)?.name !== "TypeError") return error;
+  if (!(await providerAnswers(discovery))) return error;
+  return Object.assign(new Error("renewal refused by the provider, its answer not readable (no CORS headers)"), {
+    error: "refused_unreadable",
+    cause: error,
+  });
+}
+
 /** Runs `fn` under the lock every tab of the browser shares; without Web Locks, as is. */
 const acrossTabs = async <T>(fn: () => Promise<T>): Promise<T> => {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
@@ -43,7 +82,9 @@ const acrossTabs = async <T>(fn: () => Promise<T>): Promise<T> => {
  *
  * A renewal failing for want of an answer, a network error or a timeout, is tried
  * once more before it fails: only the provider refusing it, which says why
- * (`error`), ends the session at once.
+ * (`error`), ends the session at once. Failing again as the network fails while
+ * the provider answers, it is refused, its answer unreadable (unmasked): the
+ * session over too.
  */
 export function serializeSilentRenew(userManager: UserManager): UserManager {
   if (typeof userManager?.signinSilent !== "function") return userManager;
@@ -59,13 +100,20 @@ export function serializeSilentRenew(userManager: UserManager): UserManager {
     user !== null && before !== null && !user.expired && user.refresh_token !== before.refresh_token;
   let running: Promise<User | null> | null = null;
 
+  // The discovery document of the provider, read to tell it down from refusing unreadably.
+  const discovery = (userManager as { settings?: { metadataUrl?: string } }).settings?.metadataUrl;
+
   const attempt = async (args?: Parameters<UserManager["signinSilent"]>[0]) => {
     try {
       return await renew(args);
     } catch (error) {
       if (isRenewalRefused(error)) throw error;
       await wait(RENEW_RETRY_MS);
-      return await renew(args);
+      try {
+        return await renew(args);
+      } catch (again) {
+        throw await unmasked(again, discovery);
+      }
     }
   };
 

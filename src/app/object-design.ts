@@ -354,8 +354,9 @@ const surrounded = (s: string, quote: string) =>
  * how many of the following lines it took.
  *
  * In backticks or triple quotes, it is as written, on several lines if they close
- * below. Otherwise a ` #` or a ` ;` starts a comment, the spaces around it go, and
- * one pair of quotes around it too; a trailing backslash continues it on the next
+ * below. Otherwise the spaces around it go, and one pair of quotes around it all
+ * too, a `#` or a `;` in it the value's (no inline comment, as om3 reads it since
+ * 3.0.0-rc78: a comment is a line of its own); a trailing backslash continues it on the next
  * line, joined, and the lines below starting with a space or a tab continue it,
  * their indentation kept.
  */
@@ -388,7 +389,7 @@ export function readValue(rest: string, following: readonly string[]): { value: 
     // Never closed: om refuses the file.
     return { value, taken: following.length };
   }
-  let seg = line.trimEnd();
+  const seg = line.trimEnd();
   if (seg.endsWith("\\")) {
     let value = seg.slice(0, -1);
     let taken = 0;
@@ -402,9 +403,8 @@ export function readValue(rest: string, following: readonly string[]): { value: 
     }
     return { value, taken };
   }
-  let comment = seg.indexOf(" #");
-  if (comment === -1) comment = seg.indexOf(" ;");
-  if (comment > -1) seg = seg.slice(0, comment).trimEnd();
+  // A "#" or a ";" is the value's, as om3 reads it since 3.0.0-rc78 (IgnoreInlineComment):
+  // a comment is a line of its own, sh -c 'a ; b' no command cut at its ";".
   if (surrounded(seg, "'") || surrounded(seg, '"')) return { value: seg.slice(1, -1), taken: 0 };
   return terminated ? continued(seg) : { value: seg, taken: 0 };
 }

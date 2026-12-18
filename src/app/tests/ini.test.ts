@@ -2,23 +2,26 @@ import { describe, expect, test } from "vitest";
 import { lineValue, sectionHeaders } from "../ini";
 
 describe("a value as om3 reads it", () => {
-  test("an inline comment, after a space, left out; a '#' or a ';' in a word kept", () => {
-    expect(lineValue(" rw # tuned")).toBe("rw");
-    expect(lineValue("rw,noatime ; tuned")).toBe("rw,noatime");
+  // Each as om3 (util/ini, the options of xconfig) reads it, checked against it.
+  test("a '#' or a ';' the value's, after a space too: no inline comment since om3 3.0.0-rc78", () => {
+    expect(lineValue(" rw # tuned")).toBe("rw # tuned");
+    expect(lineValue("rw,noatime ; tuned")).toBe("rw,noatime ; tuned");
     expect(lineValue("a#b;c")).toBe("a#b;c");
     expect(lineValue("http://h/p#frag")).toBe("http://h/p#frag");
-    // A tab no space: no comment.
     expect(lineValue("a\t# b")).toBe("a\t# b");
-    // " #" first, " ;" only without one, as om3 looks for them.
-    expect(lineValue("a ;b #c")).toBe("a ;b");
-    // Right after the "=", no space before it once the value trimmed: the value, as om3 reads it.
+    expect(lineValue("a ;b #c")).toBe("a ;b #c");
     expect(lineValue("  # not a comment")).toBe("# not a comment");
+    // A command, a password: not cut.
+    expect(lineValue(" sh -c 'a ; b'")).toBe("sh -c 'a ; b'");
+    expect(lineValue(" ab ;cd")).toBe("ab ;cd");
   });
 
-  test("quoted: a backquote or triple quotes enclosing it, a comment marker inside kept; a pair of quotes stripped", () => {
+  test("quoted: a backquote or triple quotes enclosing it, up to the last; a pair of quotes around it all stripped", () => {
     expect(lineValue("`a # b` # c")).toBe("a # b");
     expect(lineValue('"""a ; b"""')).toBe("a ; b");
-    expect(lineValue("\"a b\" # c")).toBe("a b");
+    expect(lineValue('"a ; b"')).toBe("a ; b");
+    // Text after the closing quote: no pair around it all, as written.
+    expect(lineValue("\"a b\" # c")).toBe("\"a b\" # c");
     expect(lineValue("'a'")).toBe("a");
     // A quote inside: no pair stripped.
     expect(lineValue("\"a\"b\"")).toBe("\"a\"b\"");
@@ -50,7 +53,7 @@ describe("the sections of a file as om3 reads them", () => {
     // A bare """: om reads the line with its newline, the value opened.
     expect(headers('[a]\nk = """\n[ -d /srv ]\n"""\n[b]')).toEqual(["a", "b"]);
     expect(headers("[a]\nk = x \\\n[not]\n[b]")).toEqual(["a", "b"]);
-    // An inline comment no quote: the value continued.
+    // A '#' in it, no quote: the value continued.
     expect(headers("[a]\nk = v # c\n    [1]\n[b]")).toEqual(["a", "b"]);
   });
 

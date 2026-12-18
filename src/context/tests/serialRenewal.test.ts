@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { InMemoryWebStorage, User, UserManager, WebStorageStateStore } from "oidc-client-ts";
-import { RENEW_LOCK, RENEW_RETRY_MS, serializeSilentRenew } from "../serialRenewal";
+import { PROVIDER_PROBE_MS, RENEW_LOCK, RENEW_RETRY_MS, isRenewalRefused, serializeSilentRenew } from "../serialRenewal";
 
 /** A UserManager whose renewal answers when told to, counting the requests it sends. */
-function manager() {
+function manager(metadataUrl?: string) {
   const pending: { resolve: (u: unknown) => void; reject: (e: unknown) => void }[] = [];
   const signinSilent = vi.fn(() => new Promise((resolve, reject) => pending.push({ resolve, reject })));
-  const um = serializeSilentRenew({ signinSilent } as unknown as UserManager);
+  const um = serializeSilentRenew({ signinSilent, settings: { metadataUrl } } as unknown as UserManager);
   return { um, signinSilent, pending };
 }
 
@@ -126,6 +126,77 @@ describe("serializeSilentRenew", () => {
     expect(signinSilent).toHaveBeenCalledTimes(2);
     pending[1].resolve({ access_token: "after the blip" });
     await expect(renewal).resolves.toEqual({ access_token: "after the blip" });
+  });
+
+  describe("refused, its answer unreadable: authentik refuses a refresh token without CORS headers", () => {
+    const DISCOVERY = "https://idp.example.com/application/o/app/.well-known/openid-configuration";
+
+    /** A renewal failing twice with `error`, the provider's discovery answered by `discovery`. */
+    const failTwice = async (error: unknown, discovery: () => Promise<unknown>) => {
+      vi.useFakeTimers();
+      const fetch = vi.fn(discovery);
+      vi.stubGlobal("fetch", fetch);
+      const { um, signinSilent, pending } = manager(DISCOVERY);
+      const renewal = um.signinSilent();
+      renewal.catch(() => undefined);
+      await settle();
+      pending[0].reject(error);
+      await vi.advanceTimersByTimeAsync(RENEW_RETRY_MS);
+      pending[1].reject(error);
+      await vi.advanceTimersByTimeAsync(0);
+      return { renewal, fetch, signinSilent };
+    };
+
+    test("failing as the network fails while the provider answers: refused, the session over", async () => {
+      const failed = new TypeError("Failed to fetch");
+      const { renewal, fetch, signinSilent } = await failTwice(failed, async () => ({ ok: true }));
+      const error = await renewal.catch((e: unknown) => e);
+      expect(isRenewalRefused(error)).toBe(true);
+      expect(error).toMatchObject({ error: "refused_unreadable", cause: failed });
+      expect(signinSilent).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledWith(DISCOVERY, expect.objectContaining({ redirect: "error", cache: "no-store" }));
+    });
+
+    test("the provider not answering either, or answering an error: the network, the session kept", async () => {
+      for (const discovery of [async () => Promise.reject(new TypeError("Failed to fetch")), async () => ({ ok: false })]) {
+        const failed = new TypeError("Failed to fetch");
+        const { renewal } = await failTwice(failed, discovery);
+        const error = await renewal.catch((e: unknown) => e);
+        expect(error).toBe(failed);
+        expect(isRenewalRefused(error)).toBe(false);
+        vi.useRealTimers();
+      }
+    });
+
+    test("the provider not answering in time: the network, the session kept", async () => {
+      const failed = new TypeError("Failed to fetch");
+      const { renewal } = await failTwice(failed, (...[, init]: unknown[]) => new Promise((_, reject) => {
+        (init as RequestInit).signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }));
+      await vi.advanceTimersByTimeAsync(PROVIDER_PROBE_MS);
+      await expect(renewal).rejects.toBe(failed);
+    });
+
+    test("a timeout is no refusal, the provider answering or not: not asked", async () => {
+      const timedOut = Object.assign(new Error("Network timed out"), { name: "ErrorTimeout" });
+      const { renewal, fetch } = await failTwice(timedOut, async () => ({ ok: true }));
+      await expect(renewal).rejects.toBe(timedOut);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    test("failing once only, as the network fails: tried again, renewed, the provider not asked", async () => {
+      vi.useFakeTimers();
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      const { um, pending } = manager(DISCOVERY);
+      const renewal = um.signinSilent();
+      await settle();
+      pending[0].reject(new TypeError("Failed to fetch"));
+      await vi.advanceTimersByTimeAsync(RENEW_RETRY_MS);
+      pending[1].resolve({ access_token: "renewed" });
+      await expect(renewal).resolves.toEqual({ access_token: "renewed" });
+      expect(fetch).not.toHaveBeenCalled();
+    });
   });
 
   test("two tabs renewing together, one at a time: the second takes the user the first renewed, no request of its own", async () => {

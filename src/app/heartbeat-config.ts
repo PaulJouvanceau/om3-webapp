@@ -41,9 +41,9 @@ const HEADER = /^\s*\[([^\]]+)\]\s*$/;
 const KEY = /^\s*([^#;=\s][^=]*?)\s*=(.*)$/;
 
 /**
- * The keys of a section as om3 writes it, its header first; comments left out, an
- * inline one too (lineValue). A value continued on the lines under its key holds
- * them, as om3 reads it.
+ * The keys of a section as om3 writes it, its header first; the comment lines left
+ * out, a "#" or a ";" after a value its own (lineValue). A value continued on the
+ * lines under its key holds them, as om3 reads it.
  */
 export function sectionValues(section: string | null): HbValues {
   const values: HbValues = {};
