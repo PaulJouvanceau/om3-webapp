@@ -9,7 +9,7 @@ import '../styles/main.css';
 import NavBar from './NavBar';
 import {Sidebar, menuAlert, useSidebarOpen} from './Sidebar';
 import {NARROW_QUERY, useMediaQuery} from '../ui/lib/media';
-import {useSidebarAlertsOf, useSidebarState} from '../hooks/useSidebarAlerts';
+import {MenuStateFeed, useAssistantStatus, useMenuAlerts} from '../hooks/useSidebarAlerts';
 import {AiChatProvider} from '../context/AiChatProvider.jsx';
 import useAddressPrompt from '../hooks/useAddressPrompt.js';
 import AiDock from './AiDock.jsx';
@@ -102,10 +102,13 @@ const InstanceRedirect = () => {
 const AiChat = lazy(() => import("./AiChat"));
 
 /** The page of the assistant, with the question its address opens it with. */
-const AiRoute = ({status}) => {
+const AiRoute = () => {
     useAddressPrompt();
-    return <AiChat status={status}/>;
+    return <AiChat status={useAssistantStatus()}/>;
 };
+
+/** The docked assistant, the state of the cluster it reads its own: not the shell's to render again. */
+const LiveAiDock = () => <AiDock status={useAssistantStatus()}/>;
 const SessionPage = lazy(() => import("./SessionPage"));
 
 // Loading component for Suspense fallback
@@ -525,8 +528,10 @@ const AppShell = ({authInfo, sessionReady}) => {
     // The alerts of the menu, read once: on its entries, and on its button while folded.
     // The assistant asks its first questions from the same state.
     const token = auth.accessToken ?? localStorage.getItem('authToken');
-    const sidebarState = useSidebarState({enabled: showSidebar && sessionReady && isTokenValid(token)});
-    const sidebarAlerts = useSidebarAlertsOf(sidebarState);
+    // The menu state fed by a component of its own (MenuStateFeed): its events render
+    // it alone, the shell only as the alerts change.
+    const feedEnabled = showSidebar && sessionReady && isTokenValid(token);
+    const sidebarAlerts = useMenuAlerts();
 
     // "n", for navigation, moves the focus to the menu, on the entry of the view on
     // display, unfolding the menu first when it is folded: the focus waits for it to
@@ -575,6 +580,7 @@ const AppShell = ({authInfo, sessionReady}) => {
 
     return (
         <AiChatProvider>
+                        <MenuStateFeed enabled={feedEnabled}/>
                         <div id="app-root-container" style={appContainerStyle}>
                             {!bare && (
                                 <NavBar
@@ -620,7 +626,7 @@ const AppShell = ({authInfo, sessionReady}) => {
                                             {/* The legal information read by all, signed in or not. */}
                                             <Route path="/about" element={<About/>}/>
                                             <Route path="/token" element={<TokenPage/>}/>
-                                            <Route path="/ai" element={<ProtectedRoute><AiRoute status={sidebarState}/></ProtectedRoute>}/>
+                                            <Route path="/ai" element={<ProtectedRoute><AiRoute/></ProtectedRoute>}/>
                                             <Route path="/session/:kind" element={<ProtectedRoute once><SessionPage/></ProtectedRoute>}/>
                                             <Route path="/silent-renew" element={<SilentRenew/>}/>
                                             <Route path="/auth-callback" element={<OidcCallback/>}/>
@@ -641,7 +647,7 @@ const AppShell = ({authInfo, sessionReady}) => {
                                 </main>
                             </div>
                             {/* The assistant over the page on display, folded to its button at first. */}
-                            {!bare && <AiDock status={sidebarState}/>}
+                            {!bare && <LiveAiDock/>}
                         </div>
         </AiChatProvider>
     );

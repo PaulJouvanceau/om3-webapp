@@ -1,5 +1,6 @@
 import {useEffect, useMemo, useState} from "react";
 import {create} from "zustand";
+import {useShallow} from "zustand/react/shallow";
 import {EventSourcePolyfill} from "event-source-polyfill";
 import {useTranslation} from "react-i18next";
 import i18n from "../i18n";
@@ -160,6 +161,42 @@ export function applySidebarEvent(state, type, data) {
     }
 }
 
+/** The maps of the state the stream publishes. */
+const SNAPSHOT_SLICES = ["objects", "nodeStatus", "nodeAgent", "heartbeatStatus", "volChildren", "clusterConfig", "nodeConfig"];
+
+/** Those by node: of the nodes of the cluster configuration only (ofClusterNodes). */
+const NODE_SLICES = ["nodeStatus", "nodeAgent", "heartbeatStatus", "nodeConfig"];
+
+/**
+ * The maps an event of the sidebar stream changes (applySidebarEvent): the monitor of
+ * an instance not of a vol, its orchestration alone, none. The cluster configuration
+ * says which nodes the maps by node keep: those too.
+ */
+export function slicesOf(type, data) {
+    const path = data?.path || data?.labels?.path;
+    switch (type) {
+        case "ObjectStatusUpdated":
+            return ["objects"];
+        case "ObjectDeleted":
+            return ["objects", "volChildren"];
+        case "InstanceMonitorUpdated":
+        case "InstanceMonitorDeleted":
+            return path && kindOf(path) === "vol" ? ["volChildren"] : [];
+        case "NodeStatusUpdated":
+            return ["nodeStatus"];
+        case "NodeAgentUpdated":
+            return ["nodeAgent"];
+        case "DaemonHeartbeatUpdated":
+            return ["heartbeatStatus"];
+        case "NodeConfigUpdated":
+            return ["nodeConfig"];
+        case "ClusterConfigUpdated":
+            return ["clusterConfig", ...NODE_SLICES];
+        default:
+            return [];
+    }
+}
+
 /**
  * Keeps the object, node and heartbeat state the pills are computed from, fed by
  * an event stream of its own: the views open and close the shared one with their
@@ -183,20 +220,29 @@ function useSidebarEventState(enabled) {
         // state, which drops the objects deleted while disconnected.
         let working = emptyState();
         let replaced = false;
+        // The maps published last, and those events changed since: only these copied
+        // again, the others the same objects, their readers not rendered again. A
+        // heartbeat beats every second or so, the objects not changed by it.
+        let published = null;
+        let dirty = new Set(SNAPSHOT_SLICES);
 
         const flush = () => {
             flushTimer = null;
-            const snapshot = {
-                objects: {...working.objects},
-                nodeStatus: {...ofClusterNodes(working.nodeStatus, working.clusterConfig)},
-                nodeAgent: {...ofClusterNodes(working.nodeAgent, working.clusterConfig)},
-                heartbeatStatus: {...ofClusterNodes(working.heartbeatStatus, working.clusterConfig)},
-                volChildren: {...working.volChildren},
-                clusterConfig: working.clusterConfig,
-                nodeConfig: {...ofClusterNodes(working.nodeConfig, working.clusterConfig)},
-            };
-            setState(snapshot);
             observeMonitors(Object.values(working.orchestrations));
+            if (published !== null && dirty.size === 0) return;
+            const slices = published === null ? new Set(SNAPSHOT_SLICES) : dirty;
+            const fresh = (slice) => {
+                if (slice === "clusterConfig") return working.clusterConfig;
+                const byKey = working[slice];
+                return {...(NODE_SLICES.includes(slice) ? ofClusterNodes(byKey, working.clusterConfig) : byKey)};
+            };
+            const snapshot = {...published};
+            for (const slice of SNAPSHOT_SLICES) {
+                if (slices.has(slice)) snapshot[slice] = fresh(slice);
+            }
+            published = snapshot;
+            dirty = new Set();
+            setState(snapshot);
         };
 
         const onEvent = (type, from) => (event) => {
@@ -221,8 +267,10 @@ function useSidebarEventState(enabled) {
                 working = emptyState();
                 working.clusterConfig = clusterConfig;
                 replaced = true;
+                for (const slice of SNAPSHOT_SLICES) dirty.add(slice);
             }
             applySidebarEvent(working, type, data);
+            for (const slice of slicesOf(type, data)) dirty.add(slice);
             if (flushTimer === null) flushTimer = setTimeout(flush, SIDEBAR_FLUSH_MS);
         };
 
@@ -283,6 +331,8 @@ function useSidebarEventState(enabled) {
             clearTimeout(reconnectTimer);
             reconnectTimer = null;
             working = emptyState();
+            published = null;
+            dirty = new Set(SNAPSHOT_SLICES);
             scheduleReconnect();
         });
         return () => {
@@ -372,7 +422,7 @@ function useUsageLists(enabled) {
  */
 export const useMenuState = create(() => ({
     objects: {}, nodeStatus: {}, nodeAgent: {}, heartbeatStatus: {}, volChildren: {}, clusterConfig: null, nodeConfig: {},
-    pools: [], networks: [], usageReads: USAGE_UNREAD, ready: false,
+    pools: [], networks: [], usageReads: USAGE_UNREAD, ready: false, alerts: {},
 }));
 
 /** The kind of an object path, as om3 writes it: "ns/kind/name", "kind/name", a bare svc name, "ns/". */
@@ -459,11 +509,18 @@ const ofKind = (objects, kind) =>
 export function useSidebarState({enabled = true} = {}) {
     const {objects, nodeStatus, nodeAgent, heartbeatStatus, volChildren, clusterConfig, nodeConfig} = useSidebarEventState(enabled);
     const {pools, networks, usageReads} = useUsageLists(enabled);
+    const alerts = useSidebarAlertsOf({objects, nodeStatus, heartbeatStatus, volChildren});
     // Shared with the overview of the cluster, the header and the assistant: one
     // stream, one poll, for all.
     useEffect(() => {
         useMenuState.setState({objects, nodeStatus, nodeAgent, heartbeatStatus, volChildren, clusterConfig, nodeConfig, pools, networks, usageReads, ready: true});
     }, [objects, nodeStatus, nodeAgent, heartbeatStatus, volChildren, clusterConfig, nodeConfig, pools, networks, usageReads]);
+    // The alerts, computed again on each change of what they are of, the same object
+    // while they say the same: the menu and the top bar rendered again only then.
+    useEffect(() => {
+        const before = useMenuState.getState().alerts;
+        if (before !== alerts && JSON.stringify(before) !== JSON.stringify(alerts)) useMenuState.setState({alerts});
+    }, [alerts]);
     // The nodes gone out of the cluster: what the views keep of them goes.
     useEffect(() => {
         if (Array.isArray(clusterConfig?.nodes) && clusterConfig.nodes.length > 0) {
@@ -486,17 +543,39 @@ export function useSidebarAlertsOf({objects, nodeStatus, heartbeatStatus, volChi
     // The alerts are text: computed again when the language changes.
     const {i18n: {language}} = useTranslation();
 
-    return useMemo(() => {
+    // Each of what it is of: a heartbeat beating, the objects not read again.
+    const ofObjects = useMemo(() => {
         const monitorsOf = (path) => volMonitors(volChildren, path);
         return {
             "objects-any": {alert: objectsAlert(objects, monitorsOf)},
             "objects-services": {alert: objectsAlert(ofKind(objects, "svc"), monitorsOf)},
             "objects-volumes": {alert: objectsAlert(ofKind(objects, "vol"), monitorsOf)},
-            links: {alert: heartbeatAlert(heartbeatStatus)},
-            nodes: {alert: nodesAlert(nodeStatus)},
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [objects, nodeStatus, heartbeatStatus, volChildren, language]);
+    }, [objects, volChildren, language]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const links = useMemo(() => heartbeatAlert(heartbeatStatus), [heartbeatStatus, language]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const nodes = useMemo(() => nodesAlert(nodeStatus), [nodeStatus, language]);
+    return useMemo(() => ({...ofObjects, links: {alert: links}, nodes: {alert: nodes}}), [ofObjects, links, nodes]);
+}
+
+/** The alerts of the menu entries (useSidebarAlertsOf), as the menu state shares them. */
+export const useMenuAlerts = () => useMenuState((s) => s.alerts);
+
+/**
+ * What the assistant reads of the cluster: the objects, the nodes and the children of
+ * the vols, to name and badge what its answers link; not rendered again as a heartbeat beats.
+ */
+export const useAssistantStatus = () => useMenuState(useShallow((s) => ({objects: s.objects, nodeStatus: s.nodeStatus, volChildren: s.volChildren})));
+
+/**
+ * Feeds the menu state (useSidebarState) and renders nothing: the state changes as the
+ * events come, the component holding it alone rendered again, not the page around it.
+ */
+export function MenuStateFeed({enabled}) {
+    useSidebarState({enabled});
+    return null;
 }
 
 /** The state of the sidebar entries, read from a state of their own. */
