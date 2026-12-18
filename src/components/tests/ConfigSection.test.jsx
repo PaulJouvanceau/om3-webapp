@@ -340,6 +340,27 @@ describe('ConfigSection: the design', () => {
         expect(decodeURIComponent(writes()[0].url)).toBe(`${OBJ}/config?set=DEFAULT.nodes=n1 n2&wait=30s&if_unmodified_since=2026-10-23T10:00:00Z`);
     });
 
+    test('as text, a key it requires deleted: unset, not set again empty by the designer hidden', async () => {
+        const user = userEvent.setup();
+        stored = '[DEFAULT]\nnodes = *\n\n[fs#1]\ntype = flag\nmnt = /srv\n';
+        routes[`GET ${OBJ}/config/keywords`] = (url) => Promise.resolve(json(200, {items: url.includes('driver=fs.flag')
+            ? [{section: 'fs', option: 'type', required: true}, {section: 'fs', option: 'mnt', types: ['flag'], required: true}]
+            : [{option: 'nodes', section: 'DEFAULT', text: 'The nodes', converter: 'string'}]}));
+        renderConfig();
+        await shown();
+        const dialog = await openDesign(user);
+        await waitFor(() => expect(requests.some((r) => r.url.includes('driver=fs.flag'))).toBe(true));
+        await act(() => user.click(within(within(dialog).getByRole('group', {name: 'Edit as'})).getByRole('button', {name: 'Text'})));
+        fireEvent.change(within(dialog).getByRole('textbox', {name: 'Configuration'}), {target: {value: '[DEFAULT]\nnodes = *\n\n[fs#1]\ntype = flag\n'}});
+        await act(async () => {});
+        const changes = within(dialog).getByRole('region', {name: 'Changes'});
+        expect(changes).toHaveTextContent('Unset fs#1.mnt');
+        expect(changes).not.toHaveTextContent('Set fs#1.mnt');
+        await act(() => user.click(within(dialog).getByRole('button', {name: 'Apply 1 change'})));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(decodeURIComponent(writes()[0].url)).toBe(`${OBJ}/config?unset=fs#1.mnt&wait=30s&if_unmodified_since=2026-10-23T10:00:00Z`);
+    });
+
     test('cancelled: closed, nothing written', async () => {
         const user = userEvent.setup();
         renderConfig();

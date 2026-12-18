@@ -361,6 +361,7 @@ const DesignConfigDialog = ({
                             isRoot={isRoot}
                             showRoot={showRoot}
                             onShowRoot={setShowRoot}
+                            active={view === "design"}
                         />
                     </div>
                 )}
