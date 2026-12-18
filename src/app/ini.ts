@@ -73,14 +73,18 @@ function valueSpan(rest: string): "indented" | "backslash" | "none" | { quote: s
   return surrounded(bare, "'") || surrounded(bare, '"') ? "none" : "indented";
 }
 
+/** What a line of a file is, as om3 reads it: a section header, its name; a key line, its key; or neither. */
+type LineRole = { header: string } | { key: string } | null;
+
 /**
- * The section each line of a file opens, as om3 reads it (util/ini parse): a line
- * the value of a key above does not take, starting with "[", its name up to the last
- * "]" on it, trimmed; null for the others. An indented "[1, 2]" under a key, or a
- * "[ -d /srv ]" in a quoted value, is the value's: no section.
+ * What each line of a file is, as om3 reads it (util/ini parse): a line the value of
+ * a key above does not take, starting with "[", the header of a section, its name up
+ * to the last "]" on it, trimmed; one holding a "=" or a ":", a key line, its key
+ * trimmed; null for the others, the lines of a value among them. An indented "[1, 2]"
+ * or "id = x" under a key, or a "[ -d /srv ]" in a quoted value, is the value's.
  */
-export function sectionHeaders(lines: string[]): (string | null)[] {
-  const headers: (string | null)[] = lines.map(() => null);
+function lineRoles(lines: string[]): LineRole[] {
+  const roles: LineRole[] = lines.map(() => null);
   let i = 0;
   while (i < lines.length) {
     const trimmed = trimStart(lines[i]);
@@ -88,11 +92,12 @@ export function sectionHeaders(lines: string[]): (string | null)[] {
     if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith(";")) continue;
     if (trimmed.startsWith("[")) {
       const close = trimmed.lastIndexOf("]");
-      if (close > 0) headers[i - 1] = trimmed.slice(1, close).trim();
+      if (close > 0) roles[i - 1] = { header: trimmed.slice(1, close).trim() };
       continue;
     }
     const delimiter = trimmed.search(/[=:]/);
     if (delimiter < 0) continue;
+    roles[i - 1] = { key: trimEnd(trimmed.slice(0, delimiter)) };
     const span = valueSpan(trimmed.slice(delimiter + 1));
     if (span === "indented") {
       while (i < lines.length && isContinuationLine(lines[i])) i++;
@@ -107,5 +112,19 @@ export function sectionHeaders(lines: string[]): (string | null)[] {
       i++;
     }
   }
-  return headers;
+  return roles;
+}
+
+/**
+ * The section each line of a file opens, as om3 reads it (lineRoles): its name, null
+ * for the others. An indented "[1, 2]" under a key, or a "[ -d /srv ]" in a quoted
+ * value, is the value's: no section.
+ */
+export function sectionHeaders(lines: string[]): (string | null)[] {
+  return lineRoles(lines).map((role) => (role !== null && "header" in role ? role.header : null));
+}
+
+/** The key of each key line of a file, as om3 reads it (lineRoles); null for the other lines, those of a value among them. */
+export function lineKeys(lines: string[]): (string | null)[] {
+  return lineRoles(lines).map((role) => (role !== null && "key" in role ? role.key : null));
 }
