@@ -8,7 +8,7 @@
  * masks too: the keywords the redacted file masks are the ones masked here.
  */
 
-import { isContinuationLine } from "./ini";
+import { lineKeys, lineValue, sectionHeaders } from "./ini";
 
 /** A keyword as the daemon answers it evaluated. */
 export interface EvaluatedKeyword {
@@ -43,26 +43,31 @@ export function evalQuery(node: string, patterns: string[]): string {
  * The keywords a redacted configuration file masks, named as the daemon names
  * them: the options of DEFAULT bare ("nodes"), the others by their section
  * ("data.password", "cluster.secret").
+ *
+ * A keyword masked is one whose value om3 reads as the mask: om3 redacts in place
+ * (SetValueKeepFormat), the delimiter, the spacing and the quotes kept, so a
+ * `secret = "s3cret"` reads `secret = "********"`, a `password: x` reads
+ * `password: ********`. The lines continuing a value, as om3 reads them, are no keys.
  */
 export function maskedKeywords(redacted: string): Set<string> {
   const masked = new Set<string>();
+  const lines = redacted.replace(/\r/g, "").split("\n");
+  const headers = sectionHeaders(lines);
+  const keys = lineKeys(lines);
   let section = "DEFAULT";
-  // Under a key, its indented lines continue its value, as om3 reads them: none a keyword.
-  let inValue = false;
-  for (const raw of redacted.split("\n")) {
-    if (inValue && isContinuationLine(raw)) continue;
-    inValue = false;
-    const line = raw.trim();
-    const header = /^\[(.+)\]$/.exec(line);
-    if (header?.[1] !== undefined) {
-      section = header[1].trim();
-      continue;
+  lines.forEach((line, i) => {
+    const header = headers[i];
+    if (header !== null && header !== undefined) {
+      section = header;
+      return;
     }
-    const kv = /^([^=#;\s][^=]*?)\s*=\s*(.*)$/.exec(line);
-    inValue = kv?.[1] !== undefined;
-    if (kv?.[1] === undefined || kv[2] !== SECRET_MASK) continue;
-    masked.add(section === "DEFAULT" ? kv[1] : `${section}.${kv[1]}`);
-  }
+    const key = keys[i];
+    if (key === null || key === undefined) return;
+    // The value after the key's delimiter, its first "=" or ":", as om3 reads it.
+    const rest = line.slice(line.search(/[=:]/) + 1);
+    if (lineValue(rest) !== SECRET_MASK) return;
+    masked.add(section === "DEFAULT" ? key : `${section}.${key}`);
+  });
   return masked;
 }
 

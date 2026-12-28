@@ -24,6 +24,33 @@ describe("the keywords a redacted file masks", () => {
     expect([...maskedKeywords(redacted)]).toEqual(["data.key"]);
   });
 
+  test("masked as om3 redacts in place: its quotes, its \":\", its spacing kept", () => {
+    const redacted = [
+      "[cluster]",
+      'secret = "********"',
+      "[hb#1]",
+      "password: ********",
+      "[hb#2]",
+      "secret=`********`",
+      "[data]",
+      "a = '********'",
+      'b = """********"""',
+      "  c   =   ********   ",
+      "d:********",
+    ].join("\n");
+    expect([...maskedKeywords(redacted)]).toEqual(["cluster.secret", "hb#1.password", "hb#2.secret", "data.a", "data.b", "data.c", "data.d"]);
+  });
+
+  test("a value only holding the mask, or quoting more than it: not masked", () => {
+    const redacted = '[data]\na = "********" x\nb = ********x\nc = "********\nd = \'********"\n';
+    expect(maskedKeywords(redacted).size).toBe(0);
+  });
+
+  test("a section header or a key line inside a quoted value: the value's, none read", () => {
+    const redacted = '[app#1]\nscript = """\n[data]\npw = ********\n"""\n[data]\nkey = ********\n';
+    expect([...maskedKeywords(redacted)]).toEqual(["data.key"]);
+  });
+
   test("none in a file masking nothing", () => {
     expect(maskedKeywords("[DEFAULT]\nnodes = *\n").size).toBe(0);
   });
