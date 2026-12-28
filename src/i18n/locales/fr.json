@@ -2843,7 +2843,8 @@
     },
     "abort": {
       "label": "Interrompre",
-      "description": "Interrompre l'orchestration en cours du nœud : ce qu'il lui reste à faire n'est pas fait. Une exécution déjà lancée va à son terme."
+      "description": "Interrompre l'orchestration en cours du nœud : ce qu'il lui reste à faire n'est pas fait. Une exécution déjà lancée va à son terme.",
+      "clusterDescription": "Interrompre l'orchestration en cours du cluster, sur tous les nœuds : ce qu'il reste à faire aux nœuds n'est pas fait, un drain en cours arrêté aussi. Une exécution déjà lancée va à son terme."
     },
     "asset": {
       "label": "Matériel",

@@ -8,7 +8,7 @@ import {retainEventReception} from "../eventSourceManager";
 import {URL_NODE} from "../config/apiPath.js";
 import {getResponseErrorMessage} from "../services/api.jsx";
 import {authFetch} from "../services/auth-fetch.js";
-import {nodeActionRequest, nodeMenuItems, postNodeAction} from "../app/node-actions";
+import {abortNodeOrchestration, nodeActionRequest, nodeMenuItems, nodeOrchestrationOf, postNodeAction} from "../app/node-actions";
 import {useApiNode} from "../hooks/useApiNode";
 import {NodeActionDialog} from "./NodeActionDialog";
 import LogsViewer from "./LogsViewer";
@@ -16,7 +16,7 @@ import {EventLog, NODE_EVENT_TYPES} from "./EventLogger";
 import {ConfigText} from "./ConfigText";
 import {MonitorState, nodeReports} from "./NodeRow";
 import {MenuButton} from "../ui/components/MenuButton";
-import {OrchestrationBadge, orchestrationOf} from "./OrchestrationBadge";
+import {OrchestrationBadge} from "./OrchestrationBadge";
 import {OrchestrationLogsFilter} from "./OrchestrationLogsFilter";
 import {Alert} from "../ui/components/Alert";
 import {Spinner} from "../ui/components/Spinner";
@@ -229,7 +229,7 @@ export {matches};
 function NodeActions({node, monitor, reports, onOrchestrationLogs}) {
     const {t} = useTranslation();
     const [pending, setPending] = useState(null);
-    const {globalExpect, orchestrationId} = orchestrationOf([monitor]);
+    const {globalExpect, orchestrationId, drain} = nodeOrchestrationOf(monitor);
     const apiNode = useApiNode();
     const items = nodeMenuItems({
         t,
@@ -240,10 +240,14 @@ function NodeActions({node, monitor, reports, onOrchestrationLogs}) {
     });
 
     const run = async (action) => {
+        const asked = pending;
         setPending(null);
         // What comes of it, accepted or refused, the actions tray says.
-        await postNodeAction(node, action);
+        if (action === "abort") await abortNodeOrchestration(node, {drain: asked?.drain === true});
+        else await postNodeAction(node, action);
     };
+    // The abort of one of the cluster acts on the cluster, said so.
+    const clusterAbort = pending?.action === "abort" && !pending.drain;
 
     return (
         <>
@@ -251,7 +255,7 @@ function NodeActions({node, monitor, reports, onOrchestrationLogs}) {
                 globalExpect={globalExpect}
                 orchestrationId={orchestrationId}
                 onLogs={onOrchestrationLogs}
-                onAbort={() => setPending({action: "abort", node})}
+                onAbort={() => setPending({action: "abort", node, drain})}
             />
             <MenuButton
                 // In the title bar, solid: "Actions" in a wide window, the bolt alone in a narrow one.
@@ -271,7 +275,8 @@ function NodeActions({node, monitor, reports, onOrchestrationLogs}) {
             <NodeActionDialog
                 pending={pending}
                 onConfirm={run}
-                target={t("nodes.target.node", {node})}
+                target={clusterAbort ? t("actionTray.subjects.cluster") : t("nodes.target.node", {node})}
+                description={clusterAbort ? t("nodeActions.abort.clusterDescription") : undefined}
                 onClose={() => setPending(null)}
             />
         </>

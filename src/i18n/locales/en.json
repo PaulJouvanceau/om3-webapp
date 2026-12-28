@@ -2843,7 +2843,8 @@
     },
     "abort": {
       "label": "Abort",
-      "description": "Abort the orchestration of the node in progress: what it has yet to do is not done. A run already under way goes on to its end."
+      "description": "Abort the orchestration of the node in progress: what it has yet to do is not done. A run already under way goes on to its end.",
+      "clusterDescription": "Abort the orchestration of the cluster in progress, on every node: what the nodes have yet to do is not done, a drain under way stopped too. A run already under way goes on to its end."
     },
     "asset": {
       "label": "Asset",

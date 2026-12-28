@@ -62,8 +62,9 @@ vi.mock('../../hooks/useLiveChanges', async (importOriginal) => {
 });
 
 vi.mock('../NodeActionDialog', () => ({
-    NodeActionDialog: ({pending: pendingAction, onConfirm: handleConfirm, onClose, target}) => (pendingAction === null ? null : (
+    NodeActionDialog: ({pending: pendingAction, onConfirm: handleConfirm, onClose, target, description}) => (pendingAction === null ? null : (
         <div role="alertdialog" aria-label={`${pendingAction.action} ${target}`}>
+            {description && <p>{description}</p>}
             <button type="button" onClick={() => handleConfirm(pendingAction.action)}>Confirm</button>
             <button type="button" onClick={onClose}>Cancel</button>
         </div>
@@ -498,8 +499,9 @@ describe('NodeDetailPanel', () => {
         expect(within(panel()).queryByText(/requested on 1 node/)).not.toBeInTheDocument();
     });
 
-    test('no abort in its menu: the orchestration in progress offers it, and its logs', async () => {
-        useEventStore.setState({nodeMonitor: {dev3n1: {state: 'draining', global_expect: 'drained', orchestration_id: 'o-7'}}});
+    test('no abort in its menu: the drain in progress offers it, and its logs; aborted on the node alone', async () => {
+        // A drain, as om3 runs it: the local expect of the node, no global expect.
+        useEventStore.setState({nodeMonitor: {dev3n1: {state: 'draining', global_expect: 'none', local_expect: 'drained', orchestration_id: 'o-7'}}});
         renderPanel();
         fireEvent.click(within(panel()).getByRole('button', {name: 'Node actions'}));
         expect(within(screen.getByRole('menu')).queryByRole('menuitem', {name: 'Abort'})).not.toBeInTheDocument();
@@ -508,10 +510,12 @@ describe('NodeDetailPanel', () => {
         const badge = within(panel()).getByRole('button', {name: 'Orchestration in progress: drained'});
         fireEvent.click(badge);
         fireEvent.click(screen.getByRole('menuitem', {name: 'Abort'}));
+        expect(screen.getByRole('alertdialog', {name: 'abort node dev3n1'})).toBeInTheDocument();
         fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', {name: 'Confirm'}));
         await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
             method: 'POST', url: '/api/node/name/dev3n1/action/abort',
         })));
+        expect(requests).not.toContainEqual(expect.objectContaining({url: '/api/cluster/action/abort'}));
 
         // Its logs: the logs tab, of this orchestration only, until asked for all.
         fireEvent.click(badge);
@@ -522,28 +526,24 @@ describe('NodeDetailPanel', () => {
         expect(within(panel()).getByTestId('logs')).toHaveTextContent(/^node logs of dev3n1$/);
     });
 
-    test('no abort in its menu: the orchestration in progress offers it, and its logs', async () => {
-        useEventStore.setState({nodeMonitor: {dev3n1: {state: 'draining', global_expect: 'drained', orchestration_id: 'o-7'}}});
+    test('an orchestration of the cluster the node runs (a cluster freeze): aborted on the cluster, the node abort leaving it running', async () => {
+        useEventStore.setState({nodeMonitor: {dev3n1: {state: 'freezing', global_expect: 'frozen', local_expect: 'none', orchestration_id: 'o-8'}}});
         renderPanel();
-        fireEvent.click(within(panel()).getByRole('button', {name: 'Node actions'}));
-        expect(within(screen.getByRole('menu')).queryByRole('menuitem', {name: 'Abort'})).not.toBeInTheDocument();
-        fireEvent.click(within(panel()).getByRole('button', {name: 'Node actions'}));
-
-        const badge = within(panel()).getByRole('button', {name: 'Orchestration in progress: drained'});
-        fireEvent.click(badge);
+        fireEvent.click(within(panel()).getByRole('button', {name: 'Orchestration in progress: frozen'}));
         fireEvent.click(screen.getByRole('menuitem', {name: 'Abort'}));
-        fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', {name: 'Confirm'}));
+        const dialog = screen.getByRole('alertdialog', {name: 'abort the cluster'});
+        expect(within(dialog).getByText(/orchestration of the cluster in progress, on every node/)).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Confirm'}));
         await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
-            method: 'POST', url: '/api/node/name/dev3n1/action/abort',
+            method: 'POST', url: '/api/cluster/action/abort',
         })));
+        expect(requests).not.toContainEqual(expect.objectContaining({url: '/api/node/name/dev3n1/action/abort'}));
+    });
 
-        // Its logs: the logs tab, of this orchestration only, until asked for all.
-        fireEvent.click(badge);
-        fireEvent.click(screen.getByRole('menuitem', {name: 'Logs'}));
-        expect(within(panel()).getByRole('tab', {name: 'Logs'})).toHaveAttribute('aria-selected', 'true');
-        expect(within(panel()).getByTestId('logs')).toHaveTextContent('node logs of dev3n1 where ORCHESTRATION_ID=o-7');
-        fireEvent.click(within(panel()).getByRole('button', {name: 'Show all the logs'}));
-        expect(within(panel()).getByTestId('logs')).toHaveTextContent(/^node logs of dev3n1$/);
+    test('no orchestration badge once a drain ended: its local expect back to none', () => {
+        useEventStore.setState({nodeMonitor: {dev3n1: {state: 'idle', global_expect: 'none', local_expect: 'none', orchestration_id: 'o-7'}}});
+        renderPanel();
+        expect(within(panel()).queryByRole('button', {name: /^Orchestration in progress/})).not.toBeInTheDocument();
     });
 
     /** The chip of an inventory view. */

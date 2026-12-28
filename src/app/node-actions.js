@@ -8,12 +8,44 @@ import {URL_CLUSTER, URL_NODE} from "../config/apiPath.js";
 import {NODE_ACTION_GROUPS, NODE_ACTIONS} from "../constants/actions";
 import {actionKeywords, impactBadges, keyOf} from "./action-menu";
 import {trackPending, trackRefused, trackResponse} from "./action-tracker";
-import {refusalReason} from "../components/objectActions";
+import {postAction, refusalReason} from "../components/objectActions";
+import {NO_ORCHESTRATION, orchestrationOf} from "../components/OrchestrationBadge";
 import {getResponseErrorMessage} from "../services/api.jsx";
 import {isSessionEnded, pacedFetch} from "../services/paced-fetch.js";
 
 /** The definition of a node action, by its name. */
 export const nodeAction = (name) => NODE_ACTIONS.find((action) => action.name === name);
+
+/** The path of the cluster object: its actions are the cluster's, `om cluster abort`. */
+export const CLUSTER_PATH = "cluster";
+const NIL_ID = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * The orchestration a node monitor says runs, as om3 runs them on a node: one of the
+ * cluster, its global expect set on every node (a cluster freeze, unfreeze, upgrade);
+ * else a drain of the node alone, its local expect "drained" until it ends. `drain`,
+ * whether it is the node's own drain.
+ */
+export function nodeOrchestrationOf(monitor) {
+    const cluster = orchestrationOf([monitor]);
+    if (cluster.globalExpect) return {...cluster, drain: false};
+    if (monitor?.local_expect === "drained") {
+        const id = monitor.orchestration_id;
+        return {globalExpect: "drained", orchestrationId: id && id !== NIL_ID ? id : null, drain: true};
+    }
+    return {...NO_ORCHESTRATION, drain: false};
+}
+
+/**
+ * Aborts the orchestration a node runs, what comes of it said by the actions tray:
+ * its drain by the abort of the node, which unsets its local expect only; one of the
+ * cluster by the abort of the cluster (`om cluster abort`), the node's abort leaving
+ * a global expect as it is, refused.
+ */
+export async function abortNodeOrchestration(node, {drain}) {
+    if (drain) await postNodeAction(node, "abort");
+    else await postAction({path: CLUSTER_PATH, action: "abort"});
+}
 
 /**
  * The request of an action on a node: its url, its body. Evict goes to the api node,

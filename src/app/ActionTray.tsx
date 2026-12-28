@@ -12,7 +12,7 @@ import { MAX_LINK_PROMPT } from "../config/ai-agent.js";
 import useEventStore from "../hooks/useEventStore.js";
 import { postAction } from "../components/objectActions";
 import { type TrackState, type TrackStep, type Tracked, useActionTracker, watchSteps } from "./action-tracker";
-import { postNodeAction } from "./node-actions";
+import { CLUSTER_PATH, postNodeAction } from "./node-actions";
 
 /*
  * The actions asked, as they go: a button of the header, whatever the view, its
@@ -157,12 +157,15 @@ export function abortable(entry: Tracked): boolean {
 
 /**
  * Aborts the orchestration of the entry, as the badge of an object or a node does:
- * the abort of its object (the cluster's, `om cluster abort`), else of its node.
+ * the abort of its object (the cluster's, `om cluster abort`); else, of a node, its
+ * drain by the abort of the node, one of the cluster the node runs (a freeze, an
+ * unfreeze, an upgrade, said by its global expect) by the abort of the cluster.
  * What comes of it, the tray says, the abort an action as the others.
  */
 export async function abortOrchestration(entry: Tracked): Promise<void> {
   if (entry.path !== undefined) await postAction({ path: entry.path, action: "abort" });
-  else await postNodeAction(entry.node, "abort");
+  else if (entry.action === "drain") await postNodeAction(entry.node, "abort");
+  else await postAction({ path: CLUSTER_PATH, action: "abort" });
 }
 
 /**

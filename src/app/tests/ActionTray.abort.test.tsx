@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import "../../i18n";
-import { ActionTray, abortable } from "../ActionTray";
+import { ActionTray, abortOrchestration, abortable } from "../ActionTray";
 import { type Tracked, useActionTracker } from "../action-tracker";
 
 const postAction = vi.fn();
@@ -29,6 +29,8 @@ const running: Tracked = {
   steps: [],
 };
 const drain: Tracked = { ...running, id: "a2", action: "drain", subject: "dev5n2", node: "dev5n2", path: undefined };
+// A cluster freeze, as a node monitor says it (its global expect), followed on its node: no path.
+const clusterFreeze: Tracked = { ...running, id: "a3", action: "freeze", subject: "dev5n1", node: "dev5n1", path: undefined };
 
 beforeEach(() => {
   postAction.mockResolvedValue(null);
@@ -88,6 +90,20 @@ describe("the abort of an orchestration in progress", () => {
     });
     expect(postNodeAction).toHaveBeenCalledWith("dev5n2", "abort");
     expect(postAction).not.toHaveBeenCalled();
+  });
+  test("aborts one of the cluster a node runs on the cluster: the node's abort leaves a global expect running", async () => {
+    for (const action of ["freeze", "unfreeze", "upgrade"]) {
+      postAction.mockClear();
+      await abortOrchestration({ ...clusterFreeze, action });
+      expect(postAction).toHaveBeenCalledWith({ path: "cluster", action: "abort" });
+    }
+    openTray([clusterFreeze]);
+    fireEvent.click(screen.getByRole("button", { name: "Abort Freeze dev5n1" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Abort" }));
+    });
+    expect(postAction).toHaveBeenCalledWith({ path: "cluster", action: "abort" });
+    expect(postNodeAction).not.toHaveBeenCalled();
   });
   test("aborts nothing on a no", () => {
     openTray([running]);
