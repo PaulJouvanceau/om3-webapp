@@ -5,7 +5,7 @@ const ORDER = ["a", "b", "c", "d", "e"];
 
 describe("rangeSelect", () => {
   test("a tick alone: that row, it the anchor with the selection then", () => {
-    expect(rangeSelect(ORDER, [], null, "b", true, false)).toEqual({ selected: ["b"], anchor: { key: "b", checked: true, base: ["b"] } });
+    expect(rangeSelect(ORDER, [], null, "b", true, false)).toEqual({ selected: ["b"], anchor: { key: "b", checked: true, base: ["b"], last: ["b"] } });
     expect(rangeSelect(ORDER, ["b", "c"], null, "b", false, false).selected).toEqual(["c"]);
   });
 
@@ -39,6 +39,30 @@ describe("rangeSelect", () => {
     expect(rangeSelect(ORDER, [], b.anchor, "c", true, true).selected).toEqual(["b", "c"]);
     // Still selected, a row of the anchor's time out of the range kept, as before.
     expect(rangeSelect(ORDER, ["a", "b"], b.anchor, "c", true, true).selected).toEqual(["a", "b", "c"]);
+  });
+
+  test("rows ticked since by a namespace line: kept by a range, not unticked for the anchor's time", () => {
+    const order = ["a1", "a2", "b1", "b2", "b3", "c1", "c2"];
+    const b1 = rangeSelect(order, [], null, "b1", true, false);
+    // Namespace c ticked by its line, not through rangeSelect.
+    const withC = [...b1.selected, "c1", "c2"];
+    const range = rangeSelect(order, withC, b1.anchor, "b3", true, true);
+    expect([...range.selected].sort()).toEqual(["b1", "b2", "b3", "c1", "c2"]);
+    // Redone from the same anchor, narrower: c still kept, the rows of the range of before not.
+    expect([...rangeSelect(order, range.selected, range.anchor, "b2", true, true).selected].sort()).toEqual(["b1", "b2", "c1", "c2"]);
+    // Ticked inside the range, by the line, then the range unticked from an unticked anchor: unticked with it.
+    const off = rangeSelect(order, ["a1", "b1", "b2"], null, "b1", false, false);
+    const offAll = [...off.selected, "b3"];
+    expect([...rangeSelect(order, offAll, off.anchor, "b3", true, true).selected].sort()).toEqual(["a1"]);
+  });
+
+  test("every row ticked by the box of the header, then a range unticked: the rest of them kept", () => {
+    const b = rangeSelect(ORDER, [], null, "b", false, false);
+    const all = [...ORDER];
+    expect(rangeSelect(ORDER, all, b.anchor, "d", true, true).selected).toEqual(["a", "e"]);
+    // Every row unticked by the box, then a range from a ticked anchor: the range alone.
+    const c = rangeSelect(ORDER, ["a", "e"], null, "c", true, false);
+    expect(rangeSelect(ORDER, [], c.anchor, "d", true, true).selected).toEqual(["c", "d"]);
   });
 
   test("no anchor, or one the list no longer shows: the row alone", () => {

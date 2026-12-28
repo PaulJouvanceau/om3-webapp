@@ -750,6 +750,19 @@ describe('Objects Component', () => {
         expect(screen.getByText('2 selected')).toBeInTheDocument();
     });
 
+    test('every object ticked by the box of the header, then a range: none of them unticked out of the range', async () => {
+        setup();
+        await waitForLoad();
+        const count = rowCheckboxes().length;
+        expect(count).toBeGreaterThan(4);
+        // The anchor, then all by the header, then a range from the anchor.
+        fireEvent.click(rowCheckboxes()[0]);
+        fireEvent.click(screen.getByRole('checkbox', {name: 'Select all objects'}));
+        fireEvent.click(rowCheckboxes()[2], {shiftKey: true});
+        rowCheckboxes().forEach((c) => expect(c).toBeChecked());
+        expect(screen.getByText(`${count} selected`)).toBeInTheDocument();
+    });
+
     test('select all selects the filtered objects only', async () => {
         setup();
         await waitForLoad();
