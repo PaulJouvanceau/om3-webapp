@@ -371,6 +371,17 @@ const flushBuffers = () => {
         const hasConfigUpdated = buffersToFlush.configUpdated.size > 0;
         const hasInstanceConfigDeleted = buffersToFlush.instanceConfigDeleted.length > 0;
 
+        // An instance gone from its node, before the updates of the batch: those buffered
+        // before its deletion dropped (updateBuffer), those after it, of the instance
+        // created again, applied over its removal.
+        if (hasInstanceConfigDeleted) {
+            const store = useEventStore.getState();
+            for (const {path, node} of buffersToFlush.instanceConfigDeleted) {
+                debugLog(`🗑️ Flushing InstanceConfigDeleted: path=${path} node=${node}`);
+                store.removeInstanceFromObject(path, node);
+                store.removePendingDelete(path, node);
+            }
+        }
         if (hasObjectStatus) {
             const store = useEventStore.getState();
             const merged = {...store.objectStatus, ...buffersToFlush.objectStatus};
@@ -419,14 +430,6 @@ const flushBuffers = () => {
         if (hasConfigUpdated) {
             const store = useEventStore.getState();
             store.setConfigUpdated([...buffersToFlush.configUpdated]);
-        }
-        if (hasInstanceConfigDeleted) {
-            const store = useEventStore.getState();
-            for (const {path, node} of buffersToFlush.instanceConfigDeleted) {
-                debugLog(`🗑️ Flushing InstanceConfigDeleted: path=${path} node=${node}`);
-                store.removeInstanceFromObject(path, node);
-                store.removePendingDelete(path, node);
-            }
         }
         // An instance status or monitor the daemon deleted, its node out of the object
         // or dropped: gone, after the updates flushed with them (an update coming after
@@ -704,7 +707,19 @@ const updateBuffer = (bufferName, key, value) => {
         return;
     }
 
+    // The deletion of an instance config, the instance gone from its node: the updates
+    // of it buffered before in the batch go, and the flush removes it before the updates
+    // of the batch, the ones after it (the instance created again, delete.sh then
+    // create.sh) kept, as the daemon said them in that order.
     if (bufferName === 'instanceConfigDeleted') {
+        const {path, node} = value;
+        for (const name of ['instanceStatus', 'instanceConfig']) {
+            const byNode = buffers[name][path];
+            if (!byNode) continue;
+            delete byNode[node];
+            if (Object.keys(byNode).length === 0) delete buffers[name][path];
+        }
+        delete buffers.instanceMonitor[`${node}:${path}`];
         buffers.instanceConfigDeleted.push(value);
         debugLog(`📝 Buffer[instanceConfigDeleted]:`, value);
         scheduleFlush();

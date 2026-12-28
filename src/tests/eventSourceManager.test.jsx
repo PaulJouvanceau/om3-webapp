@@ -1822,6 +1822,84 @@ describe('eventSourceManager', () => {
         });
     });
 
+    // ==================== An instance deleted and created again ====================
+    describe('an instance deleted, then created again, in one batch', () => {
+        const old = {avail: 'down'};
+        const fresh = {avail: 'up'};
+        beforeEach(() => {
+            // Removed from the store as the store does it: its status, config and monitor.
+            mockStore.removeInstanceFromObject = vi.fn((path, node) => {
+                if (mockStore.objectInstanceStatus[path]) delete mockStore.objectInstanceStatus[path][node];
+                if (mockStore.instanceConfig[path]) delete mockStore.instanceConfig[path][node];
+                delete mockStore.instanceMonitor[`${node}:${path}`];
+            });
+            mockStore.objectInstanceStatus = {'a/svc/x': {n1: old, n2: old}};
+            mockStore.instanceConfig = {'a/svc/x': {n1: {v: 'old'}, n2: {v: 'old'}}};
+            mockStore.instanceMonitor = {'n1:a/svc/x': {state: 'idle'}, 'n2:a/svc/x': {state: 'idle'}};
+        });
+
+        test('its new config, status and monitor kept: the removal applied before them, as the daemon said them', () => {
+            const es = createES();
+            // delete.sh then create.sh, in a hidden tab batching a while.
+            fire(getHandler(es, 'InstanceConfigDeleted'), {path: 'a/svc/x', node: 'n1'});
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n1', instance_config: {v: 'new'}});
+            fire(getHandler(es, 'InstanceStatusUpdated'), {path: 'a/svc/x', node: 'n1', instance_status: fresh});
+            fire(getHandler(es, 'InstanceMonitorUpdated'), {path: 'a/svc/x', node: 'n1', instance_monitor: {state: 'starting'}});
+            eventSourceManager.forceFlush();
+            expect(mockStore.removeInstanceFromObject.mock.calls).toEqual([['a/svc/x', 'n1']]);
+            expect(mockStore.instanceConfig['a/svc/x'].n1).toEqual({v: 'new'});
+            expect(mockStore.objectInstanceStatus['a/svc/x'].n1).toEqual(expect.objectContaining(fresh));
+            expect(mockStore.instanceMonitor['n1:a/svc/x']).toEqual({state: 'starting'});
+            // The other node untouched.
+            expect(mockStore.instanceConfig['a/svc/x'].n2).toEqual({v: 'old'});
+        });
+
+        test('only its config said again: the old status and monitor gone with the removal, the new config kept', () => {
+            const es = createES();
+            fire(getHandler(es, 'InstanceConfigDeleted'), {path: 'a/svc/x', node: 'n1'});
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n1', instance_config: {v: 'new'}});
+            eventSourceManager.forceFlush();
+            expect(mockStore.instanceConfig['a/svc/x'].n1).toEqual({v: 'new'});
+            expect(mockStore.objectInstanceStatus['a/svc/x'].n1).toBeUndefined();
+            expect(mockStore.instanceMonitor['n1:a/svc/x']).toBeUndefined();
+        });
+
+        test('updates said before its deletion: dropped, not brought back over it', () => {
+            const es = createES();
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n1', instance_config: {v: 'late'}});
+            fire(getHandler(es, 'InstanceStatusUpdated'), {path: 'a/svc/x', node: 'n1', instance_status: fresh});
+            fire(getHandler(es, 'InstanceMonitorUpdated'), {path: 'a/svc/x', node: 'n1', instance_monitor: {state: 'stopping'}});
+            fire(getHandler(es, 'InstanceConfigDeleted'), {path: 'a/svc/x', node: 'n1'});
+            eventSourceManager.forceFlush();
+            expect(mockStore.setInstanceConfig).not.toHaveBeenCalledWith('a/svc/x', 'n1', expect.anything());
+            expect(mockStore.instanceConfig['a/svc/x'].n1).toBeUndefined();
+            expect(mockStore.objectInstanceStatus['a/svc/x']?.n1).toBeUndefined();
+            expect(mockStore.instanceMonitor['n1:a/svc/x']).toBeUndefined();
+        });
+
+        test('deleted, created again, deleted again: gone', () => {
+            const es = createES();
+            fire(getHandler(es, 'InstanceConfigDeleted'), {path: 'a/svc/x', node: 'n1'});
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n1', instance_config: {v: 'new'}});
+            fire(getHandler(es, 'InstanceStatusUpdated'), {path: 'a/svc/x', node: 'n1', instance_status: fresh});
+            fire(getHandler(es, 'InstanceConfigDeleted'), {path: 'a/svc/x', node: 'n1'});
+            eventSourceManager.forceFlush();
+            expect(mockStore.instanceConfig['a/svc/x'].n1).toBeUndefined();
+            expect(mockStore.objectInstanceStatus['a/svc/x']?.n1).toBeUndefined();
+        });
+
+        test('a deletion kept across a new stream, the instance replayed by it: replayed, not wiped', () => {
+            createES();
+            fire(getHandler(mockEventSource, 'InstanceConfigDeleted'), {path: 'a/svc/x', node: 'n1'});
+            const es = createES();
+            fire(getHandler(es, 'InstanceConfigUpdated'), {path: 'a/svc/x', node: 'n1', instance_config: {v: 'new'}});
+            fire(getHandler(es, 'InstanceStatusUpdated'), {path: 'a/svc/x', node: 'n1', instance_status: fresh});
+            eventSourceManager.forceFlush();
+            expect(mockStore.instanceConfig['a/svc/x'].n1).toEqual({v: 'new'});
+            expect(mockStore.objectInstanceStatus['a/svc/x'].n1).toEqual(expect.objectContaining(fresh));
+        });
+    });
+
     describe('stream claims', () => {
         // The claims of one render are applied together, once its microtasks run.
         const settle = () => Promise.resolve();
