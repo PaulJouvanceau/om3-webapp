@@ -362,11 +362,20 @@ const surrounded = (s: string, quote: string) =>
  */
 export function readValue(rest: string, following: readonly string[]): { value: string; taken: number } {
   const terminated = following.length > 0;
+  // The lines of blanks are the value's only between two lines of text: the ones after
+  // its last line of text end it, left to the lines after it (readContinuedValue).
   const continued = (value: string) => {
     let taken = 0;
-    while (taken < following.length && isContinuation(following[taken] as string)) {
-      value += `\n${following[taken]}`;
-      taken++;
+    let blanks = "";
+    for (let n = 0; n < following.length && isContinuation(following[n] as string); n++) {
+      const next = following[n] as string;
+      if (next.trim() === "") {
+        blanks += `\n${next}`;
+        continue;
+      }
+      value += `${blanks}\n${next}`;
+      blanks = "";
+      taken = n + 1;
     }
     return { value, taken };
   };
@@ -460,9 +469,11 @@ export function parseDesign(text: string, start: DesignSection[] = designStart()
       current = kept ? null : at(name);
       continue;
     }
-    // A comment, a blank line, or an indented one no key is above: nothing of the design.
-    if (/^\s*([#;]|$)/.test(line) || isContinuation(line)) continue;
-    // Its key up to the first "=" or ":", as om reads it (readKeyName).
+    // A comment or a blank line: nothing of the design.
+    if (/^\s*([#;]|$)/.test(line)) continue;
+    // Its key up to the first "=" or ":", as om reads it (readKeyName). Indented, a key
+    // line too: the lines continuing a value above were taken with it (readValue), an
+    // indented line after a blank, a comment or a quoted value is a key of its own.
     const delimiter = line.search(/[=:]/);
     const key = delimiter > 0 ? line.slice(0, delimiter).trim() : "";
     if (key === "") continue;

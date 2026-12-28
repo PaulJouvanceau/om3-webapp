@@ -268,6 +268,58 @@ describe("object design", () => {
     expect(readValue("", ["  b", ""])).toEqual({ value: "\n  b", taken: 1 });
   });
 
+  test("an indented line no value above continues: a key, as om reads it; none dropped from the design written back", () => {
+    const text = [
+      "[DEFAULT]",
+      "nodes = a",
+      "",
+      "  orchestrate = ha",
+      "[fs#1]",
+      "type = flag",
+      "# mount point",
+      "    mnt = /srv",
+      "[app#1]",
+      '  start = "a b"',
+      "  stop = '/bin/stop'",
+      "  check = `x`",
+      "\tinfo = 1",
+      "  more",
+    ].join("\n");
+    const design = parseDesign(text);
+    expect(design.find((s) => s.name === "DEFAULT")?.entries).toEqual([
+      { key: "nodes", value: "a" },
+      { key: "orchestrate", value: "ha" },
+    ]);
+    expect(design.find((s) => s.name === "fs#1")).toEqual({ name: "fs#1", group: "fs", type: "flag", entries: [{ key: "mnt", value: "/srv" }] });
+    expect(design.find((s) => s.name === "app#1")?.entries).toEqual([
+      { key: "start", value: "a b" },
+      { key: "stop", value: "/bin/stop" },
+      { key: "check", value: "x" },
+      // Unquoted, the indented line below continues it.
+      { key: "info", value: "1\n  more" },
+    ]);
+    // Written back, every key kept; read again, the same design.
+    const written = designText(design);
+    for (const line of ["orchestrate = ha", "mnt = /srv", "stop = /bin/stop", "check = x", "info = 1\n  more"]) expect(written).toContain(line);
+    expect(parseDesign(written)).toEqual(design);
+    // Unchanged, nothing to send.
+    expect(designChanges(design, parseDesign(text))).toEqual({ set: [], unset: [], delete: [] });
+  });
+
+  test("the lines of blanks ending a continued value: not the value's, as om reads it", () => {
+    expect(readValue(" 1m", ["    ", "next = 1"])).toEqual({ value: "1m", taken: 0 });
+    expect(readValue(" a", ["  b", "\t", "  ", "c = 1"])).toEqual({ value: "a\n  b", taken: 1 });
+    // Between two lines of text, the value's.
+    expect(readValue(" a", ["  b", "  ", "  c", " ", ""])).toEqual({ value: "a\n  b\n  \n  c", taken: 3 });
+    expect(readValue("", ["  ", "  b"])).toEqual({ value: "\n  \n  b", taken: 2 });
+    expect(readValue("", ["  ", "x = 1"])).toEqual({ value: "", taken: 0 });
+    const design = parseDesign("[DEFAULT]\nnodes = a\n[app#1]\nstart_timeout = 1m\n    \nstop = x\n");
+    expect(design.find((s) => s.name === "app#1")?.entries).toEqual([
+      { key: "start_timeout", value: "1m" },
+      { key: "stop", value: "x" },
+    ]);
+  });
+
   test('a bare """ on its key line opens a value on the lines below, as om reads the line with its newline', () => {
     expect(readValue(' """', ["[ -d /srv ] && echo ok", "exit 0", '"""', "start = true"])).toEqual({
       value: "\n[ -d /srv ] && echo ok\nexit 0\n",
