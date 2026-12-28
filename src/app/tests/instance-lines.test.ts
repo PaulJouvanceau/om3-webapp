@@ -42,6 +42,34 @@ describe("instanceLines", () => {
     expect(lines[0]?.quiet).toBe("stopped");
   });
 
+  test("evicted by the monitor's switch, its object up on another node: failed, a problem though its down is passive", () => {
+    // om3 evicts the instance a switch stopped for a resource down (imon): out of the
+    // placement until cleared, as the status board says it.
+    const lines = instanceLines(
+      {
+        "ns1/svc/a": {
+          n1: { avail: "down", overall: "down", provisioned: "true" },
+          n2: { avail: "up", overall: "up", provisioned: "true" },
+        },
+      },
+      {
+        "n1:ns1/svc/a": { state: "evicted", global_expect: "none", local_expect: "none" },
+        "n2:ns1/svc/a": { state: "idle", global_expect: "none", local_expect: "started" },
+      },
+      {},
+      { "ns1/svc/a": { avail: "up" } },
+    );
+    const [evicted, up] = lines;
+    expect(evicted).toMatchObject({ monitorState: "evicted", quiet: "passive", marks: ["failed"] });
+    expect(isProblem(evicted!)).toBe(true);
+    expect(up?.marks).toEqual([]);
+    // The other states a monitor gives up in, the same.
+    for (const state of ["start failed", "stop failed", "provision failed", "unprovision failed", "purge failed", "delete failed"]) {
+      const [line] = instanceLines({ "ns1/svc/a": { n1: { avail: "down" } } }, { "n1:ns1/svc/a": { state } }, {}, {});
+      expect(line?.marks).toEqual(["failed"]);
+    }
+  });
+
   test("nothing held, nothing listed", () => {
     expect(instanceLines({}, {}, {}, {})).toEqual([]);
   });

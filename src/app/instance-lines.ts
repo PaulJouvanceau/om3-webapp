@@ -4,7 +4,7 @@
  * monitor, its configuration), and what makes one a problem (the Problems filter).
  */
 
-import { statusGroups } from "./statusboard";
+import { isMonitorFailure, statusGroups } from "./statusboard";
 import { isQuietDown } from "../ui/components/status";
 import { parseObjectPath } from "../utils/objectUtils.jsx";
 
@@ -130,7 +130,8 @@ export function instanceLines(
       if (stopped) marks.push("stopped");
       if (provisioned === "false" || provisioned === "mixed") marks.push("notProvisioned");
       if (monitor.is_ha_leader) marks.push("leader");
-      if (monitorState.endsWith("failed")) marks.push("failed");
+      // Given up until cleared, as the status board says it: a "… failed" state, or evicted.
+      if (isMonitorFailure(monitorState)) marks.push("failed");
       lines.push({
         key: `${object}@${node}`,
         object,
