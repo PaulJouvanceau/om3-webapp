@@ -57,6 +57,37 @@ describe("parseCpuLimit", () => {
 });
 
 describe("parseClaims", () => {
+  // Each as om3 (util/ini of main, the options of xconfig) reads it, checked against it.
+  test("a key line \"key: value\" read as a \"key = value\" one", () => {
+    expect(parseClaims("[claim#1]\ntype: pool\nname: p1\nlimit: 20g\n")).toEqual([
+      { type: "pool", name: "p1", limit: 20 * 2 ** 30, section: "claim#1", raw: "20g" },
+    ]);
+  });
+
+  test("a quoted value, its quotes stripped: the limit read, as written without them", () => {
+    expect(parseClaims('[claim#1]\ntype = pool\nname = "p1"\nlimit = "20g"\n[claim#2]\ntype = memory\nlimit = """8g"""\n')).toEqual([
+      { type: "pool", name: "p1", limit: 20 * 2 ** 30, section: "claim#1", raw: "20g" },
+      { type: "memory", name: undefined, limit: 8 * 2 ** 30, section: "claim#2", raw: "8g" },
+    ]);
+  });
+
+  test("a header with a comment after it: a section, its claim its own, not the one above's", () => {
+    expect(parseClaims("[claim#1]\ntype = pool\nname = p1\nlimit = 20g\n[claim#2] # net\ntype = network\nname = n1\nlimit = 10\n")).toEqual([
+      { type: "pool", name: "p1", limit: 20 * 2 ** 30, section: "claim#1", raw: "20g" },
+      { type: "network", name: "n1", limit: 10, section: "claim#2", raw: "10" },
+    ]);
+  });
+
+  test("a section met again continued, the last of a key winning; a key: line in a value quoted over lines, the value's", () => {
+    expect(parseClaims('[claim#1]\ntype = pool\nlimit = 1g\n[claim#2]\ntype = cpu\nlimit = 100%\n[claim#1]\nname = p1\nlimit = 2g\n')).toEqual([
+      { type: "pool", name: "p1", limit: 2 * 2 ** 30, section: "claim#1", raw: "2g" },
+      { type: "cpu", name: undefined, limit: 1, section: "claim#2", raw: "100%" },
+    ]);
+    expect(parseClaims('[claim#1]\ntype = cpu\ncomment = """a\nlimit: 900%\n"""\nlimit = 200%\n')).toEqual([
+      { type: "cpu", name: undefined, limit: 2, section: "claim#1", raw: "200%" },
+    ]);
+  });
+
   test("the claim sections: section, type, name and limit in its unit, as written too; the scoped values and the other sections left out", () => {
     const claims = parseClaims(`[DEFAULT]
 limit = 1g

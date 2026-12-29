@@ -12,7 +12,7 @@
  */
 
 import { formatPercent } from "../ui/lib/format";
-import { continued, isContinuationLine } from "./ini";
+import { scanLines } from "./ini";
 
 /** A `[claim#N]` section of a namespace configuration. */
 export interface Claim {
@@ -59,48 +59,40 @@ export function parseCpuLimit(text: string | undefined): number | undefined {
 
 /**
  * The claims of a namespace configuration file: its `[claim#N]` sections, their
- * type, name and limit. A scoped value (`limit@node`) is no cluster-wide limit: it
- * is left out, as is a section without a known type.
+ * type, name and limit, read as om3 reads them (scanLines): a key line "key = value"
+ * or "key: value", a value quoted or continued over several lines whole, its quotes
+ * stripped; a header named up to the last "]" on it, a comment after it its own; a
+ * section met again continued, the last of a key defined twice winning. A scoped
+ * value (`limit@node`) is no cluster-wide limit: it is left out, as is a section
+ * without a known type.
  */
 export function parseClaims(ini: string | undefined): Claim[] {
-  const claims: Claim[] = [];
-  let current: Record<string, string> | null = null;
-  let section = "";
-  const flush = () => {
-    if (!current) return;
-    const type = current.type;
-    if (type === "pool" || type === "network" || type === "cpu" || type === "memory") {
-      const raw = current.limit;
-      const limit =
-        type === "cpu" ? parseCpuLimit(raw) : type === "network" ? (raw === undefined ? undefined : Number(raw)) : parseSize(raw);
-      claims.push({ type, name: current.name, limit: Number.isFinite(limit) ? limit : undefined, section, raw, defaultRaw: current.default });
+  const lines = (ini ?? "").split("\n");
+  const { roles, entries } = scanLines(lines);
+  // The section of each line, and the keys of each claim section, in the order they first come.
+  const sectionOf: string[] = [];
+  const sections = new Map<string, Record<string, string>>();
+  let section = "DEFAULT";
+  roles.forEach((role, i) => {
+    if (role !== null && "header" in role) {
+      section = role.header;
+      if (/^claim#/.test(section) && !sections.has(section)) sections.set(section, {});
     }
-    current = null;
-  };
-  // The key whose value the indented lines under it continue, as om3 reads them:
-  // a scoped one's too, so none of them is taken for a key of its own.
-  let last: string | null = null;
-  for (const line of (ini ?? "").split("\n")) {
-    if (last !== null && isContinuationLine(line)) {
-      if (current && last in current) current[last] = continued(current[last], line);
-      continue;
-    }
-    last = null;
-    const text = line.trim();
-    if (text === "" || text.startsWith("#") || text.startsWith(";")) continue;
-    const header = /^\[(.+)\]$/.exec(text);
-    if (header) {
-      flush();
-      current = /^claim#/.test(header[1]) ? {} : null;
-      section = header[1];
-      continue;
-    }
-    const pair = /^([^=\s]+)\s*=\s*(.*)$/.exec(text);
-    if (!pair) continue;
-    last = pair[1];
-    if (current && !pair[1].includes("@")) current[pair[1]] = pair[2];
+    sectionOf[i] = section;
+  });
+  for (const { key, value, line } of entries) {
+    const keys = sections.get(sectionOf[line]);
+    if (keys && !key.includes("@")) keys[key] = value;
   }
-  flush();
+  const claims: Claim[] = [];
+  for (const [name, keys] of sections) {
+    const type = keys.type;
+    if (type !== "pool" && type !== "network" && type !== "cpu" && type !== "memory") continue;
+    const raw = keys.limit;
+    const limit =
+      type === "cpu" ? parseCpuLimit(raw) : type === "network" ? (raw === undefined ? undefined : Number(raw)) : parseSize(raw);
+    claims.push({ type, name: keys.name, limit: Number.isFinite(limit) ? limit : undefined, section: name, raw, defaultRaw: keys.default });
+  }
   return claims;
 }
 

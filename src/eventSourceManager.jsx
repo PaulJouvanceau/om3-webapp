@@ -382,6 +382,16 @@ const flushBuffers = () => {
                 store.removePendingDelete(path, node);
             }
         }
+        // A node dropped by the cluster, before the updates of the batch, as an instance
+        // gone above: those buffered before its deletion dropped (updateBuffer), those
+        // after it, of the node back, applied over its removal.
+        if (buffersToFlush.nodeDeleted.length > 0) {
+            const store = useEventStore.getState();
+            for (const node of buffersToFlush.nodeDeleted) {
+                debugLog(`🗑️ Flushing NodeMonitorDeleted: node=${node}`);
+                store.removeNode(node);
+            }
+        }
         if (hasObjectStatus) {
             const store = useEventStore.getState();
             const merged = {...store.objectStatus, ...buffersToFlush.objectStatus};
@@ -438,15 +448,6 @@ const flushBuffers = () => {
             const store = useEventStore.getState();
             for (const {path, node} of buffersToFlush.instanceStatusDeleted) store.removeInstanceStatus(path, node);
             for (const {path, node} of buffersToFlush.instanceMonitorDeleted) store.removeInstanceMonitor(path, node);
-        }
-        // A node dropped by the cluster: its status, monitor and stats go, after
-        // the updates flushed with them.
-        if (buffersToFlush.nodeDeleted.length > 0) {
-            const store = useEventStore.getState();
-            for (const node of buffersToFlush.nodeDeleted) {
-                debugLog(`🗑️ Flushing NodeMonitorDeleted: node=${node}`);
-                store.removeNode(node);
-            }
         }
 
         if (eventCount > 0) {
@@ -701,8 +702,25 @@ const updateBuffer = (bufferName, key, value) => {
         return;
     }
 
+    // A node dropped by the cluster, as an instance deletion is (below): what of it is
+    // buffered before in the batch goes — its status, agent, monitor and stats, the
+    // status, config and monitor of its instances — and the flush removes it before the
+    // updates of the batch, the ones after it (the node back, a daemon restarted, a
+    // stream reopened replaying it) kept, as the daemon said them in that order.
     if (bufferName === 'nodeDeleted') {
-        buffers.nodeDeleted.push(value);
+        const node = value;
+        for (const name of ['nodeStatus', 'nodeAgent', 'nodeMonitor', 'nodeStats']) delete buffers[name][node];
+        for (const name of ['instanceStatus', 'instanceConfig']) {
+            for (const path of Object.keys(buffers[name])) {
+                delete buffers[name][path][node];
+                if (Object.keys(buffers[name][path]).length === 0) delete buffers[name][path];
+            }
+        }
+        for (const key of Object.keys(buffers.instanceMonitor)) {
+            if (key.slice(0, key.indexOf(':')) === node) delete buffers.instanceMonitor[key];
+        }
+        if (!buffers.nodeDeleted.includes(node)) buffers.nodeDeleted.push(node);
+        debugLog(`📝 Buffer[nodeDeleted]:`, node);
         scheduleFlush();
         return;
     }
