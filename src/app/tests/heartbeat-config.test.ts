@@ -43,6 +43,15 @@ describe("heartbeat config", () => {
     });
   });
 
+  test("a key line \"key: value\"; a value quoted by triple quotes on several lines, its lines no keys", () => {
+    expect(sectionValues('[hb#1]\ntype: relay\nrelay : n9\npassword = """a\nport = 1\nb"""\ninsecure: true\n')).toEqual({
+      type: "relay",
+      relay: "n9",
+      password: "a\nport = 1\nb",
+      insecure: "true",
+    });
+  });
+
   test("the heartbeats of a file; the name of a new one, above the highest numbered", () => {
     expect(hbSections(FILE)).toEqual(["hb#1", "hb#3", "hb#relay"]);
     expect(nextHbName(hbSections(FILE))).toBe("hb#4");

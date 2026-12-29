@@ -4,7 +4,7 @@
  * the operations writing it (PATCH /api/cluster/config), the section they write.
  */
 
-import { continued, isContinuationLine, lineValue, sectionHeaders } from "./ini";
+import { keyValues, sectionHeaders } from "./ini";
 import { setOp } from "./keyop";
 
 /** The drivers of a heartbeat, its `type`. */
@@ -37,27 +37,14 @@ export const HB_FIELDS: Record<HbType, HbField[]> = {
 /** The keys of a section, `key` or `key@scope`, and their values; empty when absent. */
 export type HbValues = Record<string, string>;
 
-const HEADER = /^\s*\[([^\]]+)\]\s*$/;
-const KEY = /^\s*([^#;=\s][^=]*?)\s*=(.*)$/;
-
 /**
  * The keys of a section as om3 writes it, its header first; the comment lines left
- * out, a "#" or a ";" after a value its own (lineValue). A value continued on the
- * lines under its key holds them, as om3 reads it.
+ * out, a "#" or a ";" after a value its own (lineValue). A key line "key = value" or
+ * "key: value"; a value continued on the lines under its key, or quoted by "\"\"\"" on
+ * several, holds them, as om3 reads it (keyValues).
  */
 export function sectionValues(section: string | null): HbValues {
-  const values: HbValues = {};
-  let last: string | null = null;
-  for (const line of (section ?? "").split("\n")) {
-    if (last !== null && isContinuationLine(line)) {
-      values[last] = continued(values[last], line);
-      continue;
-    }
-    const match = HEADER.test(line) ? null : KEY.exec(line);
-    last = match ? match[1] : null;
-    if (match) values[match[1]] = lineValue(match[2]);
-  }
-  return values;
+  return keyValues(section).values;
 }
 
 /** The heartbeat sections of a configuration file, by name: `hb#1`, `hb#2`… */

@@ -68,43 +68,125 @@ function valueSpan(rest: string): "indented" | "backslash" | "none" | { quote: s
 /** What a line of a file is, as om3 reads it: a section header, its name; a key line, its key; or neither. */
 type LineRole = { header: string } | { key: string } | null;
 
+/** A key of a file and its value, as om3 reads them; `line` its key line, `end` the line after its value. */
+export interface KeyEntry {
+  key: string;
+  value: string;
+  line: number;
+  end: number;
+}
+
 /**
- * What each line of a file is, as om3 reads it (util/ini parse): a line the value of
- * a key above does not take, starting with "[", the header of a section, its name up
- * to the last "]" on it, trimmed; one holding a "=" or a ":", a key line, its key
- * trimmed; null for the others, the lines of a value among them. An indented "[1, 2]"
- * or "id = x" under a key, or a "[ -d /srv ]" in a quoted value, is the value's.
+ * The value of the key line `i`, `rest` what follows its delimiter, as om3 reads it
+ * (readValue, with AllowPythonMultilineValues and IgnoreInlineComment), and the line
+ * after it: quoted by "\"\"\"" or a backquote and not closed on its line, the lines up
+ * to the one closing it, their newlines kept; ended by a backslash, the lines under it
+ * trimmed and joined, up to one not ending with a backslash or a blank one; else
+ * the lines indented under it, their indent kept, the blank ones only between two
+ * of text (readContinuedValue).
  */
-function lineRoles(lines: string[]): LineRole[] {
+function readValue(lines: string[], i: number, rest: string): { value: string; end: number } {
+  const span = valueSpan(rest);
+  let next = i + 1;
+  if (span === "none") return { value: lineValue(rest), end: next };
+  if (span === "backslash") {
+    let value = trimEnd(trimStart(rest)).slice(0, -1);
+    while (next < lines.length) {
+      const line = lines[next].trim();
+      next++;
+      if (line === "") break;
+      value += line;
+      if (!value.endsWith("\\")) break;
+      value = value.slice(0, -1);
+    }
+    return { value, end: next };
+  }
+  if (span === "indented") {
+    let value = lineValue(rest);
+    let end = next;
+    let blanks = "";
+    while (next < lines.length && isContinuationLine(lines[next])) {
+      const line = lines[next];
+      next++;
+      if (trimEnd(line) === "") {
+        blanks += `\n${line}`;
+        continue;
+      }
+      value += `${blanks}\n${line}`;
+      blanks = "";
+      end = next;
+    }
+    return { value, end };
+  }
+  const { quote } = span;
+  let value = `${trimStart(rest).slice(quote.length)}\n`;
+  while (next < lines.length) {
+    const line = lines[next];
+    next++;
+    const close = line.lastIndexOf(quote);
+    if (close >= 0) return { value: value + line.slice(0, close), end: next };
+    value += `${line}\n`;
+  }
+  // Not closed: om3 refuses the file; what follows the quote taken all the same.
+  return { value: value.slice(0, -1), end: next };
+}
+
+/**
+ * The lines of a file as om3 reads them (util/ini parse): what each is (`roles`), the
+ * keys and their values (`entries`), and the lines it would refuse (`stray`). A line
+ * the value of a key above does not take, starting with "[", the header of a section,
+ * its name up to the last "]" on it, trimmed; one holding a "=" or a ":", a key line,
+ * its key trimmed, up to the first of them; the lines of its value none. An indented
+ * "[1, 2]" or "id = x" under a key, or a "[ -d /srv ]" or "a: b" in a quoted value, is
+ * the value's.
+ */
+export function scanLines(lines: string[]): { roles: LineRole[]; entries: KeyEntry[]; stray: number[] } {
   const roles: LineRole[] = lines.map(() => null);
+  const entries: KeyEntry[] = [];
+  const stray: number[] = [];
   let i = 0;
   while (i < lines.length) {
     const trimmed = trimStart(lines[i]);
-    i++;
-    if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith(";")) continue;
+    if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith(";")) {
+      i++;
+      continue;
+    }
     if (trimmed.startsWith("[")) {
       const close = trimmed.lastIndexOf("]");
-      if (close > 0) roles[i - 1] = { header: trimmed.slice(1, close).trim() };
+      if (close > 0) roles[i] = { header: trimmed.slice(1, close).trim() };
+      else stray.push(i);
+      i++;
       continue;
     }
     const delimiter = trimmed.search(/[=:]/);
-    if (delimiter < 0) continue;
-    roles[i - 1] = { key: trimEnd(trimmed.slice(0, delimiter)) };
-    const span = valueSpan(trimmed.slice(delimiter + 1));
-    if (span === "indented") {
-      while (i < lines.length && isContinuationLine(lines[i])) i++;
-    } else if (span === "backslash") {
-      while (i < lines.length) {
-        const next = lines[i].trim();
-        i++;
-        if (next === "" || !next.endsWith("\\")) break;
-      }
-    } else if (span !== "none") {
-      while (i < lines.length && !lines[i].includes(span.quote)) i++;
+    if (delimiter <= 0) {
+      stray.push(i);
       i++;
+      continue;
     }
+    const key = trimEnd(trimmed.slice(0, delimiter));
+    roles[i] = { key };
+    const { value, end } = readValue(lines, i, trimmed.slice(delimiter + 1));
+    entries.push({ key, value, line: i, end });
+    i = end;
   }
-  return roles;
+  return { roles, entries, stray };
+}
+
+const lineRoles = (lines: string[]): LineRole[] => scanLines(lines).roles;
+
+/**
+ * The keys of a text, a section of a file or the body of one, and their values, as om3
+ * reads them (scanLines), the last of a key defined twice winning; its header, blank
+ * lines and comments aside. `stray`, the lines om3 would refuse, trimmed: neither a
+ * header nor a key line, nor a line of a value.
+ */
+export function keyValues(text: string | null): { values: Record<string, string>; stray: string[] } {
+  const lines = (text ?? "").split("\n");
+  const { entries, stray } = scanLines(lines);
+  const values: Record<string, string> = {};
+  for (const { key, value } of entries) values[key] = value;
+  return { values, stray: stray.map((i) => lines[i].trim()) };
 }
 
 /**

@@ -5,7 +5,7 @@
  * operations writing it (PATCH /api/cluster/config), the section they write.
  */
 
-import { continued as continuedValue, isContinuationLine, lineValue, sectionHeaders } from "./ini";
+import { scanLines, sectionHeaders } from "./ini";
 import { setOp } from "./keyop";
 
 /** A keyword as the daemon describes it; the fields the wizard reads. */
@@ -160,9 +160,8 @@ export function sectionPreview(section: string, name: string, type: string, valu
   return [`[${section}#${name}]`, ...entries(type, values).map(([key, value]) => `${key} = ${value}`)].join("\n");
 }
 
-/** A line of a section: `key = value`, the key scoped to a node or not (`subnet@n1`). */
-const BODY_LINE = /^\s*([A-Za-z0-9_]+(?:@[A-Za-z0-9_.-]+)?)\s*=(.*)$/;
-const IGNORED_LINE = /^\s*([#;].*)?$/;
+/** A key of a section, scoped to a node or not (`subnet@n1`). */
+const BODY_KEY = /^[A-Za-z0-9_]+(?:@[A-Za-z0-9_.-]+)?$/;
 
 /** The body of a section as written: its lines but its header, a line of a value looking like one kept. */
 export function sectionBody(section: string | null): string {
@@ -175,25 +174,22 @@ export function sectionBody(section: string | null): string {
 }
 
 /**
- * The keys of a body and their values, as om3 reads them (lineValue): a "#" or a
- * ";" after a value its own; the lines that are none, blank and comments aside. A value
- * continued on the lines under its key holds them, one a line.
+ * The keys of a body and their values, as om3 reads them (scanLines): a key line
+ * "key = value" or "key: value"; a "#" or a ";" after a value its own; a value
+ * continued on the lines under its key, or quoted by "\"\"\"" on several, holding
+ * them, a line of it no key of its own. `invalid`, the lines that are none, blank and
+ * comments aside, and those of a key no section takes ("a b = 1").
  */
 export function parseBody(body: string): { values: SectionValues; invalid: string[] } {
+  const lines = body.split("\n");
+  const { entries, stray } = scanLines(lines);
   const values: SectionValues = {};
-  const invalid: string[] = [];
-  let continued: string | null = null;
-  for (const line of body.split("\n")) {
-    if (continued !== null && isContinuationLine(line)) {
-      values[continued] = continuedValue(values[continued], line);
-      continue;
-    }
-    const match = BODY_LINE.exec(line);
-    continued = match ? match[1] : null;
-    if (match) values[match[1]] = lineValue(match[2]);
-    else if (!IGNORED_LINE.test(line)) invalid.push(line.trim());
+  const invalid: number[] = [...stray];
+  for (const { key, value, line } of entries) {
+    if (BODY_KEY.test(key)) values[key] = value;
+    else invalid.push(line);
   }
-  return { values, invalid };
+  return { values, invalid: invalid.sort((a, b) => a - b).map((i) => lines[i].trim()) };
 }
 
 /**
