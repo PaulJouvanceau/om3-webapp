@@ -134,6 +134,23 @@ describe("withId", () => {
     expect(withId("[DEFAULT]\n  id = old\nnodes = *\n", "new")).toBe("[DEFAULT]\nid = new\nnodes = *\n");
     expect(withId("[DEFAULT]\nnodes = *\n\n  id = old\n", "new")).toBe("[DEFAULT]\nid = new\nnodes = *\n\n");
   });
+
+  // Each as om3 (util/ini of main) reads it: the DEFAULT id the new one, the old one in none of its DEFAULT keys.
+  test("the keys above the first header, no DEFAULT header: om3's DEFAULT, their id replaced, the header written over them", () => {
+    expect(withId("id = old\nnodes = a\n\n[fs#1]\ntype = flag\n", "new")).toBe("[DEFAULT]\nid = new\nnodes = a\n\n[fs#1]\ntype = flag\n");
+    expect(withId("# copied\nid = old\n", "new")).toBe("[DEFAULT]\nid = new\n\n# copied\n");
+    expect(withId("nodes = a\n[fs#1]\nid = not-the-object-id\n", "new")).toBe("[DEFAULT]\nid = new\nnodes = a\n[fs#1]\nid = not-the-object-id\n");
+  });
+
+  test("the keys above the first header and a DEFAULT section below: both om3's DEFAULT, the id of either replaced", () => {
+    expect(withId("id = old\n[fs#1]\ntype = flag\n[DEFAULT]\nnodes = a\n", "new")).toBe("[fs#1]\ntype = flag\n[DEFAULT]\nid = new\nnodes = a\n");
+  });
+
+  test("a DEFAULT section met again: om3's DEFAULT continued, its id replaced too", () => {
+    expect(withId("[DEFAULT]\nid = a\n[fs#1]\ntype = flag\n[DEFAULT]\nid = b\nnodes = a\n", "new")).toBe(
+      "[DEFAULT]\nid = new\n[fs#1]\ntype = flag\n[DEFAULT]\nnodes = a\n",
+    );
+  });
 });
 
 describe("newId", () => {

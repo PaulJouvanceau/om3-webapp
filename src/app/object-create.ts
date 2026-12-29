@@ -133,25 +133,37 @@ export function storeKey(path: string): string {
 
 /**
  * The configuration with `id` set to `id` in its DEFAULT section, as om gives each
- * new object an id of its own: the one of a copied object goes. A configuration
- * without a DEFAULT section gets one, first. Its id lines are its key lines of the key
- * id, as om3 reads them (lineKeys): an indented "id = …" continuing the value of
- * another key, a line of a script say, is that value's, kept.
+ * new object an id of its own: the one of a copied object goes, wherever om3 reads
+ * it. The DEFAULT section, as om3 reads it, holds the keys above the first header
+ * and those under every "[DEFAULT]", the section met again continued: an id left in
+ * any of them, the last read winning, would be the copied object's. Its id lines are
+ * its key lines of the key id, as om3 reads them (lineKeys): an indented "id = …"
+ * continuing the value of another key, a line of a script say, is that value's, kept.
+ * The new id under the first "[DEFAULT]"; none, one written first, over the keys above
+ * the first header if any, theirs.
  */
 export function withId(config: string, id: string): string {
   const lines = config.split("\n");
   const headers = sectionHeaders(lines);
-  const at = headers.indexOf("DEFAULT");
-  if (at === -1) {
-    const rest = config.trim() === "" ? "" : `\n${config.replace(/^\n+/, "")}`;
-    return `[DEFAULT]\nid = ${id}\n${rest}`;
-  }
-  let end = headers.findIndex((name, i) => i > at && name !== null);
-  if (end === -1) end = lines.length;
   const keys = lineKeys(lines);
-  const kept = lines.filter((_, i) => i <= at || i >= end || keys[i] !== "id");
-  kept.splice(at + 1, 0, `id = ${id}`);
-  return kept.join("\n");
+  let section = "DEFAULT";
+  const kept = lines.filter((_, i) => {
+    section = headers[i] ?? section;
+    return !(section === "DEFAULT" && keys[i] === "id");
+  });
+  const at = sectionHeaders(kept).indexOf("DEFAULT");
+  if (at !== -1) {
+    kept.splice(at + 1, 0, `id = ${id}`);
+    return kept.join("\n");
+  }
+  // Keys above the first header: the header written over them, theirs.
+  const first = sectionHeaders(kept).findIndex((name) => name !== null);
+  if (lineKeys(kept.slice(0, first === -1 ? kept.length : first)).some((key) => key !== null)) {
+    return [`[DEFAULT]`, `id = ${id}`, ...kept].join("\n");
+  }
+  const text = kept.join("\n");
+  const rest = text.trim() === "" ? "" : `\n${text.replace(/^\n+/, "")}`;
+  return `[DEFAULT]\nid = ${id}\n${rest}`;
 }
 
 /** A random UUID, as om gives a new object; `randomUUID` wants a secure context. */
