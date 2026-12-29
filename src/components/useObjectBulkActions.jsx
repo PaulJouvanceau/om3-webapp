@@ -49,14 +49,16 @@ export const APPLY_EVERY_MS = 250;
 
 /**
  * What an action on a selection changes at once in what the page shows, before the
- * daemon says it: an object deleted dropped, one frozen or thawed marked so. Gathered,
- * applied together every APPLY_EVERY_MS and at the end (`apply`): applied as each
- * answer came, hundreds of answers arriving together drew the list as many times in
- * a row, React taking it for an update loop (#185) and the object whose answer it
- * was said refused, deleted all the same.
+ * daemon says it: an object frozen or thawed marked so. Gathered, applied together
+ * every APPLY_EVERY_MS and at the end (`apply`): applied as each answer came, hundreds
+ * of answers arriving together drew the list as many times in a row, React taking it
+ * for an update loop (#185).
+ *
+ * An object deleted is not dropped here: the daemon accepting the delete is not the
+ * object gone, its orchestration may yet fail, the object then hidden until the next
+ * event of its status. It leaves the list on its ObjectDeleted event (eventSourceManager).
  */
 function pageChanges() {
-    const deleted = [];
     const frozen = new Map();
     let timer = null;
     const apply = () => {
@@ -71,7 +73,6 @@ function pageChanges() {
                 for (const [name, value] of marked) next[name] = {...next[name], frozen: value};
                 store.setObjectStatuses(next);
             }
-            if (deleted.length > 0) store.removeObjects(deleted.splice(0));
         } catch (error) {
             // What the page shows ahead of the daemon only: its events say it all the same.
             logger.error("Failed to show the outcome of an action on the selection:", error);
@@ -81,10 +82,6 @@ function pageChanges() {
         if (timer === null) timer = setTimeout(apply, APPLY_EVERY_MS);
     };
     return {
-        deleted: (objectName) => {
-            deleted.push(objectName);
-            later();
-        },
         frozen: (objectName, value) => {
             frozen.set(objectName, value);
             later();
@@ -176,7 +173,6 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
                 await trackResponse(response, {action, subject: objectName, path: objectName});
                 if (action === "freeze") changes.frozen(objectName, "frozen");
                 else if (action === "unfreeze") changes.frozen(objectName, "unfrozen");
-                else if (action === "delete") changes.deleted(objectName);
             } catch (error) {
                 // Signed out meanwhile: the rest never sent, not refused, the tray of the next session says nothing of it.
                 if (isSessionEnded(error)) return;

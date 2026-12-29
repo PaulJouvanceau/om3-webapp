@@ -1663,12 +1663,12 @@ describe('Objects Component', () => {
                     expect.any(Object)
                 )
             );
-            // Dropped from the page with the others deleted at once: one change of the store.
-            expect(mockRemoveObjects).toHaveBeenCalledWith(['test-ns/svc/test1']);
-            expect(mockForceFlush).toHaveBeenCalled();
+            await waitFor(() => expect(mockForceFlush).toHaveBeenCalled());
+            // Accepted is not deleted: the object leaves on its ObjectDeleted event, not before.
+            expect(mockRemoveObjects).not.toHaveBeenCalled();
         });
 
-        test('the objects deleted together leave the page in one change, not one each', async () => {
+        test('the objects whose delete is accepted stay listed until the daemon says them deleted', async () => {
             setup();
             await waitForLoad();
             selectRow('test-ns/svc/test1');
@@ -1681,9 +1681,11 @@ describe('Objects Component', () => {
             fireEvent.click(screen.getByLabelText(/Confirm clusterwide orchestration/i));
             fireEvent.click(screen.getByRole('button', {name: /Delete/i}));
             await waitFor(() => expect(mockForceFlush).toHaveBeenCalled());
-            expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
-            expect([...mockRemoveObjects.mock.calls[0][0]].sort())
-                .toEqual(['test-ns/svc/test1', 'test-ns/svc/test2', 'test-ns/svc/test4']);
+            // Their orchestrations may yet fail: hidden now, a failed one would stay so.
+            expect(mockRemoveObjects).not.toHaveBeenCalled();
+            for (const name of ['test1', 'test2', 'test4']) {
+                expect(screen.getByRole('row', {name: new RegExp(`\\b${name}\\b`)})).toBeInTheDocument();
+            }
         });
 
         test('a slow action leaves the next selection and its dialog alone when it ends', async () => {
