@@ -1,7 +1,8 @@
 import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, useLocation} from 'react-router-dom';
 import {vi} from 'vitest';
-import Instances, {commonInstanceActions} from '../Instances';
+import Instances, {actedOnLines, commonInstanceActions} from '../Instances';
+import {trackRefused} from '../../app/action-tracker';
 import useEventStore from '../../hooks/useEventStore.js';
 import {useMenuState} from '../../hooks/useSidebarAlerts';
 import {reloadHiddenColumns} from '../../ui/components/column-choice';
@@ -16,12 +17,15 @@ vi.mock('../../eventSourceManager', () => ({
 
 // The confirmation dialogs are tested on their own: here, what is confirmed.
 vi.mock('../ActionDialogManager', () => ({
-    default: ({pendingAction, target, names}) => (pendingAction === null ? null : (
+    default: ({pendingAction, target, names, handleConfirm}) => (pendingAction === null ? null : (
         <div role="alertdialog" aria-label={`${pendingAction.action} ${target}`}>
             <ul aria-label="names">{(names ?? []).map((n) => <li key={n}>{n}</li>)}</ul>
+            <button type="button" onClick={() => handleConfirm(pendingAction.action, {})}>Confirm</button>
         </div>
     )),
 }));
+// What the actions tray is told of what the selection held and the action left out.
+vi.mock('../../app/action-tracker', async (importOriginal) => ({...(await importOriginal()), trackRefused: vi.fn()}));
 
 const ZERO = '0001-01-01T00:00:00Z';
 const STATUSES = {
@@ -316,6 +320,59 @@ describe('Instances', () => {
         await act(async () => fireEvent.click(screen.getByRole('menuitem', {name: /^Freeze/})));
         const dialog = screen.getByRole('alertdialog', {name: /^freeze/});
         expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['ns1/svc/db@n1', 'ns1/svc/web@n1']);
+    });
+
+    test('the lines acted on: the cluster\'s only when they are the whole selection, never swept along with others', () => {
+        const line = (kind, key) => ({kind, key, marks: []});
+        const cluster = [line('ccfg', 'cluster@n1'), line('ccfg', 'cluster@n2')];
+        const web = line('svc', 'ns1/svc/web@n1');
+        expect(actedOnLines([...cluster, web])).toEqual([web]);
+        expect(actedOnLines(cluster)).toEqual(cluster);
+        expect(actedOnLines([])).toEqual([]);
+    });
+
+    describe('the cluster\'s lines in a selection', () => {
+        const clusterStatus = {n1: {avail: 'n/a', overall: 'n/a', frozen_at: ZERO, stopped_at: ZERO}, n2: {avail: 'n/a', overall: 'n/a', frozen_at: ZERO, stopped_at: ZERO}};
+        const openActions = async () => act(async () => fireEvent.click(screen.getAllByRole('button', {name: 'Actions on the instances selected'})[0]));
+        beforeEach(() => {
+            useEventStore.setState({objectInstanceStatus: {...STATUSES, cluster: clusterStatus}});
+            global.fetch = vi.fn(() => Promise.resolve({ok: true, status: 200, json: async () => ({}), clone() { return this; }}));
+        });
+
+        test('all selected: the action goes to the instances of the objects, the cluster\'s lines left out and said so, no node frozen', async () => {
+            renderView('/instances?kind=svc,ccfg');
+            fireEvent.click(within(table()).getAllByRole('checkbox')[0]);
+            await openActions();
+            // The actions of the services, not those the cluster\'s lines alone would leave.
+            expect(screen.getAllByRole('menuitem', {name: /^Start/}).length).toBeGreaterThan(0);
+            await act(async () => fireEvent.click(screen.getByRole('menuitem', {name: /^Freeze/})));
+            const dialog = screen.getByRole('alertdialog', {name: /^freeze/});
+            const names = within(dialog).getAllByRole('listitem').map((li) => li.textContent);
+            expect(names.some((n) => n.startsWith('cluster@'))).toBe(false);
+            expect(names).toContain('ns1/svc/web@n1');
+            await act(async () => fireEvent.click(within(dialog).getByRole('button', {name: 'Confirm'})));
+
+            const urls = global.fetch.mock.calls.map(([url]) => String(url));
+            expect(urls.some((u) => /\/api\/node\/name\/[^/]+\/action\//.test(u))).toBe(false);
+            expect(urls.some((u) => u.includes('ns1/svc/web'))).toBe(true);
+            expect(trackRefused.mock.calls.map(([r]) => [r.action, r.subject, r.reason]).sort()).toEqual([
+                ['freeze', 'cluster@n1', 'left out: the cluster is acted on alone'],
+                ['freeze', 'cluster@n2', 'left out: the cluster is acted on alone'],
+            ]);
+        });
+
+        test('the cluster\'s lines alone: their freeze offered, the freeze of their node', async () => {
+            renderView('/instances?kind=ccfg');
+            fireEvent.click(within(table()).getAllByRole('checkbox')[0]);
+            await openActions();
+            await act(async () => fireEvent.click(screen.getByRole('menuitem', {name: /^Freeze/})));
+            const dialog = screen.getByRole('alertdialog', {name: /^freeze/});
+            expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['cluster@n1', 'cluster@n2']);
+            await act(async () => fireEvent.click(within(dialog).getByRole('button', {name: 'Confirm'})));
+            const urls = global.fetch.mock.calls.map(([url]) => String(url));
+            expect(urls.filter((u) => u.includes('/api/node/name/') && u.endsWith('/action/freeze')).length).toBe(2);
+            expect(trackRefused).not.toHaveBeenCalled();
+        });
     });
 
     test('commonInstanceActions: the actions all take; the cluster its freeze alone; clear where all failed', () => {

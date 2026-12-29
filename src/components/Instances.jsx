@@ -147,6 +147,13 @@ const GROUP_HOVER = [
     "[&>tbody[data-object-group]:last-child>tr:last-child]:border-b-0",
 ].join(" ");
 
+/**
+ * The lines an action on a selection goes to: the cluster's, its freeze the freeze of
+ * their node, only when they are the whole of it, never swept along with instances of
+ * objects by a select all, as the Objects page keeps the cluster object (actedOn).
+ */
+export const actedOnLines = (lines) => (lines.some((l) => l.kind !== "ccfg") ? lines.filter((l) => l.kind !== "ccfg") : lines);
+
 /** The actions every line takes, in the order of the first. */
 export const commonInstanceActions = (lines) => {
     if (lines.length === 0) return [];
@@ -265,15 +272,19 @@ const Instances = () => {
         });
     };
     const {ask, running, dialogs} = useActionRunner(undefined);
-    const actionItems = commonInstanceActions(selectedLines).map((a) => ({
+    // The cluster's lines among others left out, said so in the actions tray: their node not frozen with the instances.
+    const actedLines = actedOnLines(selectedLines);
+    const leftOut = selectedLines.filter((l) => !actedLines.includes(l));
+    const actionItems = commonInstanceActions(actedLines).map((a) => ({
         key: a.name,
         label: actionLabel(a.name),
         icon: actionIcon(a),
         description: actionDescription(t, "instance", a.name),
         onSelect: () => ask(a.name, {
-            targets: selectedLines.map((l) => ({path: l.object, node: l.node})),
-            subject: t("instances.selection.subject", {count: selectedLines.length}),
-            names: selectedLines.map((l) => l.key),
+            targets: actedLines.map((l) => ({path: l.object, node: l.node})),
+            subject: t("instances.selection.subject", {count: actedLines.length}),
+            names: actedLines.map((l) => l.key),
+            refused: leftOut.map((l) => ({subject: l.key, reason: t("actionTray.reasons.clusterInSelection")})),
             onDone: clearSelection,
         }),
     }));

@@ -6,6 +6,7 @@ import {INSTANCE_ACTIONS, OBJECT_ACTIONS, RESOURCE_ACTIONS} from "../constants/a
 import {CrossLink} from "../app/CrossLink";
 import ActionDialogManager from "./ActionDialogManager";
 import {CLEAR_ACTION, postAction} from "./objectActions";
+import {trackRefused} from "../app/action-tracker";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
 import useEventStore from "../hooks/useEventStore.js";
 
@@ -29,13 +30,15 @@ const SUPPORTED_ACTIONS = [...new Set([...OBJECT_ACTIONS, ...INSTANCE_ACTIONS, .
  * once. A target of another object names it (`path`): the resources of many
  * objects acted on together; `names`, what they are, listed in the confirmation.
  * A target of a datastore key names it (`key`): the key installed again.
+ * `refused`, what the selection held and the action is not sent to, `{subject,
+ * reason}` each: said in the actions tray once the action is confirmed.
  */
 export function useActionRunner(path) {
     const [pending, setPending] = useState(null);
     const [running, setRunning] = useState(false);
 
-    const ask = useCallback((action, {targets, subject, onDone, variant, names}) => {
-        setPending({action, targets, subject, onDone, variant, names});
+    const ask = useCallback((action, {targets, subject, onDone, variant, names, refused}) => {
+        setPending({action, targets, subject, onDone, variant, names, refused});
     }, [path]);
 
     // The nodes of the object, for the options naming one (stop --move-to).
@@ -43,9 +46,10 @@ export function useActionRunner(path) {
 
     const run = useCallback(async (_action, options) => {
         if (pending === null) return;
-        const {action, targets, onDone} = pending;
+        const {action, targets, onDone, refused = []} = pending;
         setPending(null);
         setRunning(true);
+        refused.forEach(({subject, reason}) => trackRefused({action, subject, reason}));
         await Promise.all(targets.map(({path: of = path, node, rid, key}) => postAction({path: of, action, node, rid, key, options})));
         onDone?.();
         setRunning(false);
