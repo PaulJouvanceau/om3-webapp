@@ -1,7 +1,7 @@
 import React from 'react';
 import '@testing-library/jest-dom';
-import {render, screen, fireEvent, waitFor, within} from '@testing-library/react';
-import {MemoryRouter, useLocation} from 'react-router-dom';
+import {act, render, screen, fireEvent, waitFor, within} from '@testing-library/react';
+import {MemoryRouter, useLocation, useNavigate} from 'react-router-dom';
 import {vi} from 'vitest';
 import Objects from '../Objects';
 import '../../i18n';
@@ -41,8 +41,10 @@ vi.mock('../RecordPanels', () => ({
 }));
 
 let location;
+let navigate;
 const LocationSpy = () => {
     location = useLocation();
+    navigate = useNavigate();
     return null;
 };
 
@@ -67,4 +69,65 @@ test('a row opened after a filter changed keeps the filter', async () => {
     await waitFor(() => expect(screen.getByTestId('object-panel')).toHaveTextContent('a/svc/one'));
     expect(new URLSearchParams(location.search).get('namespace')).toBe('a');
     expect(screen.queryByRole('row', {name: /b\/svc\/three/})).not.toBeInTheDocument();
+});
+
+const renderAt = (entries) => render(
+    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+        <Objects/>
+        <LocationSpy/>
+    </MemoryRouter>
+);
+const rowShown = (name) => screen.queryByRole('row', {name: new RegExp(name.replaceAll('/', '\\/'))});
+
+test('a name typed and its row opened at once, before the name reached the address: the name kept', async () => {
+    renderAt(['/objects']);
+    await waitFor(() => expect(objectRow('b/svc/three')).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'one'}});
+    await waitFor(() => expect(rowShown('b/svc/three')).not.toBeInTheDocument());
+    // Within the 300 ms the name takes to reach the address.
+    expect(location.search).toBe('');
+    fireEvent.click(within(objectRow('a/svc/one')).getByText('a/svc/one'));
+
+    await waitFor(() => expect(screen.getByTestId('object-panel')).toHaveTextContent('a/svc/one'));
+    await waitFor(() => expect(new URLSearchParams(location.search).get('name')).toBe('one'));
+    expect(new URLSearchParams(location.search).get('sel')).toBe('a/svc/one');
+    expect(screen.getByLabelText('Name')).toHaveValue('one');
+    expect(rowShown('b/svc/three')).not.toBeInTheDocument();
+});
+
+test('a namespace ticked and a row opened at once: the namespace kept', async () => {
+    renderAt(['/objects']);
+    await waitFor(() => expect(objectRow('b/svc/three')).toBeInTheDocument());
+
+    const namespaces = screen.getByRole('group', {name: 'Namespace'});
+    fireEvent.click(namespaces.closest('details').querySelector('summary'));
+    fireEvent.click(within(namespaces).getByRole('checkbox', {name: /^a$/}));
+    expect(location.search).toBe('');
+    fireEvent.click(within(objectRow('a/svc/one')).getByText('a/svc/one'));
+
+    await waitFor(() => expect(new URLSearchParams(location.search).get('namespace')).toBe('a'));
+    expect(new URLSearchParams(location.search).get('sel')).toBe('a/svc/one');
+    expect(rowShown('b/svc/three')).not.toBeInTheDocument();
+});
+
+test('Back to an address of other filters: its filters, those of the page let go', async () => {
+    renderAt(['/objects', '/objects?name=one']);
+    await waitFor(() => expect(objectRow('a/svc/one')).toBeInTheDocument());
+    expect(rowShown('b/svc/three')).not.toBeInTheDocument();
+
+    act(() => navigate(-1));
+
+    await waitFor(() => expect(objectRow('b/svc/three')).toBeInTheDocument());
+    expect(screen.getByLabelText('Name')).toHaveValue('');
+    expect(location.search).toBe('');
+});
+
+test('a name with a space at its end, written to the address trimmed: the space kept in the box', async () => {
+    renderAt(['/objects']);
+    await waitFor(() => expect(objectRow('b/svc/three')).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'one '}});
+    await waitFor(() => expect(new URLSearchParams(location.search).get('name')).toBe('one'));
+    expect(screen.getByLabelText('Name')).toHaveValue('one ');
 });

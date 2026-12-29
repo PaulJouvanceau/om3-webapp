@@ -42,6 +42,15 @@ import {useShareCheckedRows} from "../app/checked-rows";
 import {useShareListFilters} from "../app/list-filters";
 import {useColumnChoice} from "./ColumnPicker";
 
+/** The parameters of the address holding the filters of the list. */
+const FILTER_PARAMS = ["globalState", "up", REVERSED_PARAM, ...STATE_FIELDS.map(({param}) => param), "namespace", "kind", "name"];
+
+/** The filters an address holds, as a string to tell them changed from. */
+const filtersOf = (search) => {
+    const params = new URLSearchParams(search);
+    return FILTER_PARAMS.map((key) => `${key}=${params.get(key) ?? ""}`).join("&");
+};
+
 // The breakpoints of the MUI theme the view used: below md (900px) the filters fold
 // behind a button, from lg (1200px) the node columns are shown.
 const MOBILE_QUERY = "(max-width:899.95px)";
@@ -1072,8 +1081,7 @@ const Objects = () => {
             // The other parameters, the open panel's, stay as they are; the page goes,
             // the list filtered otherwise starting over from its first one.
             const newQueryParams = new URLSearchParams(location.search);
-            ["globalState", "up", REVERSED_PARAM, ...STATE_FIELDS.map(({param}) => param), "namespace", "kind", "name", "offset"]
-                .forEach((key) => newQueryParams.delete(key));
+            [...FILTER_PARAMS, "offset"].forEach((key) => newQueryParams.delete(key));
             for (const {key, param} of STATE_FIELDS) {
                 if ((selectedStates[key] ?? []).length > 0) newQueryParams.set(param, selectedStates[key].join(','));
             }
@@ -1093,16 +1101,23 @@ const Objects = () => {
         return () => clearTimeout(timer);
     }, [selectedStates, reversedStates, upInstances, selectedNamespaces, selectedKinds, searchQuery, navigate, location.pathname, location.search]);
 
-    // The address changed (a link, Back): its filters. Those the same kept as they are, a
-    // row opened (sel=) or a panel tab changing the address alone: the rows drawn kept.
+    // The address changed (a link, Back): its filters. Its filters the same, a row opened
+    // (sel=) or a panel tab changing the address alone, those of the page kept as they are:
+    // a filter chosen not yet written to the address (300 ms after) not undone by a row
+    // opened meanwhile. Those the same kept as they are: the rows drawn kept.
+    const addressFilters = useRef(filtersOf(location.search));
     useEffect(() => {
+        const filters = filtersOf(location.search);
+        if (filters === addressFilters.current) return;
+        addressFilters.current = filters;
         const keep = (next) => (prev) => (prev.join(",") === next.join(",") ? prev : next);
         setSelectedStates((prev) => (sameStates(prev, rawStates) ? prev : rawStates));
         setReversedStates(keep(rawReversed));
         setUpInstances((prev) => (prev.trim() === rawUpInstances ? prev : rawUpInstances));
         setSelectedNamespaces(keep(rawNamespaces));
         setSelectedKinds(keep(rawKinds));
-        setSearchQuery(rawSearchQuery);
+        // The name as typed kept, the address holding it trimmed: a space before the next word not lost.
+        setSearchQuery((prev) => (prev.trim() === rawSearchQuery ? prev : rawSearchQuery));
     }, [location.search]);
 
     const eventStarted = useRef(false);
