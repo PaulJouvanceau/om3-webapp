@@ -303,13 +303,84 @@ describe('ConfigSection: a file uploaded', () => {
         expect(writes()).toEqual([]);
     });
 
-    test('not reaching the daemon: refused in the tray', async () => {
+    const update = (user) => act(() => user.click(screen.getByRole('button', {name: 'Update'})));
+    const dialog = () => screen.queryByRole('dialog', {name: 'Update configuration'});
+
+    test('written over the file it was opened on, given its time', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await upload(user);
+        await update(user);
+        await waitFor(() => expect(dialog()).toBeNull());
+        expect(writes().map((r) => decodeURIComponent(r.url))).toEqual([`${OBJ}/config/file?wait=30s&if_unmodified_since=2026-10-23T10:00:00Z`]);
+    });
+
+    test('the configuration changed by someone else since the dialog opened: said, nothing sent, uploaded over it on demand', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await upload(user);
+        stored = `${STORED}size = 1g\n`;
+        await update(user);
+        expect(await within(dialog()).findByText(/changed by someone else since you opened this dialog/)).toBeInTheDocument();
+        expect(within(dialog()).getByText('web.conf')).toBeInTheDocument();
+        expect(writes()).toEqual([]);
+        await act(() => user.click(within(dialog()).getByRole('button', {name: 'Upload over it'})));
+        await waitFor(() => expect(dialog()).toBeNull());
+        expect(writes()).toHaveLength(1);
+        expect(writes()[0].url).not.toContain('force');
+    });
+
+    test('uploaded over a change, then refused as held by another object: forced, the change not said again', async () => {
+        const user = userEvent.setup();
+        let held = true;
+        routes[`PUT ${OBJ}/config/file`] = () => Promise.resolve(held
+            ? json(409, {title: 'Held by another object', detail: 'held by ns1/svc/db'})
+            : new Response(null, {status: 204}));
+        renderConfig();
+        await upload(user);
+        stored = `${STORED}size = 1g\n`;
+        await update(user);
+        await act(async () => user.click(await within(dialog()).findByRole('button', {name: 'Upload over it'})));
+        const force = await within(dialog()).findByRole('button', {name: 'Write anyway (--force)'});
+        held = false;
+        await act(() => user.click(force));
+        await waitFor(() => expect(dialog()).toBeNull());
+        expect(writes()).toHaveLength(2);
+        expect(writes()[1].url).toContain('force=true');
+    });
+
+    test('changed between the check and the write (412): said, the file kept', async () => {
+        const user = userEvent.setup();
+        routes[`PUT ${OBJ}/config/file`] = () => Promise.resolve(json(412, {title: 'Precondition Failed', detail: 'modified since'}));
+        renderConfig();
+        await upload(user);
+        await update(user);
+        expect(await within(dialog()).findByText(/changed by someone else since you opened this dialog/)).toBeInTheDocument();
+        expect(within(dialog()).getByText('web.conf')).toBeInTheDocument();
+    });
+
+    test('the current configuration not read: said, nothing sent, uploaded on demand', async () => {
+        const user = userEvent.setup();
+        renderConfig();
+        await shown();
+        routes[`GET ${OBJ}/config/file`] = (url) => (url.endsWith('redact-secrets=false') ? failing() : Promise.resolve(new Response(stored)));
+        await upload(user);
+        await update(user);
+        expect(await within(dialog()).findByText(/could not be read, to check that nobody changed it: Failed to fetch/)).toBeInTheDocument();
+        expect(writes()).toEqual([]);
+        await act(() => user.click(within(dialog()).getByRole('button', {name: 'Upload over it'})));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+    });
+
+    test('not reaching the daemon: refused in the tray, said in the dialog, the file kept', async () => {
         const user = userEvent.setup();
         routes[`PUT ${OBJ}/config/file`] = failing;
         renderConfig();
         await upload(user);
         await act(() => user.click(screen.getByRole('button', {name: 'Update'})));
         await waitFor(() => expect(tray()).toEqual([['Update the configuration', 'refused', expect.stringContaining('Failed to fetch')]]));
+        expect(await within(dialog()).findByText(/Failed to fetch/)).toBeInTheDocument();
+        expect(within(dialog()).getByText('web.conf')).toBeInTheDocument();
     });
 });
 

@@ -406,7 +406,10 @@
     "update": {
       "title": "Update configuration",
       "submit": "Update",
-      "updating": "Updating"
+      "updating": "Updating",
+      "conflict": "The configuration was changed by someone else since you opened this dialog. Your file is not uploaded: it would undo that change.",
+      "unread": "The current configuration could not be read, to check that nobody changed it: {{message}}. Your file is not uploaded.",
+      "overwrite": "Upload over it"
     },
     "view": {
       "button": "View configuration",

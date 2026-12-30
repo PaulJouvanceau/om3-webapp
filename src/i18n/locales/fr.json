@@ -406,7 +406,10 @@
     "update": {
       "title": "Mettre à jour la configuration",
       "submit": "Mettre à jour",
-      "updating": "Mise à jour"
+      "updating": "Mise à jour",
+      "conflict": "La configuration a été modifiée par quelqu'un d'autre depuis l'ouverture de ce dialogue. Votre fichier n'est pas envoyé : il annulerait cette modification.",
+      "unread": "La configuration actuelle n'a pas pu être lue, pour vérifier que personne ne l'a modifiée : {{message}}. Votre fichier n'est pas envoyé.",
+      "overwrite": "Envoyer quand même"
     },
     "view": {
       "button": "Voir la configuration",

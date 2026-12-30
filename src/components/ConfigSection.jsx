@@ -232,8 +232,20 @@ const UpdateConfigDialog = ({
                 disabled={actionLoading}
                 emptyText={t("config.filePicker.noFile")}
             />
+            {/* Written by someone else since it opened: uploaded over it on demand only. */}
+            {refused?.conflict && (
+                <Alert
+                    action={
+                        <Button size="sm" onClick={() => handleUpdateConfig(false, true)} disabled={actionLoading || !newConfigFile}>
+                            {t("config.update.overwrite")}
+                        </Button>
+                    }
+                >
+                    {refused.messages[0]}
+                </Alert>
+            )}
             <ForceRefusal
-                messages={refused?.messages}
+                messages={refused?.conflict ? null : refused?.messages}
                 lifts={refused?.lifts}
                 isRoot={isRoot}
                 onForce={() => handleUpdateConfig(true)}
@@ -428,6 +440,13 @@ const ConfigSection = ({
     const [newConfigFile, setNewConfigFile] = useState(null);
     // Why the daemon refused the file uploaded, and who may write it anyway.
     const [uploadRefused, setUploadRefused] = useState(null);
+    // The file as stored when the upload dialog opened, being read: the one it replaces.
+    const uploadBase = useRef(null);
+    const openUpload = () => {
+        uploadBase.current = absent ? null : fetchRawConfigFile(decodedObjectName).then(({text}) => ({text}), (err) => ({error: err}));
+        setUploadRefused(null);
+        setUpdateConfigDialogOpen(true);
+    };
     const [manageParamsDialogOpen, setManageParamsDialogOpen] = useState(false);
     // The design the dialog started from, the file as stored, and as changed since.
     const [designBase, setDesignBase] = useState(null);
@@ -576,8 +595,9 @@ const ConfigSection = ({
         }
     };
 
-    // `force`, written anyway past a refusal force lifts.
-    const handleUpdateConfig = async (force = false) => {
+    // `force`, written anyway past a refusal force lifts; `overwrite`, over the change
+    // someone else made since the dialog opened.
+    const handleUpdateConfig = async (force = false, overwrite = false) => {
         /* istanbul ignore next */
         if (!newConfigFile) {
             openSnackbar(t("config.feedback.fileRequired"), "error");
@@ -593,19 +613,40 @@ const ConfigSection = ({
         setUploadRefused(null);
         // What came of it, the actions tray says; refused, the dialog stays open and says why.
         const write = {action: "config", label: t(absent ? "actionTray.writes.configCreate" : "actionTray.writes.configFile"), subject: decodedObjectName, path: decodedObjectName};
-        let done = true;
+        let done = false;
+        const conflict = (message) => setUploadRefused({messages: [message], lifts: null, conflict: true});
         try {
-            const response = await authFetch(withWriteParams(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file`, {force}), {
+            // The whole file is replaced: a change landed since the dialog opened would be
+            // undone without a word. The file as it is now, the same, written only if
+            // still that one when the daemon writes it.
+            let unmodifiedSince = null;
+            if (!absent) {
+                const base = await uploadBase.current;
+                const current = await fetchRawConfigFile(decodedObjectName).catch((error) => ({error, modified: null}));
+                const error = base.error ?? current.error;
+                if (!overwrite && (error || current.text !== base.text)) {
+                    conflict(error ? t("config.update.unread", {message: error.message}) : t("config.update.conflict"));
+                    return;
+                }
+                // Seen, and written over: the one replaced from now on, by a retry forced too.
+                if (!current.error) uploadBase.current = {text: current.text};
+                unmodifiedSince = current.modified;
+            }
+            const response = await authFetch(withWriteParams(`${URL_OBJECT}/${namespace}/${kind}/${name}/config/file`, {force, unmodifiedSince}), {
                 method: absent ? "POST" : "PUT",
                 headers: {"Content-Type": "application/octet-stream"},
                 body: absent ? withId(await newConfigFile.text(), newId()) : newConfigFile,
             });
             const problem = response.ok || response.status === 408 ? null : await readProblem(response);
             if (!(await trackWrite(response, write, refusal))) {
-                done = false;
+                if (problem.status === STATUS_MODIFIED) {
+                    conflict(t("config.update.conflict"));
+                    return;
+                }
                 setUploadRefused({messages: [problem.detail || `HTTP ${problem.status}`], lifts: forceLifts(problem, {creating: absent})});
                 return;
             }
+            done = true;
             if (absent) setCreated(true);
             if (configNode) {
                 validation.reset();
@@ -614,6 +655,7 @@ const ConfigSection = ({
             }
         } catch (err) {
             trackRefused({...write, reason: err.message});
+            setUploadRefused({messages: [err.message], lifts: null});
         } finally {
             setActionLoading(false);
             if (done) {
@@ -809,7 +851,7 @@ const ConfigSection = ({
                                         size="sm"
                                         aria-label={t("config.view.uploadFile")}
                                         icon={<UploadIcon/>}
-                                        onClick={() => setUpdateConfigDialogOpen(true)}
+                                        onClick={openUpload}
                                         disabled={actionLoading}
                                     >
                                         {t("config.view.uploadShort")}
