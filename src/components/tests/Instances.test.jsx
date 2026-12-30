@@ -1,5 +1,5 @@
 import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
-import {MemoryRouter, useLocation} from 'react-router-dom';
+import {MemoryRouter, useLocation, useNavigate} from 'react-router-dom';
 import {vi} from 'vitest';
 import Instances, {actedOnLines, commonInstanceActions} from '../Instances';
 import {trackRefused} from '../../app/action-tracker';
@@ -310,6 +310,19 @@ describe('Instances', () => {
         cleanup();
         renderView(url);
     }
+
+    test('Back to the list without filters: none, the filters of the page not written back over the address', () => {
+        let navigate;
+        const Nav = () => {
+            navigate = useNavigate();
+            return null;
+        };
+        render(<MemoryRouter initialEntries={['/instances', '/instances?node=n2']} initialIndex={1}><Instances/><Search/><Nav/></MemoryRouter>);
+        expect(keys().every((k) => k.endsWith('@n2'))).toBe(true);
+        act(() => navigate(-1));
+        expect(keys()).toContain('ns1/svc/web@n1');
+        expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
+    });
 
     test('instances selected: the actions every one takes, confirmed with their names', async () => {
         renderView();

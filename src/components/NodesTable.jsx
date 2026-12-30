@@ -1,5 +1,4 @@
 import React, {useEffect, useLayoutEffect, useRef, useState, useMemo} from "react";
-import {useSearchParams} from "react-router-dom";
 import {useApiNode} from "../hooks/useApiNode";
 import {retainEventReception} from "../eventSourceManager";
 import useEventStore from "../hooks/useEventStore.js";
@@ -32,6 +31,7 @@ import {useShareCheckedRows} from "../app/checked-rows";
 import {useShareListFilters} from "../app/list-filters";
 import {anyOf, useClusterConfigChanges, useNodeConfigChanges} from "../hooks/useLiveChanges";
 import {useColumnChoice} from "./ColumnPicker";
+import {useAddressFilters} from "../app/address-filters";
 
 const ZERO_DATE = "0001-01-01T00:00:00Z";
 
@@ -68,6 +68,9 @@ const TONES = {info: "info", success: "success", warning: "warning", error: "err
 const ICON = "flex h-4 w-4 items-center justify-center text-ink-muted [&>svg]:h-4! [&>svg]:w-4!";
 const DANGER_ICON = "flex h-4 w-4 items-center justify-center text-state-down [&>svg]:h-4! [&>svg]:w-4!";
 
+/** The filters of an address: its values of each. */
+const readNodeFilters = (params) => Object.fromEntries(NODE_FILTERS.map((key) => [key, (params.get(key) ?? "").split(",").filter(Boolean)]));
+
 const NodesTable = () => {
     const {t} = useTranslation();
     // The node answering the API, read once a session: its agent is the reference.
@@ -90,20 +93,8 @@ const NodesTable = () => {
     // The name searched; the values kept of each filter, from the address first, then
     // written back as they change, the other parameters kept: a panel open, say.
     const [search, setSearch] = useState("");
-    const [params, setParams] = useSearchParams();
-    const [filters, setFilters] = useState(() => Object.fromEntries(NODE_FILTERS.map((key) => [
-        key, (params.get(key) ?? "").split(",").filter(Boolean),
-    ])));
-    useEffect(() => {
-        setParams((prev) => {
-            const next = new URLSearchParams(prev);
-            for (const key of NODE_FILTERS) {
-                if (filters[key].length > 0) next.set(key, filters[key].join(","));
-                else next.delete(key);
-            }
-            return next.toString() === prev.toString() ? prev : next;
-        }, {replace: true});
-    }, [filters, setParams]);
+    // Read again as the filters of the address change (Back, a link).
+    const [filters, setFilters] = useAddressFilters(NODE_FILTERS, readNodeFilters);
 
     // The node whose panel is open, and its tab, in the URL as on the other views.
     const panel = usePanelSearch();

@@ -1,6 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
-import {useSearchParams} from "react-router-dom";
 import useEventStore from "../hooks/useEventStore.js";
 import {useMenuState} from "../hooks/useSidebarAlerts";
 import {retainEventReception} from "../eventSourceManager";
@@ -29,6 +28,7 @@ import {ObjectStatusMarks, SideText, StatusMarks} from "./ObjectCells";
 import {rangeSelect, withShift} from "../app/range-select";
 import {MARKS, groupedByObject, instanceLines, isProblem, objectGroups} from "../app/instance-lines";
 import {useColumnChoice} from "./ColumnPicker";
+import {useAddressFilters} from "../app/address-filters";
 
 /*
  * The instances of the cluster, every object on every node it has one on: a line
@@ -129,6 +129,13 @@ const INSTANCE_VALUES = {
     problem: (l) => [isProblem(l) ? "yes" : "no"],
 };
 
+/** The filters of an address: its values of each, "problems=1" of before the problems. */
+const readInstanceFilters = (params) => {
+    const fromAddress = (key) => (params.get(key) ?? "").split(",").filter(Boolean);
+    return Object.fromEntries(INSTANCE_FILTERS.map((key) => [key,
+        key === "problem" ? (params.get("problems") === "1" ? ["yes"] : fromAddress(key).slice(0, 1)) : fromAddress(key)]));
+};
+
 /** The instance actions of a line: the cluster's freeze and unfreeze its node (instanceActionsFor); clear where its monitor failed. */
 const actionsOf = (l) => (l.kind === "ccfg"
     ? instanceActionsFor(l.kind)
@@ -164,24 +171,10 @@ export const commonInstanceActions = (lines) => {
 const Instances = () => {
     const {t, i18n} = useTranslation();
     const [filter, setFilter] = useState("");
-    // The values kept of each filter, none keeping every line: from the address first.
-    const [params, setParams] = useSearchParams();
-    const fromAddress = (key) => (params.get(key) ?? "").split(",").filter(Boolean);
+    // The values kept of each filter, none keeping every line: from the address, read
+    // again as its filters change (Back, a link), written back as they change.
     // An address of before, "problems=1", the instances with a problem.
-    const [chosen, setChosen] = useState(() => Object.fromEntries(INSTANCE_FILTERS.map((key) => [key,
-        key === "problem" ? (params.get("problems") === "1" ? ["yes"] : fromAddress(key).slice(0, 1)) : fromAddress(key)])));
-    // Then written back as they change, the other parameters kept: a panel open, say.
-    useEffect(() => {
-        setParams((prev) => {
-            const next = new URLSearchParams(prev);
-            for (const key of INSTANCE_FILTERS) {
-                if (chosen[key].length > 0) next.set(key, chosen[key].join(","));
-                else next.delete(key);
-            }
-            next.delete("problems");
-            return next.toString() === prev.toString() ? prev : next;
-        }, {replace: true});
-    }, [chosen, setParams]);
+    const [chosen, setChosen] = useAddressFilters(INSTANCE_FILTERS, readInstanceFilters, ["problems"]);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
     // A phone's width: the tools on two lines, the selection in a bar (NarrowListTools).
     const narrowTools = useMediaQuery(NARROW_QUERY);

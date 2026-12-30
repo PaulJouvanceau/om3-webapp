@@ -1,6 +1,5 @@
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
-import {useSearchParams} from "react-router-dom";
 import {URL_RESOURCES} from "../config/apiPath.js";
 import {authFetch} from "../services/auth-fetch.js";
 import useEventStore from "../hooks/useEventStore.js";
@@ -34,6 +33,7 @@ import {BADGE} from "./ObjectCells";
 import {rangeSelect, withShift} from "../app/range-select";
 import {useShareCheckedRows} from "../app/checked-rows";
 import {useColumnChoice} from "./ColumnPicker";
+import {useAddressFilters} from "../app/address-filters";
 
 
 /*
@@ -113,6 +113,18 @@ export const RESOURCE_FILTERS = ["status", "node", "group", "reason", "problem"]
 const problemOf = (l) => (isProblem(l) ? "yes" : "no");
 const RESOURCE_VALUES = {status: (l) => l.status, node: (l) => l.node, group: (l) => l.group, reason: downReason, problem: problemOf};
 
+/** The filters of an address: its values of each; a problem or not, "problems=1" of before the problems. */
+const readResourceFilters = (params) => {
+    const fromAddress = (key) => (params.get(key) ?? "").split(",").filter(Boolean);
+    return {
+        status: fromAddress("status"),
+        node: fromAddress("node"),
+        group: fromAddress("group"),
+        reason: fromAddress("reason"),
+        problem: params.get("problems") === "1" ? ["yes"] : fromAddress("problem").slice(0, 1),
+    };
+};
+
 const Resources = () => {
     const {t} = useTranslation();
     const [items, setItems] = useState(null);
@@ -120,27 +132,13 @@ const Resources = () => {
     const [loading, setLoading] = useState(false);
     const [read, setRead] = useState(0);
     const [filter, setFilter] = useState("");
-    // The values kept of each filter, none keeping every line: from the address first.
-    const [params, setParams] = useSearchParams();
-    const fromAddress = (key) => (params.get(key) ?? "").split(",").filter(Boolean);
-    const [status, setStatus] = useState(() => fromAddress("status"));
-    const [node, setNode] = useState(() => fromAddress("node"));
-    const [group, setGroup] = useState(() => fromAddress("group"));
-    const [reason, setReason] = useState(() => fromAddress("reason"));
-    // A problem or not, a filter as the others; an address of before, "problems=1", the problems.
-    const [problem, setProblem] = useState(() => (params.get("problems") === "1" ? ["yes"] : fromAddress("problem").slice(0, 1)));
-    // Then written back as they change, the other parameters kept: a panel open, say.
-    useEffect(() => {
-        setParams((prev) => {
-            const next = new URLSearchParams(prev);
-            for (const [key, values] of [["status", status], ["node", node], ["group", group], ["reason", reason], ["problem", problem]]) {
-                if (values.length > 0) next.set(key, values.join(","));
-                else next.delete(key);
-            }
-            next.delete("problems");
-            return next.toString() === prev.toString() ? prev : next;
-        }, {replace: true});
-    }, [status, node, group, reason, problem, setParams]);
+    // The values kept of each filter, none keeping every line, which the list keeps and
+    // tells the assistant: from the address, read again as its filters change (Back, a
+    // link), written back as they change.
+    const [chosen, setChosen] = useAddressFilters(RESOURCE_FILTERS, readResourceFilters, ["problems"]);
+    const {status, node, group, reason, problem} = chosen;
+    const setChosenOf = (key) => (update) => setChosen((prev) => ({...prev, [key]: typeof update === "function" ? update(prev[key]) : update}));
+    const [setStatus, setNode, setGroup, setReason, setProblem] = RESOURCE_FILTERS.map(setChosenOf);
     const hasRail = useMediaQuery(LIST_RAIL_QUERY);
     const [sortColumn, setSortColumn] = useState("object");
     const [sortDirection, setSortDirection] = useState("asc");
@@ -208,8 +206,6 @@ const Resources = () => {
     const groups = useMemo(() => [...new Set(lines.map((l) => l.group))].filter(Boolean).sort(), [lines]);
     // The reasons some line is down for, and those kept: one of none, from the address, still to untick.
     const reasons = useMemo(() => DOWN_REASONS.filter((r) => reason.includes(r) || lines.some((l) => downReason(l) === r)), [lines, reason]);
-    // The values chosen of each filter, which the list keeps and tells the assistant.
-    const chosen = useMemo(() => ({status, node, group, reason, problem}), [status, node, group, reason, problem]);
     // A problem before none, of those some line is, and those kept still to untick.
     const problems = useMemo(() => ["yes", "no"].filter((v) => problem.includes(v) || lines.some((l) => problemOf(l) === v)), [lines, problem]);
     const shown = useMemo(() => {
