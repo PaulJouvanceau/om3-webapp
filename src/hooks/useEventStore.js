@@ -2,17 +2,6 @@ import {create} from "zustand";
 import {persist} from "zustand/middleware";
 import logger from '../utils/logger.js';
 
-const parseObjectPath = (objName) => {
-    if (!objName || typeof objName !== "string") {
-        return {namespace: "root", kind: "svc", name: ""};
-    }
-    const parts = objName.split("/");
-    const name = parts.length === 3 ? parts[2] : parts[0];
-    const kind = name === "cluster" ? "ccfg" : parts.length === 3 ? parts[1] : "svc";
-    const namespace = parts.length === 3 ? parts[0] : "root";
-    return {namespace, kind, name};
-};
-
 const shallowEqual = (obj1, obj2) => {
     if (obj1 === obj2) return true;
     if (!obj1 || !obj2) return false;
@@ -157,7 +146,6 @@ const useEventStore = create(
             heartbeatStatus: {},
             instanceMonitor: {},
             instanceConfig: {},
-            configUpdates: [],
             pendingDeletes: {},
 
             // What the setup of each network made on each node, as the nodes say it
@@ -197,9 +185,7 @@ const useEventStore = create(
                     );
                     const goneMonitors = Object.keys(state.instanceMonitor)
                         .filter((key) => names.has(key.slice(key.indexOf(':') + 1)));
-                    // Their config updates too: kept per object and node, never read again.
-                    const updates = state.configUpdates.filter((u) => !names.has(u.fullName));
-                    if (gone.length === 0 && goneMonitors.length === 0 && updates.length === state.configUpdates.length) return state;
+                    if (gone.length === 0 && goneMonitors.length === 0) return state;
                     const without = (map, keys) => {
                         const next = {...map};
                         for (const key of keys) delete next[key];
@@ -210,7 +196,6 @@ const useEventStore = create(
                         objectInstanceStatus: without(state.objectInstanceStatus, gone),
                         instanceConfig: without(state.instanceConfig, gone),
                         instanceMonitor: without(state.instanceMonitor, goneMonitors),
-                        ...(updates.length === state.configUpdates.length ? {} : {configUpdates: updates}),
                     };
                 }),
 
@@ -346,14 +331,13 @@ const useEventStore = create(
                     const nodeAgent = without(state.nodeAgent);
                     const nodeMonitor = without(state.nodeMonitor);
                     const nodeStats = without(state.nodeStats);
+                    const heartbeatStatus = without(state.heartbeatStatus);
                     // Its instances too: the daemon dropped them with the node, and
                     // their columns show a "?" until it rejoins.
                     const instances = instancesWithout(state, (gone) => gone === node);
-                    const updates = state.configUpdates.filter((u) => u.node !== node);
-                    const updatesGone = updates.length !== state.configUpdates.length;
                     if (nodeStatus === state.nodeStatus && nodeAgent === state.nodeAgent && nodeMonitor === state.nodeMonitor && nodeStats === state.nodeStats
-                        && instances === null && !updatesGone) return state;
-                    return {nodeStatus, nodeAgent, nodeMonitor, nodeStats, ...instances, ...(updatesGone ? {configUpdates: updates} : {})};
+                        && heartbeatStatus === state.heartbeatStatus && instances === null) return state;
+                    return {nodeStatus, nodeAgent, nodeMonitor, nodeStats, heartbeatStatus, ...instances};
                 }),
 
             // The nodes of the cluster configuration, once read: the status the daemon
@@ -419,63 +403,6 @@ const useEventStore = create(
                     newInstanceConfig[path] = {...newInstanceConfig[path], [node]: config};
                     return {instanceConfig: newInstanceConfig};
                 }),
-
-            setConfigUpdated: (updates) => {
-                const existingState = get();
-                const existingKeys = new Set(
-                    existingState.configUpdates.map((u) => `${u.fullName}:${u.node}`)
-                );
-                const newUpdates = [];
-                for (const update of updates) {
-                    let name, fullName, node;
-                    if (typeof update === "object" && update !== null) {
-                        if (update.name && update.node) {
-                            name = update.name;
-                            node = update.node;
-                            const namespace = "root";
-                            const kind = name === "cluster" ? "ccfg" : "svc";
-                            fullName = `${namespace}/${kind}/${name}`;
-                        } else if (update.kind === "InstanceConfigUpdated") {
-                            name = update.data?.path || "";
-                            const namespace = update.data?.labels?.namespace || "root";
-                            const kind = name === "cluster" ? "ccfg" : "svc";
-                            fullName = `${namespace}/${kind}/${name}`;
-                            node = update.data?.node || "";
-                        } else continue;
-                    } else if (typeof update === "string") {
-                        try {
-                            const parsed = JSON.parse(update);
-                            if (parsed && parsed.name && parsed.node) {
-                                name = parsed.name;
-                                const {namespace, kind} = parseObjectPath(name);
-                                fullName = `${namespace}/${kind}/${name}`;
-                                node = parsed.node;
-                            } else continue;
-                        } catch (e) {
-                            logger.warn("[useEventStore] Invalid JSON in setConfigUpdated:", update);
-                            continue;
-                        }
-                    }
-                    if (name && node && !existingKeys.has(`${fullName}:${node}`)) {
-                        newUpdates.push({name, fullName, node});
-                        existingKeys.add(`${fullName}:${node}`);
-                    }
-                }
-                if (newUpdates.length > 0) {
-                    set((state) => ({
-                        configUpdates: [...state.configUpdates, ...newUpdates]
-                    }));
-                }
-            },
-
-            clearConfigUpdate: (objectName) =>
-                set((state) => {
-                    const {name} = parseObjectPath(objectName);
-                    const filtered = state.configUpdates.filter(
-                        (u) => u.name !== name && u.fullName !== objectName
-                    );
-                    return filtered.length === state.configUpdates.length ? state : {configUpdates: filtered};
-                }),
         }),
         {
             name: 'om3-event-storage',
@@ -491,12 +418,16 @@ const useEventStore = create(
 );
 
 /**
- * Forgets the objects held, in memory and in localStorage, and how the networks are
- * set up on the nodes (root's): on logout, so the next user of the browser does not
- * see what the previous one read.
+ * Forgets the objects held, in memory and in localStorage, the nodes, what they report
+ * and their heartbeats, and how the networks are set up on them (root's): on logout,
+ * so the next user of the browser does not see what the previous one read.
  */
 export const clearObjectCache = () => {
-    useEventStore.setState({objectStatus: {}, objectInstanceStatus: {}, instanceMonitor: {}, instanceConfig: {}, networkStatus: {}});
+    useEventStore.setState({
+        objectStatus: {}, objectInstanceStatus: {}, instanceMonitor: {}, instanceConfig: {}, pendingDeletes: {},
+        nodeStatus: {}, nodeAgent: {}, nodeMonitor: {}, nodeStats: {}, heartbeatStatus: {}, networkStatus: {},
+        clusterNodes: null,
+    });
     useEventStore.persist.clearStorage();
 };
 

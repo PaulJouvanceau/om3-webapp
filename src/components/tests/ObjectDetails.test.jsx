@@ -153,8 +153,6 @@ Object.defineProperty(global.navigator, 'clipboard', {
 
 // ── State factories ─────────────────────────────────────────────────────
 const BASE_FNS = () => ({
-    configUpdates: [],
-    clearConfigUpdate: vi.fn(),
     removeObject: vi.fn(),
     setObjectStatuses: vi.fn(),
     setInstanceStatuses: vi.fn(),

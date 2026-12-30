@@ -1,4 +1,4 @@
-import React, {useEffect, useId, useMemo, useState} from "react";
+import React, {useEffect, useId, useMemo, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {URL_CLUSTER_STATUS_NODES} from "../config/apiPath.js";
 import useEventStore from "../hooks/useEventStore.js";
@@ -200,7 +200,10 @@ export function NodeDaemon({node}) {
         void send(request);
     };
 
-    const streams = (liveHeartbeat ?? daemon?.heartbeat)?.streams ?? [];
+    // Heard, then gone: the node was dropped, the streams of a cluster status read before not its own any more.
+    const heardOf = useRef(null);
+    if (liveHeartbeat) heardOf.current = node;
+    const streams = (liveHeartbeat ?? (heardOf.current === node ? null : daemon?.heartbeat))?.streams ?? [];
     // Live, the heartbeats wait for nothing else: neither the cluster status nor its error.
     const heartbeatSource = liveHeartbeat ? {data: liveHeartbeat, loading: false, error: null} : status;
 

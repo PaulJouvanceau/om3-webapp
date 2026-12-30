@@ -87,15 +87,12 @@ describe('eventSourceManager', () => {
         mockStore = {
             nodeStatus: {}, nodeMonitor: {}, nodeStats: {}, objectStatus: {},
             objectInstanceStatus: {}, heartbeatStatus: {}, instanceMonitor: {},
-            instanceConfig: {}, configUpdates: [],
+            instanceConfig: {},
             pendingDeletes: {},
             removeObject: vi.fn((name) => {
                 delete mockStore.objectStatus[name];
                 delete mockStore.objectInstanceStatus[name];
                 delete mockStore.instanceConfig[name];
-            }),
-            setConfigUpdated: vi.fn((v) => {
-                mockStore.configUpdates = v || [];
             }),
             setInstanceConfig: vi.fn((path, node, config) => {
                 if (!mockStore.instanceConfig[path]) mockStore.instanceConfig[path] = {};
@@ -683,6 +680,24 @@ describe('eventSourceManager', () => {
             expect(mockStore.removeObject).toHaveBeenCalledWith('object2');
         });
 
+        test('an object deleted: the monitors of it said before not brought back, the others kept', () => {
+            const es = createES();
+            const monitor = getHandler(es, 'InstanceMonitorUpdated');
+            fire(monitor, {node: 'n1', path: 'ns/svc/x', instance_monitor: {state: 'idle'}});
+            fire(monitor, {node: 'n2', path: 'ns/svc/x', instance_monitor: {state: 'idle'}});
+            fire(monitor, {node: 'n1', path: 'ns/svc/xy', instance_monitor: {state: 'idle'}});
+            fire(getHandler(es, 'ObjectDeleted'), {path: 'ns/svc/x'});
+            eventSourceManager.forceFlush();
+            expect(mockStore.instanceMonitor).toEqual({'n1:ns/svc/xy': {state: 'idle'}});
+
+            // Created again: said after its deletion, kept.
+            mockNow += 100;
+            fire(getHandler(es, 'ObjectDeleted'), {path: 'ns/svc/x'});
+            fire(monitor, {node: 'n1', path: 'ns/svc/x', instance_monitor: {state: 'provisioning'}});
+            eventSourceManager.forceFlush();
+            expect(mockStore.instanceMonitor['n1:ns/svc/x']).toEqual({state: 'provisioning'});
+        });
+
         test('should process InstanceMonitorUpdated with and without missing fields, skip equal', () => {
             const es = createES();
             const handler = getHandler(es, 'InstanceMonitorUpdated');
@@ -714,13 +729,12 @@ describe('eventSourceManager', () => {
             eventSourceManager.forceFlush();
             expect(mockStore.setInstanceConfig).toHaveBeenCalledWith('object1', 'node1', {config: 'v1'});
             expect(mockStore.setInstanceConfig).toHaveBeenCalledWith('object1', 'node2', {config: 'v2'});
-            expect(mockStore.setConfigUpdated).toHaveBeenCalled();
 
             vi.clearAllMocks();
             mockNow += 100;
-            fire(handler, {labels: {path: 'object1'}, node: 'node1'});
+            fire(handler, {labels: {path: 'object1'}, node: 'node1', instance_config: {config: 'v3'}});
             eventSourceManager.forceFlush();
-            expect(mockStore.setConfigUpdated).toHaveBeenCalledWith(expect.arrayContaining([expect.any(String)]));
+            expect(mockStore.setInstanceConfig).toHaveBeenCalledWith('object1', 'node1', {config: 'v3'});
 
             vi.clearAllMocks();
             mockNow += 100;
@@ -728,7 +742,7 @@ describe('eventSourceManager', () => {
             fire(handler, {path: 'object1'});
             eventSourceManager.forceFlush();
             expect(console.warn).toHaveBeenCalledWith('⚠️ InstanceConfigUpdated event missing name or node:', expect.any(Object));
-            expect(mockStore.setConfigUpdated).not.toHaveBeenCalled();
+            expect(mockStore.setInstanceConfig).not.toHaveBeenCalled();
         });
 
         test('should process InstanceConfigDeleted event', () => {
@@ -1085,11 +1099,11 @@ describe('eventSourceManager', () => {
             expect(mockStore.setInstanceConfig).not.toHaveBeenCalled();
         });
 
-        test('should handle configUpdated event with missing name/node', () => {
+        test('should warn on InstanceConfigUpdated missing name and node', () => {
             const es = createES();
             fire(getHandler(es, 'InstanceConfigUpdated'), {instance_config: {cfg: 1}});
             vi.runAllTimers();
-            expect(mockStore.setConfigUpdated).not.toHaveBeenCalled();
+            expect(mockStore.setInstanceConfig).not.toHaveBeenCalled();
             expect(console.warn).toHaveBeenCalledWith('⚠️ InstanceConfigUpdated event missing name or node:', expect.any(Object));
         });
 
@@ -1097,53 +1111,6 @@ describe('eventSourceManager', () => {
             createES();
             eventSourceManager.forceFlush();
             expect(mockStore.setNodeStatuses).not.toHaveBeenCalled();
-        });
-
-        test('should handle JSON parse error in configUpdated during flush', () => {
-            const es = createES();
-            const handler = getHandler(es, 'InstanceConfigUpdated');
-            fire(handler, {path: 'obj1', node: 'node1', instance_config: {x: 1}});
-
-            const originalParse = JSON.parse;
-            JSON.parse = vi.fn((str) => {
-                if (str.includes('"node":"node1"')) throw new Error('parse error');
-                return originalParse(str);
-            });
-            eventSourceManager.forceFlush();
-            JSON.parse = originalParse;
-
-            expect(mockStore.setConfigUpdated).toHaveBeenCalled();
-            expect(mockStore.setConfigUpdated.mock.calls[0][0].length).toBeGreaterThanOrEqual(1);
-        });
-
-        test('should keep configUpdated entries that parse without name or node', () => {
-            const es = createES();
-            const handler = getHandler(es, 'InstanceConfigUpdated');
-            fire(handler, {path: 'obj1', node: 'node1', instance_config: {x: 1}});
-
-            const originalParse = JSON.parse;
-            JSON.parse = vi.fn((str) => {
-                if (str.includes('"node":"node1"')) return {foo: 'bar'};
-                return originalParse(str);
-            });
-            try {
-                eventSourceManager.forceFlush();
-            } finally {
-                JSON.parse = originalParse;
-            }
-
-            expect(mockStore.setConfigUpdated).toHaveBeenCalled();
-            const updates = mockStore.setConfigUpdated.mock.calls[0][0];
-            expect(updates).toContain(JSON.stringify({name: 'obj1', node: 'node1'}));
-        });
-
-        test('should skip configUpdated entries matching a pending delete by node and path', () => {
-            const es = createES();
-            const handler = getHandler(es, 'InstanceConfigUpdated');
-            fire(handler, {path: 'my-service/obj1', node: 'node1', instance_config: {x: 1}});
-            mockStore.pendingDeletes = {'my-service/obj1:node1': true};
-            eventSourceManager.forceFlush();
-            expect(mockStore.setConfigUpdated).not.toHaveBeenCalled();
         });
 
         test('should handle store with undefined pendingDeletes (line 194)', () => {
@@ -1906,7 +1873,7 @@ describe('eventSourceManager', () => {
         beforeEach(() => {
             // Removed from the store as the store does it: its own values, its instances.
             mockStore.removeNode = vi.fn((node) => {
-                for (const name of ['nodeStatus', 'nodeMonitor', 'nodeStats']) delete mockStore[name][node];
+                for (const name of ['nodeStatus', 'nodeMonitor', 'nodeStats', 'heartbeatStatus']) delete mockStore[name][node];
                 for (const path of Object.keys(mockStore.objectInstanceStatus)) delete mockStore.objectInstanceStatus[path][node];
                 for (const path of Object.keys(mockStore.instanceConfig)) delete mockStore.instanceConfig[path][node];
                 for (const key of Object.keys(mockStore.instanceMonitor)) if (key.startsWith(`${node}:`)) delete mockStore.instanceMonitor[key];
@@ -1968,6 +1935,31 @@ describe('eventSourceManager', () => {
             expect(mockStore.removeNode.mock.calls).toEqual([['n2']]);
             expect(mockStore.nodeStatus.n2).toEqual({frozen_at: 'new'});
             expect(mockStore.objectInstanceStatus['a/svc/x'].n2).toEqual(expect.objectContaining(fresh));
+        });
+
+        test('its heartbeats gone with it, the blank status the daemon says of it after not kept; back, its own', () => {
+            const beating = {streams: [{id: 'hb#1.tx', state: 'running'}], updated_at: '2026-10-23T10:00:00Z'};
+            const blank = {last_messages: null, last_message: {}, streams: null, updated_at: '0001-01-01T00:00:00Z'};
+            mockStore.heartbeatStatus = {n1: beating, n2: beating};
+            const es = createES();
+            const heartbeat = getHandler(es, 'DaemonHeartbeatUpdated');
+            fire(heartbeat, {node: 'n2', heartbeat: beating});
+            fire(getHandler(es, 'NodeMonitorDeleted'), {node: 'n2'});
+            eventSourceManager.forceFlush();
+            expect(mockStore.heartbeatStatus).toEqual({n1: beating});
+
+            // The blank one in a batch of its own, its deletion not heard: gone all the same.
+            mockStore.heartbeatStatus = {n1: beating, n2: beating};
+            mockNow += 100;
+            fire(heartbeat, {node: 'n2', heartbeat: blank});
+            eventSourceManager.forceFlush();
+            expect(mockStore.heartbeatStatus).toEqual({n1: beating});
+
+            mockNow += 100;
+            fire(heartbeat, {node: 'n2', heartbeat: blank});
+            fire(heartbeat, {node: 'n2', heartbeat: beating});
+            eventSourceManager.forceFlush();
+            expect(mockStore.heartbeatStatus).toEqual({n1: beating, n2: beating});
         });
 
         test('dropped twice in a batch: removed once', () => {

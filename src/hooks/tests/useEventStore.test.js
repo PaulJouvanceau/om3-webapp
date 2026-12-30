@@ -24,7 +24,6 @@ describe('useEventStore', () => {
                 heartbeatStatus: {},
                 instanceMonitor: {},
                 instanceConfig: {},
-                configUpdates: [],
                 pendingDeletes: {},
             });
         });
@@ -42,7 +41,6 @@ describe('useEventStore', () => {
         expect(s.heartbeatStatus).toEqual({});
         expect(s.instanceMonitor).toEqual({});
         expect(s.instanceConfig).toEqual({});
-        expect(s.configUpdates).toEqual([]);
     });
 
     // -----------------------------------------------------------------------
@@ -433,264 +431,6 @@ describe('useEventStore', () => {
     });
 
     // -----------------------------------------------------------------------
-    // setConfigUpdated & clearConfigUpdate
-    // -----------------------------------------------------------------------
-    describe('setConfigUpdated', () => {
-        test('handles direct {name, node} objects', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([
-                    {name: 'svc1', node: 'n1'},
-                    {name: 'cluster', node: 'n2'},
-                ]);
-            });
-            const updates = useEventStore.getState().configUpdates;
-            expect(updates).toHaveLength(2);
-            expect(updates[0]).toMatchObject({name: 'svc1', fullName: 'root/svc/svc1', node: 'n1'});
-            expect(updates[1]).toMatchObject({name: 'cluster', fullName: 'root/ccfg/cluster', node: 'n2'});
-        });
-
-        test('handles SSE InstanceConfigUpdated format', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{
-                    kind: 'InstanceConfigUpdated',
-                    data: {path: 'svc1', node: 'n1', labels: {namespace: 'ns'}},
-                }]);
-            });
-            expect(useEventStore.getState().configUpdates[0]).toMatchObject({
-                name: 'svc1', fullName: 'ns/svc/svc1', node: 'n1',
-            });
-        });
-
-        test('an SSE InstanceConfigUpdated of the cluster: its configuration, a ccfg', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{
-                    kind: 'InstanceConfigUpdated',
-                    data: {path: 'cluster', node: 'n1'},
-                }]);
-            });
-            expect(useEventStore.getState().configUpdates[0]).toMatchObject({
-                name: 'cluster', fullName: 'root/ccfg/cluster', node: 'n1',
-            });
-        });
-
-        test('handles SSE format with missing data fields', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{kind: 'InstanceConfigUpdated'}]);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles SSE format with missing labels.namespace', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{
-                    kind: 'InstanceConfigUpdated',
-                    data: {path: 'svc1', node: 'n1', labels: {}},
-                }]);
-            });
-            expect(useEventStore.getState().configUpdates[0].fullName).toBe('root/svc/svc1');
-        });
-
-        test('ignores objects with unknown kind', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{kind: 'SomethingElse'}]);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('ignores empty objects', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{}]);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles JSON strings', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated(['{"name":"svc1","node":"n1"}']);
-            });
-            expect(useEventStore.getState().configUpdates).toHaveLength(1);
-        });
-
-        test('handles invalid JSON strings', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated(['not-json']);
-            });
-            expect(logger.warn).toHaveBeenCalled();
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles JSON string that parses to null', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated(['null']);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles JSON string missing node', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated(['{"name":"svc1"}']);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles JSON string missing name', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated(['{"node":"n1"}']);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles JSON string parsing to array', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated(['[{"name":"svc1","node":"n1"}]']);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles null / undefined entries', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([null, undefined]);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('ignores entries with empty name or node', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([
-                    {name: '', node: 'n1'},
-                    {name: 'svc', node: ''},
-                ]);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('ignores parsed JSON without required fields', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated(['{"foo":"bar"}']);
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('avoids duplicates', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{name: 'svc1', node: 'n1'}]);
-            });
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{name: 'svc1', node: 'n1'}]);
-            });
-            expect(useEventStore.getState().configUpdates).toHaveLength(1);
-        });
-    });
-
-    describe('config updates pruned with what they are of', () => {
-        test('an object removed, a node removed: their config updates go too', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([
-                    {name: 'svc1', node: 'n1'},
-                    {name: 'svc2', node: 'n1'},
-                    {name: 'svc2', node: 'n2'},
-                ]);
-            });
-            act(() => {
-                useEventStore.getState().removeObjects(['root/svc/svc1']);
-            });
-            expect(useEventStore.getState().configUpdates.map((u) => `${u.fullName}:${u.node}`)).toEqual(['root/svc/svc2:n1', 'root/svc/svc2:n2']);
-            act(() => {
-                useEventStore.getState().removeNode('n1');
-            });
-            expect(useEventStore.getState().configUpdates.map((u) => `${u.fullName}:${u.node}`)).toEqual(['root/svc/svc2:n2']);
-        });
-    });
-
-    describe('clearConfigUpdate', () => {
-        test('removes by name', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([
-                    {name: 'svc1', node: 'n1'},
-                    {name: 'svc2', node: 'n2'},
-                ]);
-            });
-            act(() => {
-                useEventStore.getState().clearConfigUpdate('svc1');
-            });
-            expect(useEventStore.getState().configUpdates).toHaveLength(1);
-        });
-
-        test('removes by fullName', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{name: 'svc1', node: 'n1'}]);
-            });
-            act(() => {
-                useEventStore.getState().clearConfigUpdate('root/svc/svc1');
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('removes by fullName with namespace', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{
-                    kind: 'InstanceConfigUpdated',
-                    data: {path: 'svc1', node: 'n1', labels: {namespace: 'ns'}},
-                }]);
-            });
-            act(() => {
-                useEventStore.getState().clearConfigUpdate('ns/svc/svc1');
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles cluster path', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{name: 'cluster', node: 'n1'}]);
-            });
-            act(() => {
-                useEventStore.getState().clearConfigUpdate('cluster');
-            });
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('does not mutate state when nothing matched', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{name: 'svc1', node: 'n1'}]);
-            });
-            const before = useEventStore.getState().configUpdates;
-            act(() => {
-                useEventStore.getState().clearConfigUpdate('ghost');
-            });
-            expect(useEventStore.getState().configUpdates).toBe(before);
-        });
-
-        test('handles non‑string input gracefully', () => {
-            expect(() => act(() => {
-                useEventStore.getState().clearConfigUpdate(123);
-            })).not.toThrow();
-            expect(() => act(() => {
-                useEventStore.getState().clearConfigUpdate({});
-            })).not.toThrow();
-        });
-
-        test('handles null and undefined input', () => {
-            expect(() => act(() => {
-                useEventStore.getState().clearConfigUpdate(null);
-            })).not.toThrow();
-            expect(() => act(() => {
-                useEventStore.getState().clearConfigUpdate(undefined);
-            })).not.toThrow();
-            expect(useEventStore.getState().configUpdates).toEqual([]);
-        });
-
-        test('handles empty string input', () => {
-            act(() => {
-                useEventStore.getState().setConfigUpdated([{name: 'svc1', node: 'n1'}]);
-            });
-            act(() => {
-                useEventStore.getState().clearConfigUpdate('');
-            });
-            expect(useEventStore.getState().configUpdates).toHaveLength(1);
-        });
-    });
-
-    // -----------------------------------------------------------------------
     // removeObject / removePendingDelete / removeInstanceFromObject
     // -----------------------------------------------------------------------
     describe('removeObject', () => {
@@ -768,6 +508,8 @@ describe('useEventStore', () => {
                     objectStatus: {o1: {}}, objectInstanceStatus: {o1: {}},
                     instanceConfig: {o1: {}}, instanceMonitor: {'n1:o1': {}},
                     networkStatus: {podnet1: {n1: {status: {dev: 'obr_podnet1'}, at: 1}}},
+                    nodeStatus: {n1: {}}, nodeAgent: {n1: {}}, nodeMonitor: {n1: {}}, nodeStats: {n1: {}},
+                    heartbeatStatus: {n1: {}}, pendingDeletes: {'o1:n1': true}, clusterNodes: ['n1'],
                 });
             });
             act(() => clearObjectCache());
@@ -777,6 +519,10 @@ describe('useEventStore', () => {
             expect(state.instanceConfig).toEqual({});
             expect(state.instanceMonitor).toEqual({});
             expect(state.networkStatus).toEqual({});
+            for (const slice of ['nodeStatus', 'nodeAgent', 'nodeMonitor', 'nodeStats', 'heartbeatStatus', 'pendingDeletes']) {
+                expect(state[slice]).toEqual({});
+            }
+            expect(state.clusterNodes).toBeNull();
             expect(removeItem).toHaveBeenCalledWith('om3-event-storage');
             removeItem.mockRestore();
         });
@@ -835,6 +581,7 @@ describe('useEventStore', () => {
                 nodeAgent: {n1: {version: 'v1'}, n2: {version: 'v2'}},
                 nodeMonitor: {n1: {state: 'idle'}, n2: {state: 'idle'}},
                 nodeStats: {n1: {score: 1}},
+                heartbeatStatus: {n1: {streams: [{id: 'hb#1.tx'}]}, n2: {streams: []}},
             });
             useEventStore.getState().removeNode('n1');
             const s = useEventStore.getState();
@@ -842,6 +589,7 @@ describe('useEventStore', () => {
             expect(s.nodeAgent).toEqual({n2: {version: 'v2'}});
             expect(s.nodeMonitor).toEqual({n2: {state: 'idle'}});
             expect(s.nodeStats).toEqual({});
+            expect(s.heartbeatStatus).toEqual({n2: {streams: []}});
         });
 
         test('drops the instances of the node too, as the daemon does, the others kept', () => {

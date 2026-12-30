@@ -151,7 +151,6 @@ let buffers = {
     heartbeatStatus: {},
     instanceMonitor: {},
     instanceConfig: {},
-    configUpdated: new Set(),
     instanceConfigDeleted: [],
     instanceStatusDeleted: [],
     instanceMonitorDeleted: [],
@@ -227,7 +226,6 @@ const getAndClearBuffers = () => {
         heartbeatStatus: buffers.heartbeatStatus,
         instanceMonitor: buffers.instanceMonitor,
         instanceConfig: buffers.instanceConfig,
-        configUpdated: buffers.configUpdated,
         instanceConfigDeleted: buffers.instanceConfigDeleted,
         instanceStatusDeleted: buffers.instanceStatusDeleted,
         instanceMonitorDeleted: buffers.instanceMonitorDeleted,
@@ -244,7 +242,6 @@ const getAndClearBuffers = () => {
         heartbeatStatus: {},
         instanceMonitor: {},
         instanceConfig: {},
-        configUpdated: new Set(),
         instanceConfigDeleted: [],
         instanceStatusDeleted: [],
         instanceMonitorDeleted: [],
@@ -334,31 +331,6 @@ const flushBuffers = () => {
             }
         }
 
-        if (buffersToFlush.configUpdated && buffersToFlush.configUpdated.size > 0) {
-            const filtered = new Set();
-            for (const update of buffersToFlush.configUpdated) {
-                try {
-                    const parsed = JSON.parse(update);
-                    if (parsed.name && parsed.node) {
-                        let ignore = false;
-                        for (const key in pendingDeletes) {
-                            const [path, pendingNode] = key.split(':');
-                            if (pendingNode === parsed.node && path.includes(parsed.name)) {
-                                ignore = true;
-                                break;
-                            }
-                        }
-                        if (!ignore) filtered.add(update);
-                    } else {
-                        filtered.add(update);
-                    }
-                } catch {
-                    filtered.add(update);
-                }
-            }
-            buffersToFlush.configUpdated = filtered;
-        }
-
         const hasNodeStatus = Object.keys(buffersToFlush.nodeStatus).length > 0;
         const hasNodeAgent = Object.keys(buffersToFlush.nodeAgent).length > 0;
         const hasObjectStatus = Object.keys(buffersToFlush.objectStatus).length > 0;
@@ -368,7 +340,6 @@ const flushBuffers = () => {
         const hasNodeStats = Object.keys(buffersToFlush.nodeStats).length > 0;
         const hasInstanceMonitor = Object.keys(buffersToFlush.instanceMonitor).length > 0;
         const hasInstanceConfig = Object.keys(buffersToFlush.instanceConfig).length > 0;
-        const hasConfigUpdated = buffersToFlush.configUpdated.size > 0;
         const hasInstanceConfigDeleted = buffersToFlush.instanceConfigDeleted.length > 0;
 
         // An instance gone from its node, before the updates of the batch: those buffered
@@ -411,7 +382,10 @@ const flushBuffers = () => {
         }
         if (hasHeartbeatStatus) {
             const store = useEventStore.getState();
-            store.setHeartbeatStatuses({...store.heartbeatStatus, ...buffersToFlush.heartbeatStatus});
+            // Blank, null: the node dropped, its heartbeats gone with it.
+            store.setHeartbeatStatuses(Object.fromEntries(
+                Object.entries({...store.heartbeatStatus, ...buffersToFlush.heartbeatStatus}).filter(([, status]) => status !== null),
+            ));
         }
         if (hasInstanceStatus) {
             const store = useEventStore.getState();
@@ -436,10 +410,6 @@ const flushBuffers = () => {
                     store.setInstanceConfig(path, node, buffersToFlush.instanceConfig[path][node]);
                 }
             }
-        }
-        if (hasConfigUpdated) {
-            const store = useEventStore.getState();
-            store.setConfigUpdated([...buffersToFlush.configUpdated]);
         }
         // An instance status or monitor the daemon deleted, its node out of the object
         // or dropped: gone, after the updates flushed with them (an update coming after
@@ -531,7 +501,6 @@ const clearBuffers = () => {
         heartbeatStatus: {},
         instanceMonitor: {},
         instanceConfig: {},
-        configUpdated: new Set(),
         instanceConfigDeleted: [],
         instanceStatusDeleted: [],
         instanceMonitorDeleted: [],
@@ -694,22 +663,21 @@ const addEventListener = (eventSource, eventType, handler) => {
     });
 };
 
-const updateBuffer = (bufferName, key, value) => {
-    if (bufferName === 'configUpdated') {
-        buffers.configUpdated.add(value);
-        debugLog(`📝 Buffer[configUpdated]: Added ${value}`);
-        scheduleFlush();
-        return;
-    }
+/**
+ * Whether a heartbeat status is the blank one the daemon says of a node it drops, just
+ * after its NodeMonitorDeleted: never updated, no stream. Not a status of the node.
+ */
+const isBlankHeartbeat = (status) => String(status?.updated_at ?? '').startsWith('0001-01-01') && !status.streams?.length;
 
+const updateBuffer = (bufferName, key, value) => {
     // A node dropped by the cluster, as an instance deletion is (below): what of it is
-    // buffered before in the batch goes — its status, agent, monitor and stats, the
+    // buffered before in the batch goes — its status, agent, monitor, stats and heartbeats, the
     // status, config and monitor of its instances — and the flush removes it before the
     // updates of the batch, the ones after it (the node back, a daemon restarted, a
     // stream reopened replaying it) kept, as the daemon said them in that order.
     if (bufferName === 'nodeDeleted') {
         const node = value;
-        for (const name of ['nodeStatus', 'nodeAgent', 'nodeMonitor', 'nodeStats']) delete buffers[name][node];
+        for (const name of ['nodeStatus', 'nodeAgent', 'nodeMonitor', 'nodeStats', 'heartbeatStatus']) delete buffers[name][node];
         for (const name of ['instanceStatus', 'instanceConfig']) {
             for (const path of Object.keys(buffers[name])) {
                 delete buffers[name][path][node];
@@ -904,7 +872,7 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
                 case EVENT_TYPES.DAEMON_HEARTBEAT_UPDATED: {
                     const nodeName = data.node || data.labels?.node;
                     if (nodeName && data.heartbeat !== undefined) {
-                        updateBuffer('heartbeatStatus', nodeName, data.heartbeat);
+                        updateBuffer('heartbeatStatus', nodeName, isBlankHeartbeat(data.heartbeat) ? null : data.heartbeat);
                     }
                     break;
                 }
@@ -917,6 +885,10 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
                         delete buffers.objectStatus[objectName];
                         delete buffers.instanceStatus[objectName];
                         delete buffers.instanceConfig[objectName];
+                        // The monitors are keyed "node:path".
+                        for (const key of Object.keys(buffers.instanceMonitor)) {
+                            if (key.slice(key.indexOf(':') + 1) === objectName) delete buffers.instanceMonitor[key];
+                        }
                     } else {
                         logger.warn('⚠️ ObjectDeleted event missing objectName:', data);
                     }
@@ -972,7 +944,6 @@ export const createEventSource = (url, token, filters = DEFAULT_FILTERS) => {
                         if (data.instance_config) {
                             updateBuffer('instanceConfig', `${configName}:${data.node}`, data.instance_config);
                         }
-                        updateBuffer('configUpdated', null, JSON.stringify({name: configName, node: data.node}));
                     } else {
                         logger.warn('⚠️ InstanceConfigUpdated event missing name or node:', data);
                     }

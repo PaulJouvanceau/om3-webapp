@@ -184,6 +184,18 @@ describe('NodeDaemon', () => {
         expect(requests.some((r) => r.method === 'POST')).toBe(false);
     });
 
+    test('the node dropped, its live heartbeats gone: none shown, not those of the cluster status read before', async () => {
+        act(() => useEventStore.setState({heartbeatStatus: {n1: daemonOf().heartbeat}}));
+        view();
+        const heartbeats = await screen.findByRole('table', {name: 'Heartbeats'});
+        await waitFor(() => expect(within(heartbeats).getByRole('row', {name: /hb#1\.rx/})).toBeInTheDocument());
+        act(() => useEventStore.setState({heartbeatStatus: {}}));
+        await waitFor(() => expect(screen.queryByRole('row', {name: /hb#1\.rx/})).toBeNull());
+        // Back: its own again.
+        act(() => useEventStore.setState({heartbeatStatus: {n1: daemonOf().heartbeat}}));
+        expect(await screen.findByRole('row', {name: /hb#1\.rx/})).toBeInTheDocument();
+    });
+
     test('a stream restarted while its events tell it: followed until they show it created anew', async () => {
         const live = daemonOf().heartbeat;
         act(() => useEventStore.setState({heartbeatStatus: {n1: live}}));
