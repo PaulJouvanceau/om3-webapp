@@ -957,8 +957,14 @@ const Objects = () => {
     const rowObjectNames = useMemo(() => sortedObjectNames.filter((name) => !isNscfg(name)
         || (namespaceObjects.get(extractNamespace(name)) ?? []).every(isNscfg)), [sortedObjectNames, namespaceObjects]);
 
-    // What the line of each namespace selects, as All does: its rows; its configuration
-    // when alone, the line standing for it, never when hidden behind objects of its own.
+    // What All selects, and a range crosses: never the configuration of a namespace with
+    // other lines, an action on them leaving it out (useObjectBulkActions). Listed alone, it.
+    const sweptObjectNames = useMemo(() => (rowObjectNames.length > 1
+        ? rowObjectNames.filter((name) => !isNscfg(name))
+        : rowObjectNames), [rowObjectNames]);
+
+    // What the line of each namespace selects: its rows; its configuration when alone,
+    // the line standing for it, never when hidden behind objects of its own.
     const namespaceSelectable = useMemo(() => {
         const rows = new Set(rowObjectNames);
         return new Map([...namespaceObjects].map(([ns, members]) => [ns, members.filter((name) => rows.has(name))]));
@@ -972,8 +978,8 @@ const Objects = () => {
 
     // A row ticked alone, or with Shift every row from the one ticked before, in the
     // order shown; the order read when ticked, the handler one for every row.
-    const rowOrderRef = useRef(rowObjectNames);
-    rowOrderRef.current = rowObjectNames;
+    const rowOrderRef = useRef(sweptObjectNames);
+    rowOrderRef.current = sweptObjectNames;
     const anchorRef = useRef(null);
     const handleSelectObject = useCallback((event, objectName) => {
         const checked = event.target.checked;
@@ -1167,13 +1173,13 @@ const Objects = () => {
             : prev.filter((name) => shown.has(name))));
     }, [rowObjectNames, selectedObjects]);
 
-    // All, every object the filters keep, drawn yet or not: not the configuration of a
-    // namespace hidden behind objects of its own, as its line does not. Unticked, none.
+    // All, every object the filters keep, drawn yet or not: not the configurations of the
+    // namespaces (sweptObjectNames). Unticked, none.
     const handleSelectAll = useCallback((e) => {
-        setSelectedObjects(e.target.checked ? rowObjectNames : []);
-    }, [rowObjectNames]);
-    const allSelected = rowObjectNames.length > 0
-        && rowObjectNames.every((name) => selectedObjects.includes(name));
+        setSelectedObjects(e.target.checked ? sweptObjectNames : []);
+    }, [sweptObjectNames]);
+    const allSelected = sweptObjectNames.length > 0
+        && sweptObjectNames.every((name) => selectedObjects.includes(name));
 
     // The values of each field of the State filter, those the objects of the list have and those
     // chosen: daemon values, but n/a and undef, and provisioned true and false, in words.
@@ -1405,6 +1411,8 @@ const Objects = () => {
                                 <HeaderCell className="w-8">
                                     <Checkbox
                                         checked={allSelected}
+                                        // Configurations alone listed: each acted on from its namespace, none to select together.
+                                        disabled={rowObjectNames.length > 0 && sweptObjectNames.length === 0}
                                         onChange={handleSelectAll}
                                         aria-label={t("objects.selectAll")}
                                     />

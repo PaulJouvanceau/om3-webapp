@@ -2383,6 +2383,49 @@ describe('Objects Component', () => {
             }
         });
 
+        const LONE = {objectStatus: {
+            'dev/svc/x': {avail: 'up'}, 'lone/nscfg/namespace': {avail: 'n/a'}, 'prod/svc/a': {avail: 'up'},
+        }, objectInstanceStatus: {}};
+
+        test.each(['', '?list=any'])('alone in its namespace, others listed (%s): neither selected nor counted by select all, the count what is acted on', async (search) => {
+            setup(LONE, search, wide);
+            await waitForLoad();
+            expect(box('lone')).toBeInTheDocument();
+            const all = screen.getByRole('checkbox', {name: 'Select all objects'});
+            fireEvent.click(all);
+            expect(screen.getByText('2 selected')).toBeInTheDocument();
+            expect(all).toBeChecked();
+            expect(box('lone')).not.toBeChecked();
+            openActionsMenu();
+            await clickMenuItem('Freeze');
+            await confirmDialog();
+            const posts = () => global.fetch.mock.calls.map(([url]) => String(url)).filter((url) => /action\/freeze$/.test(url));
+            await waitFor(() => expect(posts()).toHaveLength(2));
+            // None left out, nothing to say of it.
+            expect(tray().filter(([, subject]) => subject.startsWith('lone/'))).toEqual([]);
+        });
+
+        test('a range crossing it: not selected', async () => {
+            setup(LONE, '', wide);
+            await waitForLoad();
+            fireEvent.click(within(objectRow('dev/svc/x')).getByRole('checkbox'));
+            fireEvent.click(within(objectRow('prod/svc/a')).getByRole('checkbox'), {shiftKey: true});
+            expect(screen.getByText('2 selected')).toBeInTheDocument();
+            expect(box('lone')).not.toBeChecked();
+        });
+
+        test('configurations alone listed: several, none to select together; one, selected', async () => {
+            const all = () => screen.getByRole('checkbox', {name: 'Select all objects'});
+            setup({objectStatus: {'a/nscfg/namespace': {avail: 'n/a'}, 'b/nscfg/namespace': {avail: 'n/a'}}, objectInstanceStatus: {}}, '?list=any', wide);
+            await waitForLoad();
+            expect(all()).toBeDisabled();
+            cleanup();
+            setup({objectStatus: {'a/nscfg/namespace': {avail: 'n/a'}}, objectInstanceStatus: {}}, '?list=any', wide);
+            await waitForLoad();
+            fireEvent.click(all());
+            expect(screen.getByText('1 selected')).toBeInTheDocument();
+        });
+
         test('alone in its namespace: its line stands for it and selects it; objects appearing beside it, let go', async () => {
             const alone = {objectStatus: {'prod/nscfg/namespace': {avail: 'n/a'}, 'dev/svc/x': {avail: 'up'}}, objectInstanceStatus: {}};
             const {rerender} = setup(alone, '?list=any', wide);
