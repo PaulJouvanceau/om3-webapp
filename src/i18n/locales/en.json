@@ -2897,7 +2897,9 @@
       "label": "Evict",
       "description": "Order the node out of the cluster, through a peer, once drained.",
       "warning": "All the instances hosted on the node shut down and are deleted from it: the node leaves the cluster, restarting alone in a cluster of its own, with no credential to reach its api.",
-      "fromHere": "Ask it from the webapp of another node: this one serves the webapp."
+      "fromHere": "Ask it from the webapp of another node: this one serves the webapp.",
+      "failed": "{{node}} could not leave the cluster",
+      "lost": "{{node}} still in the cluster, nothing said why: see its daemon logs"
     }
   },
   "secCertificate": {

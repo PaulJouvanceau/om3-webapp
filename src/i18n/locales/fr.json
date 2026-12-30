@@ -2897,7 +2897,9 @@
       "label": "Évincer",
       "description": "Exclure le nœud du cluster via un pair, une fois drainé.",
       "warning": "Toutes les instances hébergées sur le nœud s'arrêtent et en sont supprimées : le nœud quitte le cluster et redémarre seul dans son propre cluster, sans identifiant pour joindre son API.",
-      "fromHere": "Demandez-le depuis la webapp d'un autre nœud : c'est celui-ci qui sert cette webapp."
+      "fromHere": "Demandez-le depuis la webapp d'un autre nœud : c'est celui-ci qui sert cette webapp.",
+      "failed": "{{node}} n'a pas pu quitter le cluster",
+      "lost": "{{node}} est toujours dans le cluster, sans raison connue : voir les journaux de son démon"
     }
   },
   "secCertificate": {

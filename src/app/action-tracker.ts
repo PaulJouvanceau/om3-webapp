@@ -711,6 +711,7 @@ export function trackDone({
  * running in the tray from its request on, ended by its answer. `ended` says it
  * done; `refused` says why it was not, the state of an answer after it ran told by
  * its status: a server error failed, a wait run out unknown, the others refused.
+ * `lost` says its outcome unknown; `live`, whether it is in the tray still.
  */
 export function trackPending(info: { action: string; subject: string; node?: string; label?: string }) {
   sequence += 1;
@@ -739,6 +740,10 @@ export function trackPending(info: { action: string; subject: string; node?: str
         status === undefined || status >= 500 ? "failed" : status === 408 ? "unknown" : "refused";
       update(id, { state, error: reason, endedAt: Date.now() });
     },
+    lost: (reason: string) => {
+      if (isLive(id)) update(id, { state: "unknown", error: reason, endedAt: Date.now() });
+    },
+    live: () => isLive(id),
   };
 }
 

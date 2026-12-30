@@ -8,6 +8,7 @@ import {URL_CLUSTER, URL_NODE} from "../config/apiPath.js";
 import {NODE_ACTION_GROUPS, NODE_ACTIONS} from "../constants/actions";
 import {actionKeywords, impactBadges, keyOf} from "./action-menu";
 import {trackPending, trackRefused, trackResponse} from "./action-tracker";
+import {trackEvict} from "./evict-follow";
 import {postAction, refusalReason} from "../components/objectActions";
 import {NO_ORCHESTRATION, orchestrationOf} from "../components/OrchestrationBadge";
 import {getResponseErrorMessage} from "../services/api.jsx";
@@ -64,12 +65,14 @@ export function nodeActionRequest(node, name, {names = []} = {}) {
 /**
  * Posts an action on a node, what comes of it,
  * accepted or refused, said by the actions tray: an action held (a network setup)
- * in it from its request on, ended by the answer of the node. `names`, the networks
+ * in it from its request on, ended by the answer of the node; an evict too, ended once
+ * the node left the cluster or failed to (evict-follow). `names`, the networks
  * of a network setup; `subject`, what the tray says it acts on, the node by default.
  */
 export async function postNodeAction(node, name, {names, subject = node} = {}) {
     const {url, body} = nodeActionRequest(node, name, {names});
-    const pending = nodeAction(name)?.held ? trackPending({action: name, subject, node}) : null;
+    const evict = nodeAction(name)?.cluster === "evict" ? trackEvict({action: name, subject, node}) : null;
+    const pending = evict ?? (nodeAction(name)?.held ? trackPending({action: name, subject, node}) : null);
     const refuse = (reason, status) => {
         if (pending) pending.refused(reason, status);
         else trackRefused({action: name, subject, reason});
@@ -85,7 +88,8 @@ export async function postNodeAction(node, name, {names, subject = node} = {}) {
             refuse(refusalReason({status: response.status, detail}), response.status);
             return;
         }
-        if (pending) pending.ended();
+        if (evict) evict.accepted();
+        else if (pending) pending.ended();
         else await trackResponse(response, {action: name, subject, node});
     } catch (error) {
         // Signed out meanwhile: not refused, the tray of the next session says nothing of it.
