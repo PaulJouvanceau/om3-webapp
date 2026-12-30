@@ -1844,6 +1844,66 @@ describe('KeysSection, the less common paths', () => {
         expect(within(dialog).getByText(/^0 bytes/)).toBeInTheDocument();
     });
 
+    /** A file of a name, its reading settled by the test; `size` 0, as a folder on some systems. */
+    const pendingFile = (name, size = 4096) => {
+        const file = new File(['x'], name);
+        Object.defineProperty(file, 'size', {value: size});
+        const reading = {};
+        file.arrayBuffer = () => new Promise((resolve, reject) => Object.assign(reading, {resolve, reject}));
+        return {
+            file,
+            fail: () => act(async () => reading.reject(new Error('not a file'))),
+            read: (text) => act(async () => reading.resolve(encodeText(text).buffer)),
+        };
+    };
+    const dropOn = (dialog, file) => act(async () => {
+        fireEvent.drop(dialog.querySelector('[data-drop-zone]'), {dataTransfer: {files: [file]}});
+    });
+    const contentOf = (dialog) => within(dialog).getByRole('textbox', {name: 'Key content'});
+
+    test.each([4096, 0])('a file not read (a folder, said of %i bytes): why said, the form kept; gone with the next one read', async (size) => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        fireEvent.change(contentOf(dialog), {target: {value: 'typed'}});
+        const folder = pendingFile('conf.d', size);
+        await dropOn(dialog, folder.file);
+        await folder.fail();
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('The file conf.d could not be read: not a file');
+        expect(contentOf(dialog)).toHaveValue('typed');
+        expect(within(dialog).getByRole('textbox', {name: /Key name/i})).toHaveValue('');
+
+        const good = pendingFile('app.conf');
+        await dropOn(dialog, good.file);
+        await good.read('host = db1');
+        expect(contentOf(dialog)).toHaveValue('host = db1');
+        expect(within(dialog).getByRole('textbox', {name: /Key name/i})).toHaveValue('app.conf');
+        expect(within(dialog).queryByRole('alert')).toBeNull();
+    });
+
+    test('files read late: only the last one picked counts, none in a form opened again', async () => {
+        mockFetch({keys: []});
+        await renderAndWait('root/cfg/cfg1', 0);
+        const dialog = await openDialog('create');
+        const [slow, failing, last] = [pendingFile('slow'), pendingFile('failing'), pendingFile('last')];
+        for (const {file} of [slow, failing, last]) await dropOn(dialog, file);
+        await last.read('the last');
+        await slow.read('too late');
+        await failing.fail();
+        expect(contentOf(dialog)).toHaveValue('the last');
+        expect(within(dialog).queryByRole('alert')).toBeNull();
+
+        const closed = pendingFile('closed');
+        await dropOn(dialog, closed.file);
+        await act(async () => {
+            await user.click(within(dialog).getByRole('button', {name: 'Cancel'}));
+        });
+        const again = await openDialog('create');
+        await closed.read('of the form before');
+        expect(contentOf(again)).toHaveValue('');
+        expect(within(again).getByRole('textbox', {name: /Key name/i})).toHaveValue('');
+    });
+
     test('dragged over then away: the zone no longer said; a drop of no file changes nothing', async () => {
         mockFetch({keys: []});
         await renderAndWait('root/cfg/cfg1', 0);

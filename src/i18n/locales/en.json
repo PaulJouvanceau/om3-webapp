@@ -1014,6 +1014,7 @@
       "dropHint": "Type or paste the content, or drop a file here —",
       "browse": "browse…",
       "dropHere": "Drop to load the file",
+      "readFailed": "The file {{name}} could not be read: {{message}}",
       "binary": "binary, sent as is",
       "dropFile": "Drop the file, type the content",
       "sizeOfMax": "{{size}} of up to {{max}}",

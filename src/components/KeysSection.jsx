@@ -83,7 +83,7 @@ const downloadKey = (name, blob) => {
 
 /** A file as a key holds it: its text and how it is written, when it reads as text, else the file itself, sent as is. */
 const readKeyFile = async (file) => {
-    if (file.size === 0) return {text: "", format: PLAIN_FORMAT};
+    // Read even when said empty: so is a folder dropped, on some systems, its reading failing.
     // Read by a FileReader where a file has no arrayBuffer of its own.
     const bytes = typeof file.arrayBuffer === "function"
         ? await file.arrayBuffer()
@@ -93,6 +93,7 @@ const readKeyFile = async (file) => {
             reader.onerror = () => reject(reader.error);
             reader.readAsArrayBuffer(file);
         });
+    if (bytes.byteLength === 0) return {text: "", format: PLAIN_FORMAT};
     const parsed = await parseBlobContent({arrayBuffer: async () => bytes});
     return parsed.type === "text" ? {text: parsed.content, format: parsed.format} : {file};
 };
@@ -137,11 +138,17 @@ const KeyFormDialog = ({
     const [file, setFile] = useState(null);
     const [dragOver, setDragOver] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
+    // Why the last file picked could not be read (a folder, a file gone or not allowed).
+    const [readError, setReadError] = useState(null);
+    // The last file picked: one before it, or picked in a form since closed, read late, is dropped.
+    const loadRequest = useRef(0);
     const browse = useRef(null);
     const hintId = useId();
 
     useEffect(() => {
+        loadRequest.current++;
         if (open) {
+            setReadError(null);
             setName(initialName);
             setText(initialContent);
             setFormat(initialFormat);
@@ -154,8 +161,20 @@ const KeyFormDialog = ({
 
     const load = async (picked) => {
         if (!picked) return;
-        if (mode === "create" && !name) setName(picked.name);
-        const read = await readKeyFile(picked);
+        const request = ++loadRequest.current;
+        setReadError(null);
+        let read;
+        try {
+            read = await readKeyFile(picked);
+        } catch (err) {
+            // The form kept as it was, its name too.
+            if (request === loadRequest.current) {
+                setReadError(t("keys.form.readFailed", {name: picked.name, message: err?.message ?? String(err)}));
+            }
+            return;
+        }
+        if (request !== loadRequest.current) return;
+        if (mode === "create") setName((typed) => typed || picked.name);
         setFile(read.file ?? null);
         if (read.text !== undefined) {
             setText(read.text);
@@ -239,7 +258,10 @@ const KeyFormDialog = ({
                     aria-label={t("keys.form.content")}
                     aria-describedby={hintId}
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => {
+                        setText(e.target.value);
+                        setReadError(null);
+                    }}
                     disabled={loading}
                     placeholder={placeholder}
                     spellCheck={false}
@@ -327,6 +349,7 @@ const KeyFormDialog = ({
                     {formatNote}
                     {/* Refused, said here: the form kept as typed, to fix and send again. */}
                     {error && <Alert>{error}</Alert>}
+                    {readError && <Alert>{readError}</Alert>}
                     <input
                         ref={browse}
                         type="file"

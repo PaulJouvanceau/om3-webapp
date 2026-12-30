@@ -1014,6 +1014,7 @@
       "dropHint": "Saisissez ou collez le contenu, ou déposez un fichier ici —",
       "browse": "parcourir…",
       "dropHere": "Déposez pour charger le fichier",
+      "readFailed": "Le fichier {{name}} n'a pas pu être lu : {{message}}",
       "binary": "binaire, envoyé tel quel",
       "dropFile": "Retirer le fichier, saisir le contenu",
       "sizeOfMax": "{{size}} (max. {{max}})",
