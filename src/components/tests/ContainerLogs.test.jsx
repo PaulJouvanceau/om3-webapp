@@ -147,6 +147,54 @@ describe('ContainerLogs', () => {
         }
     });
 
+    test('refused for now (its daemon restarting): its status said, read again until it answers, its last lines still read', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        try {
+            answers(() => ({ok: false, status: 500}), () => ({ok: false, status: 429}), ok(['last words\n']));
+            render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']} upNodes={['n1']}/>);
+            expect(await screen.findByText('HTTP error! status: 500')).toBeInTheDocument();
+            await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+            expect(await screen.findByText('HTTP error! status: 429')).toBeInTheDocument();
+            await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+            await waitFor(() => expect(lines()).toEqual(['last words']));
+            expect(reads().at(-1)).toMatch(/&lines=200$/);
+            expect(screen.queryByText(/HTTP error/)).not.toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    test('lost, then refused for now: read again without its last lines twice; closed, not any more', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        try {
+            answers(ok(['before\n'], {ends: true}), () => ({ok: false, status: 500}));
+            const {unmount} = render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']} upNodes={['n1']}/>);
+            await waitFor(() => expect(lines()).toEqual(['before']));
+            await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+            await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+            expect(global.fetch).toHaveBeenCalledTimes(3);
+            expect(reads().at(-1)).toMatch(/&lines=0$/);
+            unmount();
+            await vi.advanceTimersByTimeAsync(40000);
+            expect(global.fetch).toHaveBeenCalledTimes(3);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    test('refused for good (403): not read again', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        try {
+            answers(() => ({ok: false, status: 403}));
+            render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']} upNodes={['n1']}/>);
+            await screen.findByText('Reading the logs of a container takes the root role.');
+            await act(async () => { await vi.advanceTimersByTimeAsync(40000); });
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     test('the lines searched', async () => {
         answers(ok(['level=info ready\nlevel=error boom\n']));
         render(<ContainerLogs path="prod/svc/web" rid="container#1" nodes={['n1']}/>);

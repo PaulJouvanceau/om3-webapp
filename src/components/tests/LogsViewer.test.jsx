@@ -1146,6 +1146,59 @@ describe('LogsViewer', () => {
             }
         });
 
+        /** The log read as `answer` says for each read (1, 2...), the cluster status apart. */
+        const answersBy = (answer) => {
+            let read = 0;
+            global.fetch = vi.fn((url, options) => (url === '/api/cluster/status?selector=cluster'
+                ? Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({cluster: {config: {nodes: ['test-node']}}})})
+                : unlessAborted(options, () => answer(++read))));
+        };
+        const advance = (ms) => act(async () => {
+            await vi.advanceTimersByTimeAsync(ms);
+        });
+
+        test.each([500, 502, 429])('lost, then refused for now (%i): its status said, read again until it answers', async (code) => {
+            vi.useFakeTimers({shouldAdvanceTime: true});
+            try {
+                const now = Date.now();
+                answersBy((n) => {
+                    if (n === 1) return {ok: true, status: 200, body: new MockReadableStream([line(now, 'before')], 0, {ends: true})};
+                    if (n < 4) return {ok: false, status: code};
+                    return {ok: true, status: 200, body: new MockReadableStream([line(now + 1, 'back')])};
+                });
+                renderComponent();
+                await waitFor(() => expect(screen.getByText(/was lost: reconnecting/)).toBeInTheDocument());
+                await advance(1100);
+                expect(await screen.findByText(`HTTP error! status: ${code}`)).toBeInTheDocument();
+                expect(status()).toHaveAttribute('data-state', 'down');
+                // Later each time: 2s, then 4s.
+                await advance(2100);
+                expect(logReads()).toBe(3);
+                await advance(2100);
+                expect(logReads()).toBe(3);
+                await advance(2100);
+                await waitFor(() => expect(findLogsContainer()).toHaveTextContent('back'));
+                expect(status()).toHaveAttribute('data-state', 'up');
+                expect(screen.queryByText(/HTTP error/)).not.toBeInTheDocument();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        test.each([403, 404])('refused for good (%i): said, not read again', async (code) => {
+            vi.useFakeTimers({shouldAdvanceTime: true});
+            try {
+                answersBy(() => ({ok: false, status: code}));
+                renderComponent();
+                await screen.findByText(`HTTP error! status: ${code}`);
+                const before = logReads();
+                await advance(40000);
+                expect(logReads()).toBe(before);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         test('closed meanwhile, the viewer reads nothing again', async () => {
             answers(() => new MockReadableStream([], 0, {ends: true}));
             const {unmount} = renderComponent();

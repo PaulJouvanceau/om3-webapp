@@ -15,10 +15,11 @@ import {URL_NODE} from "../config/apiPath.js";
 import logger from '../utils/logger.js';
 import {useTranslation} from "react-i18next";
 import {authFetch} from "../services/auth-fetch.js";
+import {isPassingStatus} from "../app/passing-status.js";
 
 /** The lines a stream starts with, as the daemon sends them by default. */
 const STREAM_LINES = 50;
-// A stream lost (ended, its connection cut) is read again a second later, then
+// A stream lost (ended, its connection cut, refused for now) is read again a second later, then
 // twice as late each time it is lost again without bringing anything, up to 30s.
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
@@ -383,14 +384,17 @@ const LogsViewer = ({
             // What went wrong with this node: named, its logs merged with others'.
             const fail = (message) => setError(signal, nodename, nodesRef.current.length > 1
                 ? t("logs.errors.ofNode", {node: nodename, message}) : message);
-            const reconnect = (next) => {
+            const retry = (next) => {
                 markStream(signal, nodename, false);
                 if (signal.aborted) return;
-                setError(signal, nodename, t("logs.errors.reconnecting", {node: nodename}));
                 const timer = setTimeout(() => {
                     if (!signal.aborted) void fetchLogsRef.current(signal, nodename, next);
                 }, Math.min(RECONNECT_BASE_MS * 2 ** Math.min(next, 5), RECONNECT_MAX_MS));
                 signal.addEventListener("abort", () => clearTimeout(timer), {once: true});
+            };
+            const reconnect = (next) => {
+                setError(signal, nodename, t("logs.errors.reconnecting", {node: nodename}));
+                retry(next);
             };
             if (type === "instance" && (!instanceName || instanceName.trim() === "")) {
                 setError(signal, "", t("logs.errors.instanceRequired"));
@@ -413,7 +417,9 @@ const LogsViewer = ({
                 });
                 if (!response.ok) {
                     fail(t("logs.errors.http", {status: response.status}));
-                    markStream(signal, nodename, false);
+                    // Its daemon restarting, say: its status said, read again until it answers.
+                    if (isPassingStatus(response.status)) retry(attempt + 1);
+                    else markStream(signal, nodename, false);
                     return;
                 }
                 if (!response.body) {

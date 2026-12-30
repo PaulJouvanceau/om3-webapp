@@ -10,6 +10,7 @@ import {useFollowScroll} from "../hooks/useFollowScroll";
 import {URL_NODE} from "../config/apiPath.js";
 import {parseObjectPath} from "../utils/objectUtils.jsx";
 import {authFetch} from "../services/auth-fetch.js";
+import {isPassingStatus} from "../app/passing-status.js";
 
 // The last lines of the container read on opening; the lines kept, the oldest dropped.
 const TAIL_LINES = 200;
@@ -89,6 +90,9 @@ export function ContainerLogs({path, rid, nodes, upNodes = []}) {
         const {signal} = controller;
         let timer = null;
 
+        const readAgain = (tail, attempt) => {
+            timer = setTimeout(() => void read(tail, attempt), Math.min(RECONNECT_BASE_MS * 2 ** Math.min(attempt, 5), RECONNECT_MAX_MS));
+        };
         const read = async (tail, attempt) => {
             const started = Date.now();
             let missing = false;
@@ -100,6 +104,9 @@ export function ContainerLogs({path, rid, nodes, upNodes = []}) {
                 if (!response.ok) {
                     setConnected(false);
                     setError(response.status === 403 ? t("containerLogs.forbidden") : t("logs.errors.http", {status: response.status}));
+                    // Its daemon restarting, say: read again until it answers, the last
+                    // lines still to read if they were.
+                    if (!signal.aborted && isPassingStatus(response.status)) readAgain(tail, attempt + 1);
                     return;
                 }
                 setConnected(true);
@@ -147,7 +154,7 @@ export function ContainerLogs({path, rid, nodes, upNodes = []}) {
             // later each time the stream did not last.
             setLost(!missing);
             const next = Date.now() - started >= STABLE_MS ? 0 : attempt + 1;
-            timer = setTimeout(() => void read(0, next), Math.min(RECONNECT_BASE_MS * 2 ** Math.min(next, 5), RECONNECT_MAX_MS));
+            readAgain(0, next);
         };
 
         void read(another || lines.length === 0 ? TAIL_LINES : 0, 0);
