@@ -2748,6 +2748,7 @@
       "alreadyFrozen": "déjà gelé",
       "alreadyUnfrozen": "pas gelé",
       "clusterInSelection": "écarté : le cluster ne peut être traité que seul",
+      "namespaceInSelection": "écarté : une configuration de namespace ne peut être traitée que seule",
       "builtIn": "intégré : aucune section ne le définit",
       "notForKind": "écarté : cette action ne s'applique pas à un {{kind}}"
     },

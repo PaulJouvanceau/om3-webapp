@@ -65,6 +65,22 @@ describe('useObjectBulkActions', () => {
         await waitFor(() => expect(useEventStore.getState().objectStatus['ns1/svc/b'].frozen).toBe('unfrozen'));
     });
 
+    test('the cluster and a namespace configuration among others left out, each said why in the actions tray', async () => {
+        useEventStore.setState({objectStatus: {
+            'ns1/svc/b': {frozen: 'frozen'},
+            'ns1/nscfg/namespace': {},
+            cluster: {frozen: 'frozen'},
+        }});
+        render(<Harness selected={['ns1/svc/b', 'ns1/nscfg/namespace', 'cluster']}/>);
+        await run('unfreeze');
+        await waitFor(() => expect(tray()).toEqual(expect.arrayContaining([
+            ['unfreeze', 'ns1/nscfg/namespace', 'refused', 'left out: a namespace configuration is acted on alone'],
+            ['unfreeze', 'cluster', 'refused', 'left out: the cluster is acted on alone'],
+        ])));
+        await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+        expect(global.fetch.mock.calls[0][0]).toContain('ns1/svc/b');
+    });
+
     test('the outcome not shown ahead of the daemon when the page cannot take it: logged, the action done all the same', async () => {
         useEventStore.setState({
             objectStatus: {'ns1/svc/b': {frozen: 'unfrozen'}},

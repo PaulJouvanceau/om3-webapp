@@ -135,7 +135,8 @@ export function useObjectBulkActions({selectedObjects, onDone}) {
         const refuse = (objectName, reason) => trackRefused({action, subject: objectName, reason});
         const selected = actedOn(objectsToProcess);
         objectsToProcess.filter((obj) => !selected.includes(obj))
-            .forEach((obj) => refuse(obj, t("actionTray.reasons.clusterInSelection")));
+            .forEach((obj) => refuse(obj, t(parseObjectPath(obj).kind === "nscfg"
+                ? "actionTray.reasons.namespaceInSelection" : "actionTray.reasons.clusterInSelection")));
         // Of a mixed selection, those of a kind the action is not for are left out, said so:
         // the menu offers an action some of them take, never sent to the others.
         const targets = selected.filter((obj) => takes(obj, action));
