@@ -528,6 +528,38 @@ describe('the store panel', () => {
             expect(table.querySelector('[data-snapshot=s3]')).not.toBeNull();
         });
 
+        test.each([
+            ['another date chosen', (when) => fireEvent.change(within(when).getByLabelText('Around'), {target: {value: '2026-10-20T00:00'}}), /^Last before: later/],
+            ['the date cleared', (when) => fireEvent.change(within(when).getByLabelText('Around'), {target: {value: ''}}), null],
+            ['a preset chosen', (when) => fireEvent.click(within(when).getByRole('button', {name: '7 d'})), null],
+        ])('around a date answered, or failed, once it is no longer the one asked (%s): dropped', async (_, change, said) => {
+            for (const fails of [false, true]) {
+                const late = [];
+                const early = new Date('2026-10-02T00:00').toISOString();
+                const answer = (id) => ({ok: true, status: 200, json: async () => ({items: [{id, path: 'a', node: 'n1', created_at: '2026-10-10T00:00:00Z'}]})});
+                answering((u) => {
+                    if (!/[?&]limit=1(&|$)/.test(u)) return undefined;
+                    if (!u.includes(encodeURIComponent(early))) return Promise.resolve(answer('later'));
+                    return new Promise((resolve, reject) => late.push(() => (fails ? reject(new Error('timeout')) : resolve(answer('early')))));
+                });
+                const {unmount} = renderIn(<StoreSnapshots name="tar1"/>);
+                await screen.findByRole('table', {name: 'Snapshots of the store tar1'});
+                const when = screen.getByRole('region', {name: 'When'});
+                const around = () => when.querySelector('[data-around]');
+                fireEvent.change(within(when).getByLabelText('Around'), {target: {value: '2026-10-02T00:00'}});
+                await waitFor(() => expect(late).toHaveLength(2));
+                change(when);
+                if (said) await waitFor(() => expect(around()).toHaveTextContent(said));
+                await act(async () => {
+                    late.forEach((settle) => settle());
+                    await new Promise((resolve) => setTimeout(resolve, 20));
+                });
+                if (said) expect(around()).toHaveTextContent(said);
+                else expect(around()).toBeNull();
+                unmount();
+            }
+        });
+
         test('around a date the daemon cannot answer for: neither neighbour said, the date cleared shows them all again', async () => {
             answering((u) => (/[?&]limit=1(&|$)/.test(u) ? refused('timeout') : undefined));
             renderIn(<StoreSnapshots name="tar1"/>);

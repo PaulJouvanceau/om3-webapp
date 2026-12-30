@@ -470,6 +470,8 @@ export function StoreSnapshots({name, path: objectPath}) {
     const [period, setPeriod] = useState(ALL);
     const [date, setDate] = useState("");
     const [point, setPoint] = useState(null);
+    // The last date or period chosen: the snapshots around a date before it, arriving late, are dropped.
+    const dateRequest = useRef(0);
     const [now] = useState(() => Date.now());
     const {items: snapshots, next, error, loading, more, drop} = useSnapshotPages(name, {objectId, path: objectPath, since: period.since, until: period.until}, changes);
     // The newest snapshot of an object, read with no period: the one its latest preset starts from.
@@ -533,6 +535,7 @@ export function StoreSnapshots({name, path: objectPath}) {
     const rows = snapshots.filter((s) => matches(filter, s.path, s.node, s.note, s.id));
     /** Around a date: the period from the last snapshot before it to the first after it, both shown. */
     const chooseDate = async (value) => {
+        const request = ++dateRequest.current;
         setDate(value);
         setPoint(null);
         if (!value) {
@@ -541,16 +544,19 @@ export function StoreSnapshots({name, path: objectPath}) {
         }
         try {
             const found = await aroundDate(name, {objectId, path: objectPath}, Date.parse(value));
+            if (request !== dateRequest.current) return;
             setPoint(found);
             setPeriod({
                 since: found.before ? Date.parse(found.before.created_at) : null,
                 until: found.after ? Date.parse(found.after.created_at) + 1 : null,
             });
         } catch {
+            if (request !== dateRequest.current) return;
             setPoint({before: null, after: null});
         }
     };
     const choosePeriod = (p) => {
+        dateRequest.current++;
         setDate("");
         setPoint(null);
         setPeriod(p);
