@@ -100,8 +100,13 @@ export function VolumeFiles({path}) {
     // on, kept as the node shown changes, an availability changing, another node picked;
     // an edit in it kept, saved there, or said why not.
     const [viewing, setViewing] = useState(null);
-    // A directory to create: its name as typed, and why it was refused.
+    // A directory to create: its name as typed, why it was refused, whether it is being
+    // created; the dialog it was asked in (`id`), an answer coming once it is closed, or
+    // another opened, not taken for one of that dialog.
     const [creating, setCreating] = useState(null);
+    const creatingNow = useRef(null);
+    creatingNow.current = creating;
+    const dialogs = useRef(0);
     const upload = useRef(null);
     const input = useRef(null);
 
@@ -206,17 +211,23 @@ export function VolumeFiles({path}) {
     };
 
     const create = async () => {
+        if (creating.busy) return;
+        const {id} = creating;
         const name = creating.name.trim();
+        const change = (next) => setCreating((c) => (c?.id === id ? next(c) : c));
         if (!isEntryName(name)) {
-            setCreating((c) => ({...c, error: t("volumeFiles.mkdir.invalid")}));
+            change((c) => ({...c, error: t("volumeFiles.mkdir.invalid")}));
             return;
         }
+        change((c) => ({...c, busy: true, error: ""}));
         try {
             await makeDirectory(path, node, name, dir);
-            setCreating(null);
+            change(() => null);
             await refresh();
         } catch (err) {
-            setCreating((c) => ({...c, error: err.message}));
+            // Its dialog closed meanwhile: said over the listing.
+            if (creatingNow.current?.id !== id) setError(t("volumeFiles.mkdir.failed", {name, message: err.message}));
+            change((c) => ({...c, busy: false, error: err.message}));
         }
     };
 
@@ -282,7 +293,7 @@ export function VolumeFiles({path}) {
                         <Button size="sm" variant="create" disabled={sending !== null} onClick={() => input.current?.click()}>
                             {t("volumeFiles.upload")}
                         </Button>
-                        <Button size="sm" variant="create" onClick={() => setCreating({name: "", error: ""})}>
+                        <Button size="sm" variant="create" onClick={() => setCreating({id: ++dialogs.current, name: "", error: "", busy: false})}>
                             {t("volumeFiles.mkdir.open")}
                         </Button>
                     </>
@@ -465,7 +476,7 @@ export function VolumeFiles({path}) {
                     footer={(
                         <>
                             <Button onClick={() => setCreating(null)}>{t("volumeFiles.cancel")}</Button>
-                            <Button variant="create" disabled={!creating?.name.trim()} onClick={create}>{t("volumeFiles.mkdir.confirm")}</Button>
+                            <Button variant="create" disabled={creating?.busy || !creating?.name.trim()} onClick={create}>{t("volumeFiles.mkdir.confirm")}</Button>
                         </>
                     )}
                 >
@@ -475,7 +486,10 @@ export function VolumeFiles({path}) {
                     }} className="space-y-2">
                         <Field label={t("volumeFiles.mkdir.name")}>
                             {(control) => (
-                                <Input {...control} autoComplete="off" value={creating?.name ?? ""} onChange={(e) => setCreating({name: e.target.value, error: ""})}/>
+                                <Input {...control} autoComplete="off" value={creating?.name ?? ""} onChange={(e) => {
+                                    const name = e.target.value;
+                                    setCreating((c) => c && {...c, name, error: ""});
+                                }}/>
                             )}
                         </Field>
                         {creating?.error && <Alert>{creating.error}</Alert>}

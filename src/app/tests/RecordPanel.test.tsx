@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { RecordPanel } from "../RecordPanel";
@@ -31,6 +32,31 @@ const openDialogs = () => screen.queryAllByRole("dialog").filter((d) => !d.hasAt
 /** The URL query, to read what a click asked for. */
 function Search() {
   return <output data-testid="search">{decodeURIComponent(useLocation().search)}</output>;
+}
+
+/** A panel whose first tab throws as it is rendered. */
+function Failing() {
+  const [tab, setTab] = useState<string | undefined>();
+  return (
+    <RecordPanel
+      open
+      kind="object"
+      recordId="ns1/svc/web"
+      title="ns1/svc/web"
+      onClose={() => {}}
+      tabs={[
+        { key: "status", label: "Status" },
+        { key: "logs", label: "Logs" },
+      ]}
+      tab={tab}
+      onTabChange={setTab}
+    >
+      {(active) => {
+        if (active === "status") throw new TypeError("no trim of undefined");
+        return <p>content of {active}</p>;
+      }}
+    </RecordPanel>
+  );
 }
 
 /** A view with a record panel driven by the URL, as the views have. */
@@ -78,6 +104,21 @@ function renderView(url = "/objects?kind=svc") {
     </MemoryRouter>,
   );
 }
+
+describe("a tab failing to display", () => {
+  test("said in the panel, its title and its tabs still there, another tab displayed", () => {
+    render(
+      <MemoryRouter>
+        <Failing />
+      </MemoryRouter>,
+    );
+    const panel = screen.getByRole("dialog", { name: "ns1/svc/web" });
+    expect(within(panel).getByText("This part of the page could not be displayed: no trim of undefined")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("tab", { name: "Logs" }));
+    expect(within(panel).getByText("content of logs")).toBeInTheDocument();
+    expect(within(panel).queryByText(/could not be displayed/)).toBeNull();
+  });
+});
 
 describe("record panels", () => {
   test("a name opens its record over the view, the filters kept, on its first tab", () => {

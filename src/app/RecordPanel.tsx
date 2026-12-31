@@ -8,6 +8,7 @@ import { type SlideOverSize } from "../ui/components/slide-over-layout";
 import { ObjectIcon } from "../ui/components/ObjectIcon";
 import { recordKey } from "./panel-history";
 import { isPeekStep, stepIcon, type PeekKind } from "./peek";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { rememberLastRecord, useRecordHistory } from "./record-history";
 import { PanelHeaderContext } from "./panel-header";
 import { TableCardsContext } from "../ui/components/table-cards";
@@ -106,6 +107,9 @@ function PanelNav() {
     </div>
   );
 }
+
+/** The content of the active tab, rendered in the boundary of the panel: an error of it held there. */
+const PanelContent = ({ render, active }: { render: (active: string) => ReactNode; active: string }) => render(active);
 
 /**
  * Detail panel of a record, the shape every record takes, as oc3 gives it: a side
@@ -211,7 +215,9 @@ export function RecordPanel({
           {/* Short of room, the tables of a panel stack their rows as cards. */}
           <TableCardsContext.Provider value>
             <div {...(items.length > 1 ? tabPanelProps(tabsId, active) : {})} className="outline-none">
-              {children(active)}
+              <ErrorBoundary resetKey={`${recordKey(kind, recordId)} ${active}`}>
+                <PanelContent render={children} active={active} />
+              </ErrorBoundary>
             </div>
           </TableCardsContext.Provider>
         </PanelHeaderContext.Provider>

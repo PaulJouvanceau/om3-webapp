@@ -266,6 +266,55 @@ describe("VolumeFiles", () => {
             expect(screen.getByRole("dialog", {name: /New directory/})).toBeInTheDocument();
         });
 
+        /** A name asked for in the dialog, the answer of the node held. */
+        const askHeld = async (name) => {
+            let answer;
+            makeDirectory.mockReturnValueOnce(new Promise((resolve, reject) => {
+                answer = {resolve, reject};
+            }));
+            await userEvent.click(screen.getByRole("button", {name: "New directory"}));
+            await userEvent.type(within(screen.getByRole("dialog")).getByRole("textbox", {name: "Name"}), `${name}{Enter}`);
+            return answer;
+        };
+
+        test("a directory refused once its dialog is closed: the page still there, the reason said over the listing", async () => {
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            await screen.findByText("zz.img");
+            const answer = await askHeld("new");
+            await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Cancel"}));
+            await act(async () => answer.reject(new Error("File exists")));
+            expect(screen.queryByRole("dialog")).toBeNull();
+            expect(screen.getByText("new was not created: File exists")).toBeInTheDocument();
+            expect(screen.getByText("zz.img")).toBeInTheDocument();
+        });
+
+        test("a directory being created: asked once, whatever is pressed", async () => {
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            await screen.findByText("zz.img");
+            const answer = await askHeld("new");
+            const dialog = screen.getByRole("dialog");
+            expect(within(dialog).getByRole("button", {name: "Create"})).toBeDisabled();
+            await userEvent.type(within(dialog).getByRole("textbox", {name: "Name"}), "{Enter}");
+            expect(makeDirectory).toHaveBeenCalledTimes(1);
+            await act(async () => answer.reject(new Error("permission denied")));
+            expect(within(dialog).getByText("permission denied")).toBeInTheDocument();
+            expect(within(dialog).getByRole("button", {name: "Create"})).toBeEnabled();
+        });
+
+        test("a directory created once another is being named: the dialog of that one stays", async () => {
+            up({n1: "up"});
+            render(<VolumeFiles path={PATH}/>);
+            await screen.findByText("zz.img");
+            const answer = await askHeld("first");
+            await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Cancel"}));
+            await userEvent.click(screen.getByRole("button", {name: "New directory"}));
+            await userEvent.type(within(screen.getByRole("dialog")).getByRole("textbox", {name: "Name"}), "second");
+            await act(async () => answer.resolve());
+            expect(within(screen.getByRole("dialog")).getByRole("textbox", {name: "Name"})).toHaveValue("second");
+        });
+
         test("deleting a directory says only an empty one goes; a link, not what it points to", async () => {
             up({n1: "up"});
             render(<VolumeFiles path={PATH}/>);

@@ -391,6 +391,10 @@
       "fixed": "Toujours affichée"
     }
   },
+  "displayError": {
+    "text": "Cette partie de la page n'a pas pu être affichée : {{message}}",
+    "reload": "Recharger la page"
+  },
   "config": {
     "errors": {
       "fetchConfig": "Échec de la récupération de la configuration : {{message}}",
@@ -515,6 +519,7 @@
       "title": "Nouveau répertoire dans {{dir}}",
       "name": "Nom",
       "confirm": "Créer",
+      "failed": "{{name}} n'a pas été créé : {{message}}",
       "invalid": "Un nom, sans / ni point initial."
     },
     "view": {

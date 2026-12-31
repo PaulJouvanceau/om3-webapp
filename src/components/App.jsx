@@ -30,6 +30,7 @@ import {prepareForNavigation} from "../eventSourceManager";
 import {setSessionRenewer} from "../services/auth-fetch.js";
 import {isRenewalRefused} from "../context/serialRenewal";
 import {PeekPanel} from "./PeekPanel";
+import {ErrorBoundary} from "../app/ErrorBoundary";
 import {PanelReopenKey} from "../app/PanelReopenKey";
 import {PanelNavTracker} from "../app/panel-nav";
 import {ShortcutsHelp} from "../app/ShortcutsHelp";
@@ -601,6 +602,8 @@ const AppShell = ({authInfo, sessionReady}) => {
                                     <Suspense fallback={<Loading/>}>
                                         {/* Which record each entry of the history showed: the Back and Forward of the panels. */}
                                         <PanelNavTracker/>
+                                        {/* A view failing to display, the menu still leads to the others. */}
+                                        <ErrorBoundary resetKey={location.pathname + location.search}>
                                         {sessionReady ? <Routes>
                                             <Route path="/" element={<Navigate to="/cluster" replace/>}/>
                                             <Route path="/cluster" element={<ProtectedRoute><ClusterView/></ProtectedRoute>}/>
@@ -634,20 +637,21 @@ const AppShell = ({authInfo, sessionReady}) => {
                                             <Route path="/auth/login" element={<Login/>}/>
                                             <Route path="*" element={<Navigate to="/"/>}/>
                                         </Routes> : <Loading/>}
+                                        </ErrorBoundary>
                                         {/* The record opened from a badge or the search palette, whatever
                                             the view, and the key that brings it back once closed. */}
                                         {sessionReady && showSidebar && localStorage.getItem("authToken") && (
-                                            <>
+                                            <ErrorBoundary resetKey={location.pathname + location.search}>
                                                 <PeekPanel/>
                                                 <PanelReopenKey/>
                                                 <ShortcutsHelp/>
-                                            </>
+                                            </ErrorBoundary>
                                         )}
                                     </Suspense>
                                 </main>
                             </div>
                             {/* The assistant over the page on display, folded to its button at first. */}
-                            {!bare && <LiveAiDock/>}
+                            {!bare && <ErrorBoundary resetKey={location.pathname} fallback={null}><LiveAiDock/></ErrorBoundary>}
                         </div>
         </AiChatProvider>
     );

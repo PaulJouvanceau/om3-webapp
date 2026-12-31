@@ -3,6 +3,7 @@ import './i18n';
 import ReactDOM from 'react-dom/client';
 import {BrowserRouter as Router} from 'react-router-dom';
 import App from './components/App';
+import {ErrorBoundary} from './app/ErrorBoundary';
 import './ui/styles/index.css';
 import './styles/main.css';
 import logger from './utils/logger.js';
@@ -22,9 +23,11 @@ if (rootElement) {
     root.render(
         <React.StrictMode>
             <DarkModeProvider>
-                <Router basename={uiMatch}>
-                    <App/>
-                </Router>
+                <ErrorBoundary>
+                    <Router basename={uiMatch}>
+                        <App/>
+                    </Router>
+                </ErrorBoundary>
             </DarkModeProvider>
         </React.StrictMode>
     );

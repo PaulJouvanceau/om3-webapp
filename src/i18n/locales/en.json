@@ -391,6 +391,10 @@
       "fixed": "Always shown"
     }
   },
+  "displayError": {
+    "text": "This part of the page could not be displayed: {{message}}",
+    "reload": "Reload the page"
+  },
   "config": {
     "errors": {
       "fetchConfig": "Failed to fetch config: {{message}}",
@@ -515,6 +519,7 @@
       "title": "New directory in {{dir}}",
       "name": "Name",
       "confirm": "Create",
+      "failed": "{{name}} was not created: {{message}}",
       "invalid": "A name, without / nor a leading dot."
     },
     "view": {

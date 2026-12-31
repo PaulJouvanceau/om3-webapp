@@ -44,7 +44,12 @@ vi.mock('../../hooks/useClusterConfig.js', () => ({default: () => ({clusterId: '
 vi.mock('../ClusterView', () => ({default: () => <div data-testid="cluster">ClusterView</div>}));
 vi.mock('../NodesTable', () => ({default: () => <div data-testid="nodes">NodesTable</div>}));
 vi.mock('../Heartbeats', () => ({default: () => <div data-testid="heartbeats">Heartbeats</div>}));
-vi.mock('../Pools', () => ({default: () => <div data-testid="pools">Pools</div>}));
+// The pools fail to display while a test says so.
+const {display} = vi.hoisted(() => ({display: {fails: false}}));
+vi.mock('../Pools', () => ({default: () => {
+    if (display.fails) throw new TypeError('x is undefined');
+    return <div data-testid="pools">Pools</div>;
+}}));
 vi.mock('../Arrays', () => ({default: () => <div data-testid="arrays">Arrays</div>}));
 // The lists show the query of their address: the panel state they were given.
 vi.mock('../Objects', async () => {
@@ -375,6 +380,35 @@ describe('App Component', () => {
     });
 
     // --- ProtectedRoute ---
+    describe('a view failing to display', () => {
+        beforeEach(() => {
+            display.fails = true;
+        });
+        afterEach(() => {
+            display.fails = false;
+        });
+
+        test('said in its place, the menu still there and leading to another view', async () => {
+            setupBasicAuth();
+            renderApp(['/pools']);
+            expect(await screen.findByText('This part of the page could not be displayed: x is undefined')).toBeInTheDocument();
+            expect(screen.getByTestId('navbar')).toBeInTheDocument();
+            fireEvent.click(document.querySelector('#app-sidebar a[href="/nodes"]'));
+            expect(await screen.findByTestId('nodes')).toBeInTheDocument();
+            expect(screen.queryByText(/could not be displayed/)).not.toBeInTheDocument();
+        });
+
+        test('displayed on a new try, once it no longer fails', async () => {
+            setupBasicAuth();
+            renderApp(['/pools']);
+            const retry = await screen.findByRole('button', {name: 'Retry'});
+            expect(screen.getByRole('button', {name: 'Reload the page'})).toBeInTheDocument();
+            display.fails = false;
+            fireEvent.click(retry);
+            expect(await screen.findByTestId('pools')).toBeInTheDocument();
+        });
+    });
+
     test('ProtectedRoute: valid basic token shows content', async () => {
         setupBasicAuth();
         renderApp(['/objects']);
