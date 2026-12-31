@@ -753,6 +753,46 @@ describe("Heartbeats Component", () => {
         expect(getDataRows().map(streamOf)).toEqual(["1.rx"]);
     });
 
+    describe("a heartbeat that failed to start", () => {
+        // As the daemon lists it (registerFailed): no peer, its error an alert.
+        const refused = {id: "hb#2.rx", state: "failed", type: "disk", peer: null, alerts: [{severity: "error", message: "no dev is set"}]};
+        const status = (stream) => buildStatus([
+            {node: "node1", streams: [{id: "hb#1.rx", state: "running", type: "unicast", peer: {node2: {is_beating: true, desc: "d"}}}, stream]},
+            {node: "node2", streams: []},
+        ]);
+        const cellsOf = (id) => within(getDataRows().find((row) => streamOf(row) === id)).getAllByRole("cell").map((c) => c.textContent);
+
+        test("listed, with why it does not run", () => {
+            mockHeartbeatStore(status(refused));
+            renderWithRouter(<Heartbeats/>);
+            expect(getDataRows()).toHaveLength(2);
+            expect(cellsOf("2.rx").slice(0, 8)).toEqual(["hb#2", "disk", "node1", "receives from", "N/A", "no dev is set", "failed", "Stale"]);
+        });
+
+        test("found by the filter on its routine", () => {
+            mockHeartbeatStore(status(refused));
+            renderWithRouter(<Heartbeats/>, {route: "/?state=failed"});
+            expect(getDataRows().map(streamOf)).toEqual(["2.rx"]);
+        });
+
+        test("the daemon saying no reason: listed still", () => {
+            mockHeartbeatStore(status({...refused, alerts: null}));
+            renderWithRouter(<Heartbeats/>);
+            expect(cellsOf("2.rx").slice(4, 7)).toEqual(["N/A", "N/A", "failed"]);
+        });
+
+        test("restarted and failing while the page is open: its peer kept, the reason in place of its description", async () => {
+            const before = status({...refused, state: "running", alerts: [], peer: {node2: {is_beating: true, desc: "/dev/sdb"}}});
+            const after = status(refused);
+            useEventStore.mockImplementation(selector => selector({heartbeatStatus: before}));
+            const {rerender} = renderWithRouter(<Heartbeats/>);
+            expect(cellsOf("2.rx").slice(4, 8)).toEqual(["node2", "/dev/sdb", "started", "Beating"]);
+            useEventStore.mockImplementation(selector => selector({heartbeatStatus: after}));
+            rerender(<Heartbeats/>);
+            await waitFor(() => expect(cellsOf("2.rx").slice(4, 8)).toEqual(["node2", "no dev is set", "failed", "Stale"]));
+        });
+    });
+
     test("displays N/A for stopped stream with no cached peers", async () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",

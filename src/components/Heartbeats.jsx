@@ -69,6 +69,9 @@ const STREAM_VALUES = {
     type: (row) => [row.type],
 };
 
+/** Why a stream does not run, as the daemon says it: a driver refusing its configuration, a port already taken; "" when it says nothing. */
+const alertText = (stream) => (stream.alerts ?? []).map((alert) => alert?.message).filter(Boolean).join("; ");
+
 /** A running stream is up, a stopped or failed one down, a warning one warn. */
 const STREAM_STATUS = {running: "up", warning: "warn", stopped: "down", failed: "down"};
 
@@ -324,21 +327,25 @@ const Heartbeats = () => {
             for (let j = 0; j < streams.length; j++) {
                 const stream = streams[j];
                 const cachedStream = stoppedStreamsCache[node]?.[stream.id] || {};
-                const peers = stream.state === "stopped" && Object.keys(stream.peer || {}).length === 0
+                // Stopped, or failed to start, it reports no peer: those it had, if any, are shown.
+                const idle = stream.state !== undefined && stream.state !== "running";
+                const peers = idle && Object.keys(stream.peer || {}).length === 0
                     ? cachedStream.peer || {}
                     : stream.peer || {};
+                // Why it does not run, rather than what it was to do.
+                const reason = idle ? alertText(stream) : "";
 
                 const cleanedId = stream.id.replace(/^hb#/, "");
 
-                if (Object.keys(peers).length === 0 && stream.state === "stopped") {
+                if (Object.keys(peers).length === 0 && idle) {
                     rows.push({
                         id: cleanedId,
                         node: node,
                         peer: notAvailable,
-                        // Stopped, it reports no peer: toward any of them, as far as a link is concerned.
+                        // No peer known: toward any of them, as far as a link is concerned.
                         peerUnknown: true,
                         type: stream.type || notAvailable,
-                        desc: notAvailable,
+                        desc: reason || notAvailable,
                         isBeating: false,
                         changedAt: "",
                         lastBeatingAt: "",
@@ -353,7 +360,7 @@ const Heartbeats = () => {
                             node,
                             peer: peerKey || notAvailable,
                             type: stream.type || notAvailable,
-                            desc: peerData?.desc || notAvailable,
+                            desc: reason || peerData?.desc || notAvailable,
                             // As the mesh says it: only a stream running beats, not one stopped on what its
                             // peer was before, nor one failed.
                             isBeating: stream.state === "running" && peerData?.is_beating === true,
