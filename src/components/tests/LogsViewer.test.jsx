@@ -1081,6 +1081,22 @@ describe('LogsViewer', () => {
             expect(logReads()).toBe(2);
         });
 
+        test.each([
+            ['told by their cursor, their text alike', (i) => ({__CURSOR: `s=a;i=${i}`, MESSAGE: 'same instant'})],
+            ['with no cursor, told by their text', (i) => ({MESSAGE: `same instant ${i}`})],
+        ])('two entries of one microsecond both shown, once each when read again (%s)', async (_, entry) => {
+            const ts = String(Date.now() * 1000);
+            const both = [1, 2].map((i) => `data: ${JSON.stringify({__REALTIME_TIMESTAMP: ts, ...entry(i)})}\n\n`);
+            answers(
+                () => new MockReadableStream(both, 0, {ends: true}),
+                () => new MockReadableStream([...both, line(Date.now() + 1000, 'after restart')]),
+            );
+            renderComponent();
+            await waitFor(() => expect(screen.getAllByText(/^same instant/)).toHaveLength(2));
+            await waitFor(() => expect(findLogsContainer()).toHaveTextContent('after restart'), {timeout: 3000});
+            expect(screen.getAllByText(/^same instant/)).toHaveLength(2);
+        });
+
         test('cut (the daemon or the network gone), it is read again', async () => {
             const now = Date.now();
             const cut = () => ({
@@ -1242,6 +1258,19 @@ describe('LogsViewer', () => {
             await act(async () => deliver({value: new TextEncoder().encode(`data: ${JSON.stringify(late)}\n\n`), done: false}));
             expect(releaseLock).toHaveBeenCalled();
             expect(screen.queryByText('arrived after the pause')).not.toBeInTheDocument();
+        });
+
+        test('older lines: one sharing its microsecond with a line shown put in too, that line not twice', async () => {
+            const ts = String(Date.now() * 1000);
+            const entry = (i) => `data: ${JSON.stringify({__REALTIME_TIMESTAMP: ts, __CURSOR: `s=a;i=${i}`, MESSAGE: `entry ${i}`})}\n\n`;
+            global.fetch = vi.fn((url) => Promise.resolve(url.includes('follow=false')
+                ? {ok: true, status: 200, text: () => Promise.resolve(entry(1) + entry(2))}
+                : {ok: true, status: 200, body: new MockReadableStream([entry(2)], 0)}));
+            renderComponent();
+            await screen.findByText('entry 2');
+            fireEvent.click(screen.getByRole('button', {name: 'Load older lines'}));
+            expect(await screen.findByText('entry 1')).toBeInTheDocument();
+            expect(screen.getAllByText('entry 2')).toHaveLength(1);
         });
 
         test('older lines that cannot be read: said, the lines shown kept', async () => {

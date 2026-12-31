@@ -72,6 +72,11 @@ const levelClass = (level) => {
     }
 };
 
+/**
+ * What tells an entry of `node` from any other, read again or not: its place in the
+ * journal; without it, its time and its text, two entries sharing a microsecond.
+ */
+const entryKey = (node, log) => `${node}:${log.raw?.__CURSOR || `${log.__REALTIME_TIMESTAMP}:${log.message}`}`;
 const logId = (log) => `log-${log.key ?? log.__REALTIME_TIMESTAMP}`;
 
 /**
@@ -454,7 +459,7 @@ const LogsViewer = ({
                                     const parsedLog = parseLogMessage(logData, nodename);
                                     const timestamp = parsedLog.__REALTIME_TIMESTAMP;
                                     // Two nodes may log at the same instant: a line is its node's.
-                                    const key = `${nodename}:${timestamp}`;
+                                    const key = entryKey(nodename, parsedLog);
                                     if (timestamp && !seenLogsRef.current.has(key)) {
                                         seenLogsRef.current.add(key);
                                         // The node read, not the one an entry may name: its marker and its block.
@@ -540,7 +545,7 @@ const LogsViewer = ({
             if (sourceRef.current !== readFor) return;
             // Keyed by the node read, as the stream keys its lines: a line shown is not again.
             const older = batches.flatMap((batch, i) => batch
-                .map((log) => ({...log, key: `${nodes[i]}:${log.__REALTIME_TIMESTAMP}`, stream: nodes[i]}))
+                .map((log) => ({...log, key: entryKey(nodes[i], log), stream: nodes[i]}))
                 .filter((log) => {
                     if (!log.__REALTIME_TIMESTAMP || seenLogsRef.current.has(log.key)) return false;
                     seenLogsRef.current.add(log.key);
