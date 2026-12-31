@@ -711,6 +711,48 @@ describe("Heartbeats Component", () => {
         }, {timeout: 2000});
     });
 
+    test("a stream stopped while the page is open: stale, not beating on what its peer was", async () => {
+        const beating = {is_beating: true, desc: "d", changed_at: "t1", last_beating_at: "t2"};
+        const status = (state, peer) => buildStatus([
+            {node: "node1", streams: [{id: "hb#1.rx", state, type: "unicast", peer}]},
+            {node: "node2", streams: [{id: "hb#1.rx", state: "running", type: "unicast", peer: {node1: beating}}]},
+        ]);
+        const markOf = (node) => within(getDataRows().find((row) => within(row).getAllByRole("cell")[2].textContent === node))
+            .getAllByRole("cell")[7];
+        const running = status("running", {node2: beating});
+        useEventStore.mockImplementation(selector => selector({heartbeatStatus: running}));
+        const {rerender} = renderWithRouter(<Heartbeats/>);
+        expect(markOf("node1")).toHaveTextContent("Beating");
+        // Stopped, its peers still said, then no more: those it had shown.
+        for (const peer of [{node2: beating}, {}]) {
+            const stopped = status("stopped", peer);
+            useEventStore.mockImplementation(selector => selector({heartbeatStatus: stopped}));
+            rerender(<Heartbeats/>);
+            await waitFor(() => expect(markOf("node1")).toHaveTextContent("Stale"));
+            expect(within(getDataRows()[0]).getAllByRole("cell")[4]).toHaveTextContent("node2");
+            expect(markOf("node2")).toHaveTextContent("Beating");
+        }
+    });
+
+    test.each(["stopped", "failed"])("a stream %s of a single node: stale, not healthy", (state) => {
+        mockHeartbeatStore(buildStatus([{
+            node: "node1",
+            streams: [{id: "hb#1.rx", state, type: "unicast", peer: {p: {is_beating: true, desc: "d"}}}]
+        }]));
+        renderWithRouter(<Heartbeats/>);
+        expect(within(getDataRows()[0]).getAllByRole("cell")[7]).toHaveTextContent("Stale");
+    });
+
+    test("only the streams running are filtered as beating", () => {
+        const peer = {p: {is_beating: true, desc: "d"}};
+        mockHeartbeatStore(buildStatus([{
+            node: "node1",
+            streams: [{id: "hb#1.rx", state: "running", type: "t", peer}, {id: "hb#2.rx", state: "stopped", type: "t", peer}],
+        }]));
+        renderWithRouter(<Heartbeats/>, {route: "/?status=beating"});
+        expect(getDataRows().map(streamOf)).toEqual(["1.rx"]);
+    });
+
     test("displays N/A for stopped stream with no cached peers", async () => {
         mockHeartbeatStore(buildStatus([{
             node: "node1",

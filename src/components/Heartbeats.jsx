@@ -118,7 +118,7 @@ const DirectionMark = ({side}) => {
     return t(`heartbeats.direction.${side}`);
 };
 
-/** A beating peer is up, a stale one down. A single node has no peer to miss: up. */
+/** A beating peer is up, a stale one down. A single node has no peer to miss: up, its stream running. */
 const BeatingMark = React.memo(({isBeating, isSingleNode}) => {
     const {t} = useTranslation();
     return isSingleNode || isBeating
@@ -151,7 +151,7 @@ const HeartbeatRow = React.memo(({row, isSingleNode, hidden = NO_COLUMN}) => {
             {shows("peer") && <Cell>{row.peer}</Cell>}
             {shows("desc") && <Cell>{row.desc}</Cell>}
             {shows("state") && <Cell><Routine row={row}/></Cell>}
-            {shows("beating") && <Cell><BeatingMark isBeating={row.isBeating} isSingleNode={isSingleNode}/></Cell>}
+            {shows("beating") && <Cell><BeatingMark isBeating={row.isBeating} isSingleNode={isSingleNode && row.state === "running"}/></Cell>}
             {/* The dates stay on one line: wrapped, they would make the row taller than the others. */}
             {shows("changed_at") && <Cell className="whitespace-nowrap"><AgeTime value={row.changedAt}/></Cell>}
             {shows("last_beating_at") && <Cell className="whitespace-nowrap"><AgeTime value={row.lastBeatingAt}/></Cell>}
@@ -354,7 +354,9 @@ const Heartbeats = () => {
                             peer: peerKey || notAvailable,
                             type: stream.type || notAvailable,
                             desc: peerData?.desc || notAvailable,
-                            isBeating: peerData?.is_beating || false,
+                            // As the mesh says it: only a stream running beats, not one stopped on what its
+                            // peer was before, nor one failed.
+                            isBeating: stream.state === "running" && peerData?.is_beating === true,
                             changedAt: peerData?.changed_at || "",
                             lastBeatingAt: peerData?.last_beating_at || "",
                             state: stream.state || "unknown",
