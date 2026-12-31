@@ -6,6 +6,7 @@ import {useTranslation} from "react-i18next";
 import i18n from "../i18n";
 import {URL_NETWORK, URL_NODE_EVENT, URL_POOL} from "../config/apiPath.js";
 import {EVENT_STREAM_HEARTBEAT_TIMEOUT} from "../config/eventStream.js";
+import {isBlankHeartbeat} from "../app/blank-heartbeat.js";
 import logger from "../utils/logger.js";
 import {childrenDown} from "../app/statusboard";
 import {meshLinks} from "../app/heartbeat-mesh";
@@ -57,6 +58,8 @@ const SIDEBAR_EVENTS = [
     "InstanceMonitorDeleted",
     // The orchestration each node runs of its own, a drain say, for the actions tray.
     "NodeMonitorUpdated",
+    // A node the cluster no longer hears from: crashed, its daemon stopped, cut off.
+    "NodeMonitorDeleted",
     // The cluster configuration: its name, id, nodes and ai.agent_url, the nodes
     // gone out of the cluster dropped.
     "ClusterConfigUpdated",
@@ -132,6 +135,14 @@ export function applySidebarEvent(state, type, data) {
         case "NodeMonitorUpdated":
             if (node && state.orchestrations) state.orchestrations[node] = monitorOrchestration(data.node_monitor, node);
             break;
+        case "NodeMonitorDeleted":
+            // Dropped, though still of the cluster: nothing of it said any more, as its
+            // daemon data are, not its last status standing for it. Said again if back.
+            if (node) {
+                for (const slice of NODE_SLICES) delete state[slice]?.[node];
+                if (state.orchestrations) delete state.orchestrations[node];
+            }
+            break;
         case "InstanceMonitorDeleted":
             if (path && node && state.orchestrations) delete state.orchestrations[`${node}:${path}`];
             if (path && node && state.volChildren[path]) {
@@ -146,7 +157,9 @@ export function applySidebarEvent(state, type, data) {
             if (node && data.agent) state.nodeAgent[node] = data.agent;
             break;
         case "DaemonHeartbeatUpdated":
-            if (node && data.heartbeat) state.heartbeatStatus[node] = data.heartbeat;
+            // The blank one following its NodeMonitorDeleted: none.
+            if (node && isBlankHeartbeat(data.heartbeat)) delete state.heartbeatStatus[node];
+            else if (node && data.heartbeat) state.heartbeatStatus[node] = data.heartbeat;
             break;
         case "NodeConfigUpdated":
             if (node && data.node_config && typeof data.node_config === "object") state.nodeConfig[node] = data.node_config;
@@ -190,6 +203,8 @@ export function slicesOf(type, data) {
             return ["heartbeatStatus"];
         case "NodeConfigUpdated":
             return ["nodeConfig"];
+        case "NodeMonitorDeleted":
+            return NODE_SLICES;
         case "ClusterConfigUpdated":
             return ["clusterConfig", ...NODE_SLICES];
         default:

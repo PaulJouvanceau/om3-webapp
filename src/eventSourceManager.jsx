@@ -3,6 +3,7 @@ import useEventLogStore from './hooks/useEventLogStore.js';
 import {EventSourcePolyfill} from 'event-source-polyfill';
 import {URL_NODE_EVENT, URL_OBJECT} from './config/apiPath.js';
 import {EVENT_STREAM_HEARTBEAT_TIMEOUT} from './config/eventStream.js';
+import {isBlankHeartbeat} from './app/blank-heartbeat.js';
 import logger from './utils/logger.js';
 import {onPageLeave} from './utils/pageLifecycle.js';
 import {authFetch, renewSession} from './services/auth-fetch.js';
@@ -662,12 +663,6 @@ const addEventListener = (eventSource, eventType, handler) => {
         }
     });
 };
-
-/**
- * Whether a heartbeat status is the blank one the daemon says of a node it drops, just
- * after its NodeMonitorDeleted: never updated, no stream. Not a status of the node.
- */
-const isBlankHeartbeat = (status) => String(status?.updated_at ?? '').startsWith('0001-01-01') && !status.streams?.length;
 
 const updateBuffer = (bufferName, key, value) => {
     // A node dropped by the cluster, as an instance deletion is (below): what of it is

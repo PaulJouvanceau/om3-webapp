@@ -151,6 +151,25 @@ describe('applySidebarEvent', () => {
         expect(state.volChildren).toEqual({});
     });
 
+    test('a node dropped: nothing left of it, the blank heartbeats said just after it none; said again once back', () => {
+        const state = {
+            objects: {}, volChildren: {}, clusterConfig: {nodes: ['n1', 'n2']},
+            nodeStatus: {n1: {}, n2: {is_overloaded: true}}, nodeAgent: {n1: {}, n2: {}},
+            heartbeatStatus: {n1: {streams: []}, n2: {streams: [{id: 'hb#1.rx'}]}}, nodeConfig: {n1: {}, n2: {}},
+            orchestrations: {n1: {node: 'n1'}, n2: {node: 'n2'}, 'n1:a': {node: 'n1', path: 'a'}},
+        };
+        applySidebarEvent(state, 'NodeMonitorDeleted', {node: 'n2'});
+        applySidebarEvent(state, 'DaemonHeartbeatUpdated', {node: 'n2', heartbeat: {updated_at: '0001-01-01T00:00:00Z', streams: null}});
+        for (const slice of ['nodeStatus', 'nodeAgent', 'heartbeatStatus', 'nodeConfig']) expect(Object.keys(state[slice])).toEqual(['n1']);
+        expect(Object.keys(state.orchestrations)).toEqual(['n1', 'n1:a']);
+        // Still a node of the cluster: dropped, not gone out of it.
+        expect(state.clusterConfig.nodes).toEqual(['n1', 'n2']);
+        applySidebarEvent(state, 'NodeStatusUpdated', {node: 'n2', node_status: {is_overloaded: false}});
+        applySidebarEvent(state, 'DaemonHeartbeatUpdated', {node: 'n2', heartbeat: {updated_at: '2026-12-31T10:00:00Z', streams: []}});
+        expect(state.nodeStatus.n2).toEqual({is_overloaded: false});
+        expect(state.heartbeatStatus.n2).toBeDefined();
+    });
+
     test('keeps the configuration of the cluster, and only a configuration', () => {
         const state = {objects: {}, nodeStatus: {}, heartbeatStatus: {}, clusterConfig: null};
         applySidebarEvent(state, 'ClusterConfigUpdated', {node: 'n1', cluster_config: 'not a configuration'});
@@ -183,6 +202,7 @@ describe('slicesOf', () => {
         expect(slicesOf('InstanceMonitorUpdated', {path: 'ns/svc/a', node: 'n1'})).toEqual([]);
         expect(slicesOf('ClusterConfigUpdated', {})).toEqual(['clusterConfig', 'nodeStatus', 'nodeAgent', 'heartbeatStatus', 'nodeConfig']);
         expect(slicesOf('NodeMonitorUpdated', {node: 'n1'})).toEqual([]);
+        expect(slicesOf('NodeMonitorDeleted', {node: 'n1'})).toEqual(['nodeStatus', 'nodeAgent', 'heartbeatStatus', 'nodeConfig']);
     });
 });
 
@@ -400,6 +420,26 @@ describe('useSidebarAlerts', () => {
         expect(useMenuState.getState().objects).not.toBe(after.objects);
         expect(useMenuState.getState().heartbeatStatus).toBe(after.heartbeatStatus);
         expect(useMenuState.getState().alerts['objects-any'].alert).toBeNull();
+    });
+
+    test('a node crashing while the page is open: its status gone from the menu state, its alert with it', async () => {
+        render(<MenuStateFeed enabled/>);
+        act(() => {
+            sources[0].emit('ClusterConfigUpdated', {cluster_config: {nodes: ['n1', 'n2']}});
+            sources[0].emit('NodeStatusUpdated', {node: 'n1', node_status: {}});
+            sources[0].emit('NodeStatusUpdated', {node: 'n2', node_status: {is_overloaded: true}});
+            sources[0].emit('NodeMonitorUpdated', {node: 'n2', node_monitor: {global_expect: 'drained'}});
+        });
+        await flush();
+        expect(useMenuState.getState().alerts.nodes.alert.text).toBe('1 of 2 nodes overloaded: n2');
+        expect(sources[0].url).toContain('filter=NodeMonitorDeleted');
+        act(() => sources[0].emit('NodeMonitorDeleted', {node: 'n2'}));
+        await flush();
+        const state = useMenuState.getState();
+        expect(Object.keys(state.nodeStatus)).toEqual(['n1']);
+        expect(state.clusterConfig.nodes).toEqual(['n1', 'n2']);
+        expect(state.alerts.nodes.alert).toBeNull();
+        expect(observeMonitors).toHaveBeenLastCalledWith([]);
     });
 
     test('the menu state fed by a component of its own, the one rendering it not rendered again by its events', async () => {
