@@ -7,6 +7,7 @@ import {
   networkHoldings,
   networkUsage,
   nscfgOf,
+  claimSections,
   parseClaims,
   parseCpuLimit,
   parseSize,
@@ -53,6 +54,14 @@ describe("parseCpuLimit", () => {
 
   test("@all, refused by a claim, is no limit", () => {
     expect(parseCpuLimit("50%@all")).toBeUndefined();
+  });
+});
+
+describe("claimSections", () => {
+  test("every claim section, those of no type, of a scoped or an unknown one too, each once", () => {
+    expect(claimSections("[DEFAULT]\nid = 1\n[claim#1]\ntype = cpu\n[claim#2]\nlimit = 2g\n[claim#3]\ntype@n1 = pool\n[claim#4]\ntype = gpu\n[claim#1]\nlimit = 1\n[env]\na = b\n"))
+      .toEqual(["claim#1", "claim#2", "claim#3", "claim#4"]);
+    expect(claimSections(undefined)).toEqual([]);
   });
 });
 

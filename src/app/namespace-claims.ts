@@ -82,9 +82,9 @@ export function toInput(type: ClaimType, raw: string | undefined): LimitInput {
   return { amount: bytes === undefined ? "" : String(Math.round((bytes / 2 ** 20) * 100) / 100), unit: "m" };
 }
 
-/** The section a new claim is written in: the one after the highest of the claims, from claim#1. */
-export function nextSection(claims: Claim[]): string {
-  const numbers = claims.map((c) => Number(/^claim#(\d+)$/.exec(c.section ?? "")?.[1])).filter(Number.isFinite);
+/** The section a new claim is written in: the one after the highest of the claim sections (claimSections), from claim#1. */
+export function nextSection(sections: string[]): string {
+  const numbers = sections.map((name) => Number(/^claim#(\d+)$/.exec(name)?.[1])).filter(Number.isFinite);
   return `claim#${numbers.length === 0 ? 1 : Math.max(...numbers) + 1}`;
 }
 

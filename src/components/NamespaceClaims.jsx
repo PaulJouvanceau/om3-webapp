@@ -5,7 +5,7 @@ import {getResponseErrorMessage} from "../services/api.jsx";
 import {trackDone, trackRefused} from "../app/action-tracker";
 import {refusalReason} from "./objectActions";
 import i18n from "../i18n";
-import {useNamespaceClaims, useNamespacePg} from "../hooks/useNamespaceUsage";
+import {readClaims, useNamespaceClaims, useNamespacePg} from "../hooks/useNamespaceUsage";
 import {useGrants} from "../hooks/useGrants";
 import {computeLimit, formatCpu, networkUsage, poolUsage} from "../app/namespace-usage";
 import {
@@ -90,7 +90,9 @@ export function NamespaceClaims({namespace}) {
     const grants = useGrants();
     const canWrite = canWriteClaims(grants);
     const amount = useAmount();
-    const lines = claimLines(namespace, claims, pg);
+    // Its claims never read: not taken for none, no limit told, none added over them.
+    const known = claims.claims[namespace] !== undefined;
+    const lines = claimLines(namespace, claims, pg).map((line) => (known ? line : {...line, limit: undefined}));
     const own = claims.claims[namespace] ?? [];
     const hasClaims = own.length > 0;
     // The wizard open: a new claim, its type or pool already chosen or not, or an edit.
@@ -113,7 +115,7 @@ export function NamespaceClaims({namespace}) {
         {key: "limit", label: t("namespaces.panel.limit"), numeric: true, render: (line) => (line.claimed
             ? amount(line.type, line.limit)
             : line.limit === undefined
-                ? t("namespaces.usage.noClaim")
+                ? known ? t("namespaces.usage.noClaim") : "–"
                 : t("namespaces.panel.sizeOf", {size: amount(line.type, line.limit), of: t(`namespaces.panel.sizeOfType.${line.type}`)}))},
         {key: "share", label: t("namespaces.panel.share"), render: (line) => (
             <UsageBar
@@ -139,7 +141,7 @@ export function NamespaceClaims({namespace}) {
                             {t("namespaces.claims.remove")}
                         </Button>
                     </>
-                ) : isNamed(line.type) ? (
+                ) : known && isNamed(line.type) ? (
                     // Used without a claim: claimed of in a step, the pool or the network already chosen.
                     <Button size="sm" variant="secondary" onClick={() => setWizard({mode: "add", type: line.type, name: line.name})}
                             aria-label={t("namespaces.claims.claimOf", {name: nameOf(line)})}>
@@ -149,6 +151,9 @@ export function NamespaceClaims({namespace}) {
             </span>
         )});
     }
+
+    const unread = claims.unread[namespace];
+    const retry = <Button size="sm" onClick={claims.reload}>{t("common.retry")}</Button>;
 
     const done = () => {
         setWizard(null);
@@ -161,14 +166,17 @@ export function NamespaceClaims({namespace}) {
             <Section
                 id={`namespace-claims-${namespace}`}
                 title={t("namespaces.panel.claims")}
-                tools={canWrite && claims.loaded ? (
+                tools={canWrite && known ? (
                     <IconButton solid label={t("namespaces.claims.add")} className="ml-auto" onClick={() => setWizard({mode: "add"})}>
                         <PlusIcon/>
                     </IconButton>
                 ) : null}
             >
-                {claims.error && <Alert tone="error">{t("namespaces.usage.error", {message: claims.error})}</Alert>}
-                {claims.loaded && !hasClaims && <p className="text-ink-muted">{t("namespaces.panel.noClaim")}</p>}
+                {claims.error && <Alert tone="error" action={retry}>{t("namespaces.usage.error", {message: claims.error})}</Alert>}
+                {!claims.error && unread !== undefined && (
+                    <Alert tone="error" action={retry}>{t("namespaces.claims.unread", {namespace, message: unread})}</Alert>
+                )}
+                {known && !hasClaims && <p className="text-ink-muted">{t("namespaces.panel.noClaim")}</p>}
                 <DataTable
                     label={t("namespaces.panel.claims")}
                     rowKey={(line) => `${line.type}:${line.name ?? ""}`}
@@ -184,6 +192,7 @@ export function NamespaceClaims({namespace}) {
                     namespace={namespace}
                     start={wizard}
                     own={own}
+                    sections={claims.sections[namespace] ?? []}
                     configured={claims.configured[namespace] !== false}
                     lines={lines}
                     pools={claims.pools}
@@ -241,7 +250,7 @@ const STEPS = ["type", "target", "limit", "review"];
  * much, then what will be written, read back before it is. An edit starts at the
  * limit, its type and name fixed; a pool or network already chosen skips its steps.
  */
-function ClaimWizard({namespace, start, own, configured, lines, pools, networks, onClose, onSaved}) {
+function ClaimWizard({namespace, start, own, sections, configured, lines, pools, networks, onClose, onSaved}) {
     const {t} = useTranslation();
     const amount = useAmount();
     const editing = start.mode === "edit";
@@ -271,7 +280,7 @@ function ClaimWizard({namespace, start, own, configured, lines, pools, networks,
     const hasDefault = !isNamed(type) && defaultLimit.amount.trim() !== "";
     const defaultProblem = hasDefault ? limitError(type, defaultLimit) : null;
     const value = type ? limitValue(type, limit) : undefined;
-    const section = editing ? start.claim.section : nextSection(own);
+    const section = editing ? start.claim.section : nextSection(sections);
     const subject = name ?? t(`namespaces.panel.types.${type}`);
 
     const steps = STEPS.filter((s) => (s === "target" ? isNamed(type ?? "pool") : true));
@@ -284,13 +293,14 @@ function ClaimWizard({namespace, start, own, configured, lines, pools, networks,
     const next = () => setStep(steps[index + 1]);
     const firstStep = steps.indexOf(first);
 
-    const ops = type && limitProblem === null ? claimOps({
-        section,
+    const opsIn = (into) => (type && limitProblem === null ? claimOps({
+        section: into,
         type,
         name,
         limit: formatLimit(type, limit),
         defaultLimit: hasDefault && defaultProblem === null ? formatLimit(type, defaultLimit) : undefined,
-    }) : {set: [], unset: []};
+    }) : {set: [], unset: []});
+    const ops = opsIn(section);
     // A default only unset where there was one: om3 has nothing else to remove.
     const unset = editing && start.claim.defaultRaw ? ops.unset : [];
 
@@ -298,7 +308,19 @@ function ClaimWizard({namespace, start, own, configured, lines, pools, networks,
         setSaving(true);
         setError(null);
         try {
-            await writeClaim(namespace, {set: ops.set, unset}, configured);
+            let set = ops.set;
+            let exists = configured;
+            // A new claim goes in a section free now: one added since the last read would be
+            // written over. A configuration created needs no check, refused over another one.
+            if (!editing && configured) {
+                const now = await readClaims(namespace);
+                if (now.claims.some((c) => c.type === type && (!isNamed(type) || c.name === name))) {
+                    throw new Error(t("namespaces.claims.claimedMeanwhile", {name: subject}));
+                }
+                set = opsIn(nextSection(now.sections)).set;
+                exists = now.exists;
+            }
+            await writeClaim(namespace, {set, unset}, exists);
             onSaved();
         } catch (err) {
             setError(err.message);

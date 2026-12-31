@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useState} from "react";
 import {URL_NETWORK, URL_NETWORK_IP, URL_OBJECT, URL_POOL} from "../config/apiPath.js";
-import {namespaceOf, networkHoldings, nscfgOf, parseClaims, poolHoldings} from "../app/namespace-usage";
+import {claimSections, namespaceOf, networkHoldings, nscfgOf, parseClaims, poolHoldings} from "../app/namespace-usage";
 import {namespacesUsage} from "../app/pg-usage";
 import {useClusterNodes, usePgUsage} from "./usePgUsage";
 import useEventStore from "./useEventStore";
@@ -18,17 +18,18 @@ async function readJson(url) {
 }
 
 /**
- * The configuration file of a namespace, which holds its claims: its claims, and
- * whether it exists; none when it has no nscfg. One the cluster status lists as
+ * The configuration file of a namespace, which holds its claims: its claims, the
+ * names of all its claim sections, and whether it exists; none when it has no nscfg. One the cluster status lists as
  * absent (`listed` false) not asked for: a 404 in the console of every page, every
  * minute, for nothing.
  */
-async function readClaims(namespace, listed) {
-    if (listed === false) return {claims: [], exists: false};
+export async function readClaims(namespace, listed) {
+    if (listed === false) return {claims: [], sections: [], exists: false};
     const response = await authFetch(`${URL_OBJECT}/${encodeURIComponent(namespace)}/nscfg/namespace/config/file`, {cache: "no-cache"});
-    if (response.status === 404) return {claims: [], exists: false};
-    if (!response.ok) throw new Error(`${namespace}/nscfg/namespace: HTTP ${response.status}`);
-    return {claims: parseClaims(await response.text()), exists: true};
+    if (response.status === 404) return {claims: [], sections: [], exists: false};
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const text = await response.text();
+    return {claims: parseClaims(text), sections: claimSections(text), exists: true};
 }
 
 /**
@@ -50,10 +51,12 @@ const selectListed = (namespaces) => (state) => {
  * the claims of each namespace of `namespaces`, read again every minute, and at
  * once on `reload`, after a change of the claims. `configured` says which have a
  * namespace configuration, where the claims are written: one the cluster status
- * lists as absent not read, read once it appears.
+ * lists as absent not read, read once it appears. One not read, such as refused to a
+ * squatter of no role in the namespace, is no namespace claiming nothing: `unread`
+ * says why, by namespace, its claims those of the last read, undefined without one.
  */
 export function useNamespaceClaims(namespaces) {
-    const [state, setState] = useState({pools: [], networks: [], poolsHeld: new Map(), networksHeld: new Map(), claims: {}, configured: {}, error: null, loaded: false});
+    const [state, setState] = useState({pools: [], networks: [], poolsHeld: new Map(), networksHeld: new Map(), claims: {}, sections: {}, configured: {}, unread: {}, error: null, loaded: false});
     const [generation, setGeneration] = useState(0);
     const reload = useCallback(() => setGeneration((n) => n + 1), []);
     const key = namespaces.join(",");
@@ -69,22 +72,26 @@ export function useNamespaceClaims(namespaces) {
                 const read = Object.fromEntries(await Promise.all(
                     namespaces.map(async (ns, i) => [ns, await readClaims(ns, {"1": true, "0": false}[listed[i]]).catch((error) => {
                         logger.warn("Failed to read the claims of", ns, error);
-                        return {claims: [], exists: undefined};
+                        return {unread: error.message};
                     })])
                 ));
-                const claims = Object.fromEntries(Object.entries(read).map(([ns, r]) => [ns, r.claims]));
-                const configured = Object.fromEntries(Object.entries(read).map(([ns, r]) => [ns, r.exists]));
                 if (cancelled) return;
-                setState({
+                // What was read of each namespace, or what was before.
+                const kept = (field, before) => Object.fromEntries(
+                    Object.entries(read).map(([ns, r]) => [ns, r.unread === undefined ? r[field] : before[ns]])
+                );
+                setState((previous) => ({
                     pools: pools.items ?? [],
                     networks: networks.items ?? [],
                     poolsHeld: poolHoldings(volumes.items ?? []),
                     networksHeld: networkHoldings(addresses.items ?? []),
-                    claims,
-                    configured,
+                    claims: kept("claims", previous.claims),
+                    sections: kept("sections", previous.sections),
+                    configured: kept("exists", previous.configured),
+                    unread: Object.fromEntries(Object.entries(read).filter(([, r]) => r.unread !== undefined).map(([ns, r]) => [ns, r.unread])),
                     error: null,
                     loaded: true,
-                });
+                }));
             } catch (error) {
                 if (!cancelled) setState((previous) => ({...previous, error: error.message, loaded: true}));
             }

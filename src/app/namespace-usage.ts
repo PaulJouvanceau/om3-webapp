@@ -97,6 +97,16 @@ export function parseClaims(ini: string | undefined): Claim[] {
 }
 
 /**
+ * The names of all the claim sections of a namespace configuration file, those
+ * parseClaims leaves out too (no type, one scoped or unknown): the ones a new claim
+ * must not be written in.
+ */
+export function claimSections(ini: string | undefined): string[] {
+  const names = scanLines((ini ?? "").split("\n")).roles.flatMap((role) => (role !== null && "header" in role ? [role.header] : []));
+  return [...new Set(names.filter((name) => /^claim#/.test(name)))];
+}
+
+/**
  * The namespace of an object path: "root" for a path of two parts or one. A
  * namespace configuration is written "<namespace>/", "/" for the root one.
  */

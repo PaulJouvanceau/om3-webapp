@@ -292,12 +292,61 @@ describe('NamespaceClaims: what fails', () => {
         expect(line('Pooldefault')).toBeUndefined();
     });
 
-    test('the claims of the namespace not read: none shown, the pools still', async () => {
-        failing((url) => url.endsWith('/nscfg/namespace/config/file'), async () => new Response('{}', {status: 500}));
+    const CONFIG_FILE = '/api/object/path/prod/nscfg/namespace/config/file';
+
+    test.each([500, 403])('the claims of the namespace not read (HTTP %i): said, not taken for none, none added over them', async (status) => {
+        let down = true;
+        const daemon = global.fetch;
+        global.fetch = vi.fn((url, options) => (down && url === CONFIG_FILE ? Promise.resolve(new Response('{}', {status})) : daemon(url, options)));
         render(<NamespaceClaims namespace="prod"/>);
-        await waitFor(() => expect(line('Poolshm')).toBeDefined());
-        expect(cells('Pooldefault').slice(0, 3)).toEqual(['Pooldefault', '10 GiB', '100 GiB (pool size, no claim)']);
+        expect(await screen.findByText(`The claims of prod could not be read: HTTP ${status}`)).toBeInTheDocument();
+        expect(screen.queryByText(/claims nothing/)).not.toBeInTheDocument();
+        // What it uses is told, no limit nor the lack of one.
+        expect(cells('Pooldefault').slice(0, 3)).toEqual(['Pooldefault', '10 GiB', '–']);
+        await waitFor(() => expect(cells('Memory').slice(0, 3)).toEqual(['Memory', '1 GiB', '–']));
+        expect(screen.queryByRole('button', {name: 'Add a claim'})).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: /^Claim of/})).not.toBeInTheDocument();
+        // Read again, answered: the claims, and what changes them.
+        down = false;
+        fireEvent.click(screen.getByRole('button', {name: 'Retry'}));
+        expect(await screen.findByRole('button', {name: 'Add a claim'})).toBeInTheDocument();
+        expect(cells('Pooldefault').slice(0, 3)).toEqual(['Pooldefault', '10 GiB', '20 GiB']);
         expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
+    });
+
+    /** The claim of 2 GiB of shm, up to its save. */
+    const claimShm = async () => {
+        await renderClaims();
+        await waitFor(() => expect(line('Poolshm')).toBeDefined());
+        fireEvent.click(within(line('Poolshm')).getByRole('button', {name: 'Claim of shm'}));
+        fireEvent.change(within(dialog()).getByLabelText('Most it may take of shm'), {target: {value: '2'}});
+        next();
+        expect(within(dialog()).getByTestId('claim-preview')).toHaveTextContent('[claim#5]');
+    };
+    const saveClaim = () => fireEvent.click(within(dialog()).getByRole('button', {name: 'Save the claim'}));
+
+    test('a claim added by someone else meanwhile, of no type the webapp reads even: not written over', async () => {
+        await claimShm();
+        failing((url) => url === CONFIG_FILE, async () => new Response(`${NSCFG}\n[claim#5]\ntype@n1 = cpu\n`, {status: 200}));
+        saveClaim();
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(written('PATCH').set).toEqual(['claim#6.type=pool', 'claim#6.name=shm', 'claim#6.limit=2g']);
+    });
+
+    test('the same pool claimed by someone else meanwhile: said, not claimed twice', async () => {
+        await claimShm();
+        failing((url) => url === CONFIG_FILE, async () => new Response(`${NSCFG}\n[claim#5]\ntype = pool\nname = shm\nlimit = 1g\n`, {status: 200}));
+        saveClaim();
+        expect(await within(dialog()).findByText(/shm was claimed by someone else/)).toBeInTheDocument();
+        expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
+    });
+
+    test('the claims not read again before the save: nothing written, said', async () => {
+        await claimShm();
+        failing((url) => url === CONFIG_FILE, async () => new Response('{}', {status: 503}));
+        saveClaim();
+        expect(await within(dialog()).findByText('The claim could not be written: HTTP 503')).toBeInTheDocument();
+        expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
     });
 
     test('a write not reaching the daemon says why, in the wizard', async () => {

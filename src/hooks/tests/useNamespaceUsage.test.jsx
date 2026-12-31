@@ -25,6 +25,25 @@ describe("useNamespaceClaims", () => {
         expect(result.current.configured).toEqual({ns1: true});
     });
 
+    test("a claims file not read again: said, the claims of the last read kept", async () => {
+        act(() => useEventStore.setState({objectStatus: {"ns1/": {}}}));
+        let refused = false;
+        vi.spyOn(global, "fetch").mockImplementation(async (url) => {
+            if (!String(url).includes("/config/file")) return json({items: []});
+            return refused ? {ok: false, status: 503} : text("[claim#2]\ntype = cpu\nlimit = 200%\n");
+        });
+        const {result} = renderHook(() => useNamespaceClaims(["ns1"]));
+        await waitFor(() => expect(result.current.sections).toEqual({ns1: ["claim#2"]}));
+        const {claims} = result.current;
+        expect(claims.ns1).toHaveLength(1);
+        refused = true;
+        act(() => result.current.reload());
+        await waitFor(() => expect(result.current.unread).toEqual({ns1: "HTTP 503"}));
+        expect(result.current.claims).toEqual(claims);
+        expect(result.current.sections).toEqual({ns1: ["claim#2"]});
+        expect(result.current.configured).toEqual({ns1: true});
+    });
+
     test("the namespaces changed while reading: the read of the former ones not shown", async () => {
         act(() => useEventStore.setState({objectStatus: {"a/": {}, "b/": {}}}));
         let answerA;

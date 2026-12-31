@@ -54,12 +54,12 @@ describe("limits", () => {
 describe("writes", () => {
   test("a new claim goes after the highest section", () => {
     expect(nextSection([])).toBe("claim#1");
-    expect(nextSection([{ type: "cpu", section: "claim#2" }, { type: "pool", section: "claim#7" }])).toBe("claim#8");
+    expect(nextSection(["claim#2", "claim#7"])).toBe("claim#8");
   });
 
   test("a claim of no section, or of another, counts for none", () => {
-    expect(nextSection([{ type: "cpu" }, { type: "pool", section: "other#9" }])).toBe("claim#1");
-    expect(nextSection([{ type: "cpu" }, { type: "pool", section: "claim#3" }])).toBe("claim#4");
+    expect(nextSection(["claim#main", "other#9"])).toBe("claim#1");
+    expect(nextSection(["claim#main", "claim#3"])).toBe("claim#4");
   });
 
   test("the operations of a claim: all its section, the default removed when emptied", () => {

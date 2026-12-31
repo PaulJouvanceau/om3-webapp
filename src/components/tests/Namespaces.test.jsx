@@ -622,6 +622,13 @@ describe('Namespaces, edges', () => {
         expect(await screen.findByText('Pool and network usage could not be read: /api/pool: HTTP 503')).toBeInTheDocument();
     });
 
+    test('the claims of a namespace not read: which one said under the table', async () => {
+        const daemon = global.fetch.getMockImplementation();
+        global.fetch.mockImplementation(async (url) => (url === '/api/object/path/prod/nscfg/namespace/config/file' ? new Response('{}', {status: 403}) : daemon(url)));
+        renderNamespaces();
+        expect(await screen.findByText('The claims of these namespaces could not be read: prod')).toBeInTheDocument();
+    });
+
     test('no session token: no event stream claimed', async () => {
         localStorage.clear();
         renderNamespaces();

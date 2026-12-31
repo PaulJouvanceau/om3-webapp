@@ -514,6 +514,9 @@ const Namespaces = () => {
                 </tbody>
             </Table>
             {claims.error && <p className="text-ink-muted">{t("namespaces.usage.error", {message: claims.error})}</p>}
+            {Object.keys(claims.unread).length > 0 && (
+                <p className="text-ink-muted">{t("namespaces.usage.claimsUnread", {namespaces: Object.keys(claims.unread).join(", ")})}</p>
+            )}
 
             <NamespaceDetailPanel
                 name={openNamespace ?? undefined}
