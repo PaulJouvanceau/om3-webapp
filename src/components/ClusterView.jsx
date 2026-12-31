@@ -4,7 +4,7 @@ import {useShallow} from "zustand/react/shallow";
 import {useTranslation} from "react-i18next";
 import {URL_CLUSTER_STATUS_NODES, URL_RESOURCES, URL_STORE} from "../config/apiPath.js";
 import {RELAY_POLL_MS, slotCounts} from "../app/heartbeat-relays";
-import {readServedSlots} from "./HeartbeatRelays";
+import {isRefused, readServedSlots} from "./HeartbeatRelays";
 
 import {clusterFacts} from "../app/cluster-facts";
 import {CopyButton} from "../ui/components/CopyButton";
@@ -284,19 +284,29 @@ function usePolled(url) {
  * The slots the node answering holds as a relay, read as often as a heartbeat writes
  * them, aged at each answer on the clock of the relay: undefined while read, or why
  * not. Aged at each render instead, an answer kept 30s grew stale between two reads,
- * the card flipping from active to stale at the pace of the events.
+ * the card flipping from active to stale at the pace of the events. `refused`, not
+ * the user's to see (the heartbeat or the root grant): asked no more, the answer the same.
  */
 function useRelaySlots() {
-    const [state, setState] = useState({slots: undefined, error: null});
+    const [state, setState] = useState({slots: undefined, error: null, refused: false});
     useEffect(() => {
         let live = true;
+        let timer = null;
         const load = () => readServedSlots().then(
-            (slots) => live && setState({slots, error: null}),
-            // The slots of the last read kept; none read, none: not an empty list.
-            (err) => live && setState((s) => ({slots: s.slots, error: err.message})),
+            (slots) => live && setState({slots, error: null, refused: false}),
+            (err) => {
+                if (!live) return;
+                if (isRefused(err)) {
+                    clearInterval(timer);
+                    setState({slots: undefined, error: null, refused: true});
+                    return;
+                }
+                // The slots of the last read kept; none read, none: not an empty list.
+                setState((s) => ({...s, error: err.message}));
+            },
         );
+        timer = setInterval(load, RELAY_POLL_MS);
         void load();
-        const timer = setInterval(load, RELAY_POLL_MS);
         return () => {
             live = false;
             clearInterval(timer);
@@ -661,23 +671,25 @@ export default function ClusterView() {
 
                 {/* The slots this node holds as a relay; not one, the usual case, said plainly. */}
                 <Card id="relay" icon="heartbeat" title={t("nav.sections.relay")} to="/relay">
-                    {relay.slots === undefined && !relay.error ? (
-                        <p className="text-data text-ink-muted">{t("clusterView.reading")}</p>
-                    ) : relay.error ? (
-                        <p className="text-data text-ink-muted">{t("clusterView.relay.unread")}</p>
-                    ) : relaySlots.active + relaySlots.stale === 0 ? (
-                        <p className="text-data text-ink-muted">{t("clusterView.relay.none")}</p>
+                    {relay.refused ? (
+                        <p className="text-data text-ink-muted">{t("clusterView.relay.notShown")}</p>
                     ) : (
-                        <dl data-relay-slots="" className="grid grid-cols-2 gap-3">
-                            <div>
-                                <dt className="text-data text-ink-muted">{t("clusterView.relay.active")}</dt>
-                                <dd className="text-2xl font-semibold tabular-nums">{relaySlots.active}</dd>
-                            </div>
-                            <div>
-                                <dt className="text-data text-ink-muted">{t("clusterView.relay.stale")}</dt>
-                                <dd className={`text-2xl font-semibold tabular-nums ${relaySlots.stale > 0 ? "text-state-warn" : ""}`}>{relaySlots.stale}</dd>
-                            </div>
-                        </dl>
+                        <ListRead read={relay.slots !== undefined} error={relay.error} unread="clusterView.unread.relay">
+                            {relaySlots.active + relaySlots.stale === 0 ? (
+                                <p className="text-data text-ink-muted">{t("clusterView.relay.none")}</p>
+                            ) : (
+                                <dl data-relay-slots="" className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <dt className="text-data text-ink-muted">{t("clusterView.relay.active")}</dt>
+                                        <dd className="text-2xl font-semibold tabular-nums">{relaySlots.active}</dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-data text-ink-muted">{t("clusterView.relay.stale")}</dt>
+                                        <dd className={`text-2xl font-semibold tabular-nums ${relaySlots.stale > 0 ? "text-state-warn" : ""}`}>{relaySlots.stale}</dd>
+                                    </div>
+                                </dl>
+                            )}
+                        </ListRead>
                     )}
                 </Card>
 

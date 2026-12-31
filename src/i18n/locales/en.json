@@ -3702,7 +3702,8 @@
     "unread": {
       "networks": "Could not read the networks: {{message}}",
       "pools": "Could not read the pools: {{message}}",
-      "stores": "Could not read the stores: {{message}}"
+      "stores": "Could not read the stores: {{message}}",
+      "relay": "Could not read the slots of the relay: {{message}}"
     },
     "reading": "Reading…",
     "links": {
@@ -3744,7 +3745,7 @@
     },
     "relay": {
       "none": "Not a relay: the usual case.",
-      "unread": "Not shown to your grants.",
+      "notShown": "Not shown to your grants.",
       "active": "Active slots",
       "stale": "Stale slots"
     }

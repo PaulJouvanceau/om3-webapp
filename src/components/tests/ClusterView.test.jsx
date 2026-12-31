@@ -4,6 +4,7 @@ import '@testing-library/jest-dom';
 import {vi, describe, test, expect, beforeEach, afterEach} from 'vitest';
 import {MemoryRouter, useLocation} from 'react-router-dom';
 import ClusterView from '../ClusterView';
+import {RELAY_POLL_MS} from '../../app/heartbeat-relays';
 import useEventStore from '../../hooks/useEventStore.js';
 import {useMenuState} from '../../hooks/useSidebarAlerts';
 import {resetPgUsage} from '../../hooks/usePgUsage';
@@ -265,6 +266,57 @@ describe('ClusterView', () => {
         act(() => useMenuState.setState({pools: [{name: 'default', size: 100, used: 31}]}));
         expect(slots()).toHaveTextContent('Active slots2Stale slots0');
         expect(slots().querySelector('.text-state-warn')).toBeNull();
+    });
+
+    describe('the relay not read', () => {
+        const held = () => [{relay: '', cluster_name: 'prod', nodename: 'p1', updated_at: new Date(Date.now() - 2000).toISOString()}];
+        let respond;
+        const reads = () => global.fetch.mock.calls.filter(([url]) => String(url) === '/api/relay/status').length;
+        const nextRead = () => act(() => vi.advanceTimersByTimeAsync(RELAY_POLL_MS));
+        const problem = (status, detail) => async () => new Response(JSON.stringify({detail}), {status});
+
+        beforeEach(() => {
+            vi.useFakeTimers({shouldAdvanceTime: true});
+            const daemon = global.fetch.getMockImplementation();
+            respond = null;
+            global.fetch.mockImplementation((url, options) => (respond && String(url) === '/api/relay/status' ? respond() : daemon(url, options)));
+        });
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        test('a failure: why, not the grants; read again, its slots', async () => {
+            relaySlots = held();
+            respond = problem(500, 'boom');
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            await waitFor(() => expect(card('relay')).toHaveTextContent('Could not read the slots of the relay: boom'));
+            expect(card('relay')).not.toHaveTextContent(/grants|Not a relay|Reading/);
+            respond = null;
+            await nextRead();
+            await waitFor(() => expect(card('relay').querySelector('[data-relay-slots]')).toHaveTextContent('Active slots1'));
+            expect(card('relay')).not.toHaveTextContent('Could not read');
+        });
+
+        test('a read failing after another: the slots last read kept under why', async () => {
+            relaySlots = held();
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            await waitFor(() => expect(card('relay').querySelector('[data-relay-slots]')).not.toBeNull());
+            respond = () => Promise.reject(new TypeError('Failed to fetch'));
+            await nextRead();
+            await waitFor(() => expect(card('relay')).toHaveTextContent('Could not read the slots of the relay: Failed to fetch'));
+            expect(card('relay').querySelector('[data-relay-slots]')).toHaveTextContent('Active slots1');
+        });
+
+        test('refused to the user: said so, and asked no more', async () => {
+            respond = problem(403, 'need one of [heartbeat root] grant');
+            render(<ClusterView/>, {wrapper: MemoryRouter});
+            await waitFor(() => expect(card('relay')).toHaveTextContent('Not shown to your grants.'));
+            expect(card('relay')).not.toHaveTextContent('Could not read');
+            const asked = reads();
+            await nextRead();
+            await nextRead();
+            expect(reads()).toBe(asked);
+        });
     });
 
     test('the relay: its slots aged on its clock, the browser ahead of it', async () => {

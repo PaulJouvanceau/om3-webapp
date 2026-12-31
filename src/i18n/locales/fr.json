@@ -3702,7 +3702,8 @@
     "unread": {
       "networks": "Impossible de lire les réseaux : {{message}}",
       "pools": "Impossible de lire les pools : {{message}}",
-      "stores": "Impossible de lire les dépôts : {{message}}"
+      "stores": "Impossible de lire les dépôts : {{message}}",
+      "relay": "Impossible de lire les emplacements du relais : {{message}}"
     },
     "reading": "Lecture…",
     "links": {
@@ -3744,7 +3745,7 @@
     },
     "relay": {
       "none": "Pas un relais : le cas habituel.",
-      "unread": "Non visible avec vos droits.",
+      "notShown": "Non visible avec vos droits.",
       "active": "Emplacements actifs",
       "stale": "Emplacements périmés"
     }
